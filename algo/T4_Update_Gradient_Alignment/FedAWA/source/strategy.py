@@ -7,14 +7,13 @@ from typing import Iterable, Optional
 
 import torch
 import torch.nn.functional as F
-from flwr.app import ArrayRecord, ConfigRecord, Message, MetricRecord
-from flwr.serverapp import Grid
+from flwr.app import ArrayRecord, Message, MetricRecord
 
-from common.strategy_base import WeightedFedAvg
+from common.strategy_base import StatefulGlobalStrategy
 from common.training import flatten_state_dict
 
 
-class FedAWA(WeightedFedAvg):
+class FedAWA(StatefulGlobalStrategy):
     """Adaptive Optimization of Aggregation Weights using Client Vectors."""
 
     def __init__(
@@ -28,21 +27,6 @@ class FedAWA(WeightedFedAvg):
         self.awa_lr = float(awa_lr)
         self.awa_steps = int(awa_steps)
         self.reg_gamma = float(reg_gamma)
-        self.current_global_sd: Optional[dict[str, torch.Tensor]] = None
-
-    def configure_train(
-        self,
-        server_round: int,
-        arrays: ArrayRecord,
-        config: ConfigRecord,
-        grid: Grid,
-    ) -> Iterable[Message]:
-        """Cache global parameters theta_g^t before dispatching local training."""
-        self.current_global_sd = {
-            k: v.detach().cpu().clone()
-            for k, v in arrays.to_torch_state_dict().items()
-        }
-        return super().configure_train(server_round, arrays, config, grid)
 
     def aggregate_train(
         self,
@@ -62,13 +46,8 @@ class FedAWA(WeightedFedAvg):
         lam0 = counts / counts.sum().clamp(min=1e-12)
 
         if self.current_global_sd is None:
-            weights = lam0.tolist()
-            arrays, metrics = self.aggregate_weighted_replies(valid_replies, weights)
-            if arrays is not None:
-                self.current_global_sd = {
-                    k: v.detach().cpu().clone()
-                    for k, v in arrays.to_torch_state_dict().items()
-                }
+            arrays, metrics = self.aggregate_weighted_replies(valid_replies, lam0.tolist())
+            self._cache_arrays(arrays)
             return arrays, metrics
 
         theta_g = flatten_state_dict(self.current_global_sd)
@@ -93,25 +72,18 @@ class FedAWA(WeightedFedAvg):
             for _ in range(max(1, self.awa_steps)):
                 optimizer.zero_grad()
                 lam = torch.softmax(z, dim=0)
-                align_loss = torch.sum(lam * tau_dists)
+                loss = torch.sum(lam * tau_dists)
                 if self.reg_gamma != 0.0:
                     merged_theta = torch.matmul(lam, thetas)
                     cos_sim = F.cosine_similarity(
                         merged_theta.unsqueeze(0), theta_g.unsqueeze(0)
                     ).squeeze()
-                    reg_loss = self.reg_gamma * (1.0 - cos_sim)
-                    loss = align_loss + reg_loss
-                else:
-                    loss = align_loss
+                    loss = loss + self.reg_gamma * (1.0 - cos_sim)
                 loss.backward()
                 optimizer.step()
 
             weights = torch.softmax(z.detach(), dim=0).cpu().tolist()
 
         arrays, metrics = self.aggregate_weighted_replies(valid_replies, weights)
-        if arrays is not None:
-            self.current_global_sd = {
-                k: v.detach().cpu().clone()
-                for k, v in arrays.to_torch_state_dict().items()
-            }
+        self._cache_arrays(arrays)
         return arrays, metrics

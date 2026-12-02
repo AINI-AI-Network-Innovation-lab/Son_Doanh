@@ -8,35 +8,19 @@ from typing import Iterable, Optional
 import numpy as np
 import torch
 import torch.nn.functional as F
-from flwr.app import ArrayRecord, ConfigRecord, Message, MetricRecord
-from flwr.serverapp import Grid
+from flwr.app import ArrayRecord, Message, MetricRecord
 
-from common.strategy_base import WeightedFedAvg
+from common.strategy_base import StatefulGlobalStrategy
 from common.training import find_last_linear_weight_key
 
 
-class ShapFedWA(WeightedFedAvg):
+class ShapFedWA(StatefulGlobalStrategy):
     """Class-Specific Shapley Value (CSSV) Weighted Aggregation on final classifier layer."""
 
     def __init__(self, mu: float = 0.2, **kwargs) -> None:
         super().__init__(**kwargs)
         self.mu = float(mu)
-        self.current_global_sd: Optional[dict[str, torch.Tensor]] = None
         self.gamma_ema: dict[int, np.ndarray] = {}
-
-    def configure_train(
-        self,
-        server_round: int,
-        arrays: ArrayRecord,
-        config: ConfigRecord,
-        grid: Grid,
-    ) -> Iterable[Message]:
-        """Cache global parameters w^t before dispatching local training."""
-        self.current_global_sd = {
-            k: v.detach().cpu().clone()
-            for k, v in arrays.to_torch_state_dict().items()
-        }
-        return super().configure_train(server_round, arrays, config, grid)
 
     def aggregate_train(
         self,
@@ -56,7 +40,7 @@ class ShapFedWA(WeightedFedAvg):
         head_key = find_last_linear_weight_key(local_sds[0])
 
         # Extract per-client last-layer update matrices (M classes x P hidden features).
-        # Note PyTorch nn.Linear.weight has shape (M, P), so row j corresponds to class j.
+        # PyTorch nn.Linear.weight has shape (M, P), so row j corresponds to class j.
         client_heads: list[torch.Tensor] = []
         for sd in local_sds:
             w_local = sd[head_key].detach().float().cpu()
@@ -93,9 +77,5 @@ class ShapFedWA(WeightedFedAvg):
             weights.append(max(gamma_i, 0.0))
 
         arrays, metrics = self.aggregate_weighted_replies(valid_replies, weights)
-        if arrays is not None:
-            self.current_global_sd = {
-                k: v.detach().cpu().clone()
-                for k, v in arrays.to_torch_state_dict().items()
-            }
+        self._cache_arrays(arrays)
         return arrays, metrics

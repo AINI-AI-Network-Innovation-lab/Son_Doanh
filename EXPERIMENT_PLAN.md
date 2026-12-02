@@ -1,6 +1,6 @@
 # Kế Hoạch Thử Nghiệm 12 Kịch Bản & Chẩn Đoán Theo Tín Hiệu (`EXPERIMENT_PLAN.md`)
 
-Kế hoạch thực nghiệm được thiết kế dựa trên **Mục 8** của `final_algorithm_selection` nhằm:
+Kế hoạch thực nghiệm được thiết kế dựa trên **Mục 8** của [final-algorithm.html](./final-algorithm.html) nhằm:
 1. Đo hiệu năng dài hạn (Full-Trajectory) của **17 thuật toán** (**12 Chọn + 5 Baseline**) trên **12 kịch bản có kiểm soát (`S1`–`S7` và `M1`–`M5`)**.
 2. Đo nhân quả từng vòng giao tiếp $t$ giữa **12 cảm biến tín hiệu ($s_t$)** và độ cải thiện của **14 chiến lược weighting** thông qua thí nghiệm **Same-Starting-Point 1-Round Counterfactual**.
 3. Tự động rút ra luật chuyển đổi thuật toán theo vòng (**Dynamic Per-Round Switching**) và trực quan hóa không gian trọng số.

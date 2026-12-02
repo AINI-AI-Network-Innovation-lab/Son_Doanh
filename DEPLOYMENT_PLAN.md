@@ -2,7 +2,7 @@
 
 > **Trạng thái hiện tại:** ✅ **Đã hoàn thành 11/11 thuật toán** (`12/12` thuật toán `CHỌN` + `5/5` `Baseline`, tổng `17/17` thuật toán đã có code đầy đủ theo bài báo gốc). CIFAR-10 (`uoft-cs/cifar10`) đã tải về cache local.
 
-Lộ trình hoàn thiện mã nguồn Flower (`flwr >= 1.36.0`) cho **11 thuật toán được chọn** (cùng `FedDisco` đã deploy ở `T1` và 5 đường cơ sở ở `Baseline/`), tuân thủ nghiêm ngặt các lưu ý kỹ thuật trong Mục 9 của `final_algorithm_selection`.
+Lộ trình hoàn thiện mã nguồn Flower (`flwr >= 1.36.0`) cho **11 thuật toán được chọn** (cùng `FedDisco` đã deploy ở `T1` và 5 đường cơ sở ở `Baseline/`), tuân thủ nghiêm ngặt các lưu ý kỹ thuật trong Mục 9 của [final-algorithm.html](./final-algorithm.html).
 
 ---
 

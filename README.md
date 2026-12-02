@@ -1,6 +1,6 @@
 # Son_Doanh — Federated Learning Signal-Space Benchmark Suite
 
-Kho lưu trữ triển khai và chẩn đoán thực nghiệm **12 thuật toán tổng hợp được chọn** (theo phân loại **6 không gian tín hiệu** trong `final_algorithm_selection`) cùng **5 đường cơ sở (Baseline)** trên nền tảng **Flower (`flwr`) + PyTorch**.
+Kho lưu trữ triển khai và chẩn đoán thực nghiệm **12 thuật toán tổng hợp được chọn** (theo phân loại **6 không gian tín hiệu** trong [final-algorithm.html](./final-algorithm.html)) cùng **5 đường cơ sở (Baseline)** trên nền tảng **Flower (`flwr`) + PyTorch**.
 
 ## 1. Cấu trúc Repository (6 Trục Tín hiệu + Baseline)
 
@@ -8,6 +8,7 @@ Kho lưu trữ triển khai và chẩn đoán thực nghiệm **12 thuật toán
 FL/
 ├── pyproject.toml                       # Gói dùng chung fl-common (common/)
 ├── requirements.txt                     # Thư viện Python cần thiết
+├── final-algorithm.html                 # Báo cáo chọn lọc & phân loại 12 thuật toán + 12 kịch bản
 ├── README.md                            # Tổng quan dự án & hướng dẫn chạy
 ├── ALGORITHMS_STATUS.md                 # Bảng theo dõi 12 thuật toán chọn + 5 Baseline
 ├── DEPLOYMENT_PLAN.md                   # Lộ trình code 11 thuật toán còn lại + lưu ý kỹ thuật
@@ -17,8 +18,9 @@ FL/
 │   ├── __init__.py
 │   ├── models.py                        # SimpleCNN, ContrastiveCNN, SplitLayerCNN
 │   ├── data.py                          # CIFAR-10 Dirichlet Non-IID partitioner & label/entropy utils
-│   ├── training.py                      # train_ce, test_model, state_dict helpers
-│   └── strategy_base.py                 # WeightedFedAvg base strategy
+│   ├── training.py                      # train_ce, test_model, state_dict & gradient helpers
+│   ├── strategy_base.py                 # WeightedFedAvg & StatefulGlobalStrategy base classes
+│   └── app_utils.py                     # Shared ClientApp & ServerApp Flower helpers
 └── algo/
     ├── Baseline/                        # 5 đường cơ sở: fedavg, FedAdp, fedprox, SCAFFOLD, MOON
     ├── T1_Data_Label_Distribution/      # Trục 1 — Dữ liệu & Phân phối Nhãn (FedDisco, FedImp, FedLA)

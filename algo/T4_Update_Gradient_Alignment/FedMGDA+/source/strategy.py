@@ -7,15 +7,14 @@ from typing import Iterable, Optional
 
 import numpy as np
 import torch
-from flwr.app import ArrayRecord, ConfigRecord, Message, MetricRecord
-from flwr.serverapp import Grid
+from flwr.app import ArrayRecord, Message, MetricRecord
 from scipy.optimize import minimize
 
-from common.strategy_base import WeightedFedAvg
+from common.strategy_base import StatefulGlobalStrategy
 from common.training import apply_flat_update, flatten_state_dict
 
 
-class FedMGDAPlus(WeightedFedAvg):
+class FedMGDAPlus(StatefulGlobalStrategy):
     """Multi-Objective Gradient Descent Aggregation with normalized pseudo-gradients."""
 
     def __init__(
@@ -27,21 +26,6 @@ class FedMGDAPlus(WeightedFedAvg):
         super().__init__(**kwargs)
         self.epsilon = float(epsilon)
         self.server_lr = float(server_lr)
-        self.current_global_sd: Optional[dict[str, torch.Tensor]] = None
-
-    def configure_train(
-        self,
-        server_round: int,
-        arrays: ArrayRecord,
-        config: ConfigRecord,
-        grid: Grid,
-    ) -> Iterable[Message]:
-        """Cache global model w^t before dispatching local training."""
-        self.current_global_sd = {
-            k: v.detach().cpu().clone()
-            for k, v in arrays.to_torch_state_dict().items()
-        }
-        return super().configure_train(server_round, arrays, config, grid)
 
     def aggregate_train(
         self,
@@ -55,32 +39,21 @@ class FedMGDAPlus(WeightedFedAvg):
             return None, None
 
         if self.current_global_sd is None:
-            self.current_global_sd = {
-                k: v.detach().cpu().clone()
-                for k, v in valid_replies[0].content["arrays"].to_torch_state_dict().items()
-            }
+            self.current_global_sd = self._clone_state_dict(
+                valid_replies[0].content["arrays"].to_torch_state_dict()
+            )
 
         global_flat = flatten_state_dict(self.current_global_sd)
         norm_grads: list[torch.Tensor] = []
-        active_indices: list[int] = []
 
-        for idx, msg in enumerate(valid_replies):
+        for msg in valid_replies:
             local_flat = flatten_state_dict(msg.content["arrays"].to_torch_state_dict())
             g_i = global_flat - local_flat
             g_norm = float(torch.norm(g_i, p=2).item())
             if g_norm >= 1e-12:
                 norm_grads.append(g_i / g_norm)
-                active_indices.append(idx)
 
-        total_examples = sum(
-            int(msg.content["metrics"][self.weighted_by_key]) for msg in valid_replies
-        )
-        avg_loss = sum(
-            float(msg.content["metrics"]["train_loss"])
-            * float(msg.content["metrics"][self.weighted_by_key])
-            for msg in valid_replies
-        ) / max(1, total_examples)
-
+        avg_loss = self.weighted_train_loss(valid_replies)
         if not norm_grads:
             return (
                 ArrayRecord(self.current_global_sd),
@@ -96,10 +69,7 @@ class FedMGDAPlus(WeightedFedAvg):
         else:
             gram = (g_mat @ g_mat.T).double().cpu().numpy()
             bounds = [
-                (
-                    max(0.0, float(l0) - self.epsilon),
-                    min(1.0, float(l0) + self.epsilon),
-                )
+                (max(0.0, float(l0) - self.epsilon), min(1.0, float(l0) + self.epsilon))
                 for l0 in lam0
             ]
             constraint = {
@@ -128,5 +98,5 @@ class FedMGDAPlus(WeightedFedAvg):
         new_sd = apply_flat_update(
             self.current_global_sd, d_flat, step_scale=-self.server_lr
         )
-        self.current_global_sd = {k: v.clone() for k, v in new_sd.items()}
+        self.current_global_sd = self._clone_state_dict(new_sd)
         return ArrayRecord(new_sd), MetricRecord({"train_loss": float(avg_loss)})

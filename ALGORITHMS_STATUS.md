@@ -1,6 +1,6 @@
 # Bảng Theo Dõi Thuật Toán Được Chọn (12 Selected + 5 Baseline = 17 Thuật Toán)
 
-Danh sách được lọc và phân loại theo **6 không gian tín hiệu (Trục T1–T6)** từ `final_algorithm_selection` (loại bỏ toàn bộ thuật toán dư thừa, hạn chế, dự phòng và RL).
+Danh sách được lọc và phân loại theo **6 không gian tín hiệu (Trục T1–T6)** từ [final-algorithm.html](./final-algorithm.html) (loại bỏ toàn bộ thuật toán dư thừa, hạn chế, dự phòng và RL).
 
 ## 1. Tổng hợp tiến độ
 
@@ -43,7 +43,7 @@ Danh sách được lọc và phân loại theo **6 không gian tín hiệu (Tr�
 
 ---
 
-## 4. Thuật toán đã loại bỏ theo `final_algorithm_selection`
+## 4. Thuật toán đã loại bỏ theo [final-algorithm.html](./final-algorithm.html)
 
 - **Bị loại do dư thừa / giá trị hạn chế (5):** `FedEntropy`, `FedEmerge`, `SimProx`, `FedDAWA`, `FedMMD`
 - **Thuộc danh sách Dự phòng — chưa đưa vào bộ chạy chính (4):** `FedNolowe`, `PMC-FL`, `FedWAvg`, `FedLaw`

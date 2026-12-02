@@ -7,10 +7,9 @@ from typing import Iterable, Optional
 
 import numpy as np
 import torch
-from flwr.app import ArrayRecord, ConfigRecord, Message, MetricRecord
-from flwr.serverapp import Grid
+from flwr.app import ArrayRecord, Message, MetricRecord
 
-from common.strategy_base import WeightedFedAvg
+from common.strategy_base import StatefulGlobalStrategy
 from common.training import apply_flat_update, flatten_state_dict
 
 
@@ -43,7 +42,7 @@ def _solve_frank_wolfe_min_norm(
     return lam / s if s > 0.0 else np.full(n, 1.0 / float(n), dtype=np.float64)
 
 
-class FedAWARE(WeightedFedAvg):
+class FedAWARE(StatefulGlobalStrategy):
     """Federated Adaptive Weighted AggREgator with momentum buffers and Frank-Wolfe QP."""
 
     def __init__(
@@ -57,22 +56,7 @@ class FedAWARE(WeightedFedAvg):
         self.momentum_alpha = float(momentum_alpha)
         self.server_lr = float(server_lr)
         self.frank_wolfe_iters = int(frank_wolfe_iters)
-        self.current_global_sd: Optional[dict[str, torch.Tensor]] = None
         self.client_momentum: dict[int, torch.Tensor] = {}
-
-    def configure_train(
-        self,
-        server_round: int,
-        arrays: ArrayRecord,
-        config: ConfigRecord,
-        grid: Grid,
-    ) -> Iterable[Message]:
-        """Cache current global model x^t before dispatching training rounds."""
-        self.current_global_sd = {
-            k: v.detach().cpu().clone()
-            for k, v in arrays.to_torch_state_dict().items()
-        }
-        return super().configure_train(server_round, arrays, config, grid)
 
     def aggregate_train(
         self,
@@ -86,18 +70,16 @@ class FedAWARE(WeightedFedAvg):
             return None, None
 
         if self.current_global_sd is None:
-            self.current_global_sd = {
-                k: v.detach().cpu().clone()
-                for k, v in valid_replies[0].content["arrays"].to_torch_state_dict().items()
-            }
+            self.current_global_sd = self._clone_state_dict(
+                valid_replies[0].content["arrays"].to_torch_state_dict()
+            )
 
         global_flat = flatten_state_dict(self.current_global_sd)
         alpha = self.momentum_alpha
 
         for msg in valid_replies:
             cid = int(msg.metadata.src_node_id)
-            local_sd = msg.content["arrays"].to_torch_state_dict()
-            local_flat = flatten_state_dict(local_sd)
+            local_flat = flatten_state_dict(msg.content["arrays"].to_torch_state_dict())
             pseudo_grad = global_flat - local_flat
             if cid not in self.client_momentum:
                 self.client_momentum[cid] = alpha * pseudo_grad
@@ -106,7 +88,7 @@ class FedAWARE(WeightedFedAvg):
                     (1.0 - alpha) * self.client_momentum[cid] + alpha * pseudo_grad
                 )
 
-        # Restrict simplex optimization to clients observed at least once (non-zero state).
+        # Restrict simplex optimization to seen clients so unseen zero vectors do not collapse weights.
         seen_cids = list(self.client_momentum.keys())
         m_mat = torch.stack([self.client_momentum[cid] for cid in seen_cids], dim=0)
         gram = (m_mat @ m_mat.T).double().cpu().numpy()
@@ -118,14 +100,6 @@ class FedAWARE(WeightedFedAvg):
         new_sd = apply_flat_update(
             self.current_global_sd, d_flat, step_scale=-self.server_lr
         )
-        self.current_global_sd = {k: v.clone() for k, v in new_sd.items()}
-
-        total_examples = sum(
-            int(msg.content["metrics"][self.weighted_by_key]) for msg in valid_replies
-        )
-        avg_loss = sum(
-            float(msg.content["metrics"]["train_loss"])
-            * float(msg.content["metrics"][self.weighted_by_key])
-            for msg in valid_replies
-        ) / max(1, total_examples)
+        self.current_global_sd = self._clone_state_dict(new_sd)
+        avg_loss = self.weighted_train_loss(valid_replies)
         return ArrayRecord(new_sd), MetricRecord({"train_loss": float(avg_loss)})

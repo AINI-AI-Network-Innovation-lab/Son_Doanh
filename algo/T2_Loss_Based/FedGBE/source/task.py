@@ -1,4 +1,4 @@
-"""Model, dataset partitioning, and generalization bound estimation for FedGBE.
+"""Model, dataset, and generalization bound estimation helpers for FedGBE.
 
 Reference PDF: Algorithm/Algorithm-Federated Learning/FedGBE.pdf
 """
@@ -11,9 +11,12 @@ import torch
 import torch.nn.functional as F
 from torch.utils.data import DataLoader
 
-from common.data import load_cifar10_centralized, load_cifar10_partition
+from common.data import (
+    load_cifar10_centralized as load_centralized_dataset,
+    load_cifar10_partition as load_data,
+)
 from common.models import SimpleCNN as Net
-from common.training import get_device, test_model, train_ce
+from common.training import get_device, test_model as test, train_ce as train
 
 __all__ = [
     "Net",
@@ -25,38 +28,6 @@ __all__ = [
     "test",
     "train",
 ]
-
-
-def load_data(
-    partition_id: int,
-    num_partitions: int,
-    batch_size: int,
-    alpha: float = 0.5,
-    seed: int = 42,
-):
-    """Load local train/test loaders and train labels for ``partition_id``."""
-    return load_cifar10_partition(
-        partition_id=partition_id,
-        num_partitions=num_partitions,
-        batch_size=batch_size,
-        alpha=alpha,
-        seed=seed,
-    )
-
-
-def load_centralized_dataset(batch_size: int = 128):
-    """Load centralized CIFAR-10 test set."""
-    return load_cifar10_centralized(batch_size=batch_size)
-
-
-def train(model, trainloader, epochs: int, lr: float, device):
-    """Run standard local SGD cross-entropy training."""
-    return train_ce(model=model, trainloader=trainloader, epochs=epochs, lr=lr, device=device)
-
-
-def test(model, testloader, device):
-    """Run evaluation returning ``(loss, accuracy)``."""
-    return test_model(model=model, testloader=testloader, device=device)
 
 
 def evaluate_per_sample_jsd_losses(
@@ -120,22 +91,16 @@ def compute_bound_disagreement(
     n_pts = max(1, int(num_delta_points))
     deltas = np.linspace(0.0, float(hellinger_eps), n_pts + 1)[1:]
 
-    # Radius feasibility conditions from Theorems 3.1 (Eq. 9) & 3.2 (Eq. 11).
     rho2_u_max = (
         1.0 - (1.0 + ((m2 - mu2) / std2) ** 2) ** -0.5
         if (m2 - mu2) > 1e-12
         else 0.0
     )
-    rho2_l_max = (
-        1.0 - (1.0 + (mu2 / std2) ** 2) ** -0.5
-        if mu2 > 1e-12
-        else 0.0
-    )
+    rho2_l_max = 1.0 - (1.0 + (mu2 / std2) ** 2) ** -0.5 if mu2 > 1e-12 else 0.0
 
     eta = 0.0
     for delta in deltas:
         d2 = float(delta) ** 2
-
         if (m2 - mu2) > 1e-12 and rho2_u_max > 0.0:
             rho2_u = min(d2, rho2_u_max)
             lam_u = math.sqrt(max(0.0, rho2_u * (2.0 - rho2_u) * (1.0 - rho2_u) ** 2))

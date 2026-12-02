@@ -7,16 +7,15 @@ import math
 from typing import Iterable, Optional
 
 import numpy as np
-import torch
-from flwr.app import ArrayRecord, ConfigRecord, Message, MessageType, MetricRecord, RecordDict
+from flwr.app import ArrayRecord, ConfigRecord, Message, MetricRecord
 from flwr.serverapp import Grid
 from flwr.serverapp.strategy.strategy_utils import sample_nodes
 
-from common.strategy_base import WeightedFedAvg
+from common.strategy_base import StatefulGlobalStrategy
 from common.training import state_dict_l2_distance
 
 
-class FedCW(WeightedFedAvg):
+class FedCW(StatefulGlobalStrategy):
     """Client Selection with Adaptive Weight using Euclidean model divergence."""
 
     def __init__(
@@ -32,7 +31,6 @@ class FedCW(WeightedFedAvg):
         self.decay_lambda = float(decay_lambda)
         self.min_clients = int(min_clients)
         self.beta = float(beta)
-        self.current_global_sd: Optional[dict[str, torch.Tensor]] = None
         self.client_distances: dict[int, float] = {}
 
     def configure_train(
@@ -43,10 +41,7 @@ class FedCW(WeightedFedAvg):
         grid: Grid,
     ) -> Iterable[Message]:
         """Select all clients on round 1, then top-n_t by descending d_k on later rounds."""
-        self.current_global_sd = {
-            k: v.detach().cpu().clone()
-            for k, v in arrays.to_torch_state_dict().items()
-        }
+        self._cache_arrays(arrays)
         if self.fraction_train == 0.0:
             return []
 
@@ -63,18 +58,13 @@ class FedCW(WeightedFedAvg):
             target_n = math.ceil(len(available) * alpha_t)
             n_t = max(target_n, min(self.min_clients, len(available)))
             n_t = min(n_t, len(available))
-            ranked = sorted(
+            selected = sorted(
                 available,
                 key=lambda nid: self.client_distances.get(nid, float("inf")),
                 reverse=True,
-            )
-            selected = ranked[:n_t]
+            )[:n_t]
 
-        config["server-round"] = server_round
-        record = RecordDict(
-            {self.arrayrecord_key: arrays, self.configrecord_key: config}
-        )
-        return self._construct_messages(record, selected, MessageType.TRAIN)
+        return self._build_train_messages(server_round, arrays, config, selected)
 
     def aggregate_train(
         self,
@@ -95,10 +85,7 @@ class FedCW(WeightedFedAvg):
             dtype=np.float64,
         )
 
-        ref_sd = self.current_global_sd
-        if ref_sd is None:
-            ref_sd = local_sds[0]
-
+        ref_sd = self.current_global_sd if self.current_global_sd is not None else local_sds[0]
         dists = np.array(
             [state_dict_l2_distance(ref_sd, sd) for sd in local_sds],
             dtype=np.float64,
@@ -112,7 +99,6 @@ class FedCW(WeightedFedAvg):
         else:
             d_max = float(np.max(dists))
             d_norm = dists / (d_max + 1e-12) if d_max > 1e-12 else np.zeros_like(dists)
-            # Subtract max scaled exponent before exp() for strict overflow safety.
             scaled = self.beta * d_norm
             raw = sample_counts * np.exp(scaled - float(np.max(scaled)))
             total = float(np.sum(raw))
@@ -123,9 +109,5 @@ class FedCW(WeightedFedAvg):
             )
 
         arrays, metrics = self.aggregate_weighted_replies(valid_replies, weights)
-        if arrays is not None:
-            self.current_global_sd = {
-                k: v.detach().cpu().clone()
-                for k, v in arrays.to_torch_state_dict().items()
-            }
+        self._cache_arrays(arrays)
         return arrays, metrics

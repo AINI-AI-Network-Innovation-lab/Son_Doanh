@@ -8,7 +8,7 @@ from typing import Iterable, Optional
 
 import numpy as np
 import torch
-from flwr.app import ArrayRecord, ConfigRecord, Message, MessageType, MetricRecord, RecordDict
+from flwr.app import ArrayRecord, ConfigRecord, Message, MetricRecord
 from flwr.serverapp import Grid
 from flwr.serverapp.strategy.strategy_utils import sample_nodes
 
@@ -76,12 +76,7 @@ class RegSimAgg(WeightedFedAvg):
         else:
             k = max(self.min_train_nodes, int(len(available) * self.fraction_train))
         node_ids = self._next_sliding_window(available, k)
-
-        config["server-round"] = server_round
-        record = RecordDict(
-            {self.arrayrecord_key: arrays, self.configrecord_key: config}
-        )
-        return self._construct_messages(record, node_ids, MessageType.TRAIN)
+        return self._build_train_messages(server_round, arrays, config, node_ids)
 
     def aggregate_train(
         self,
