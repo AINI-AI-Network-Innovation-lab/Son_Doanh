@@ -1,3 +1,5 @@
+> **Trạng thái:** 🚧 Scaffolded (Chưa deploy code) | **Nhóm:** `A3_Local_Model_Quality` | **Paper PDF:** `Algorithm/Algorithm-Federated Learning/FedNolowe.pdf`
+
 # FedNolowe (Federated Normalized Loss-based Weighted Aggregation)
 
 > **Paper**: *FedNolowe: A normalized loss-based weighted aggregation strategy for robust federated learning in heterogeneous environments* (PLOS ONE 2025, [DOI: 10.1371/journal.pone.0322766](https://doi.org/10.1371/journal.pone.0322766))  

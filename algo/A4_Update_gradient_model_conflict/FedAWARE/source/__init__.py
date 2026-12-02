@@ -1,0 +1,1 @@
+"""FedAWARE Flower app package."""

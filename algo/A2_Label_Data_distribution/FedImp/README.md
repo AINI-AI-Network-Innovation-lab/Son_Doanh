@@ -1,3 +1,5 @@
+> **Trạng thái:** 🚧 Scaffolded (Chưa deploy code) | **Nhóm:** `A2_Label_Data_distribution` | **Paper PDF:** `Algorithm/Algorithm-Federated Learning/FedImp.pdf`
+
 FedImp : Federated Impurity Weighting
 
 Ý tưởng tổng quát :

@@ -1,3 +1,5 @@
+> **Trạng thái:** 🚧 Scaffolded (Chưa deploy code) | **Nhóm:** `A4_Update_gradient_model_conflict` | **Paper PDF:** `Algorithm/Algorithm-Federated Learning/FedMMD.pdf`
+
 Như phân tích trong @Vấn đề của FL, mạng CNN trích xuất đặc trưng truyền thống có tầm nhìn hẹp, nên nếu 1 client có 90% dữ liệu thuộc 1 class, các lớp trích xuất trong CNN sẽ điều chỉnh để chỉ nhận diện các đặc trưng của class đó mà quên đi các class khác
 
 FedMMD sử dụng mạng DCMT tại client : Dilated Convolution + Transformer

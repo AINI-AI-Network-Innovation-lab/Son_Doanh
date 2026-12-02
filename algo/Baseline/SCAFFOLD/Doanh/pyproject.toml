@@ -3,9 +3,9 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "demo-scaffold-fedentropy"
+name = "baseline-scaffold-doanh"
 version = "1.2.2"
-description = "Federated Learning with SCAFFOLD and FedEntropy in Flower"
+description = "Baseline SCAFFOLD + FedEntropy (Doanh) on CIFAR-10 using Flower Next-gen API"
 license = { file = "LICENSE" }
 dependencies = [
     "flwr[simulation]>=1.28.0",
@@ -25,8 +25,8 @@ fab-format-version = 1
 flwr-version-target = "1.30.0"
 
 [tool.flwr.app.components]
-serverapp = "server_app:app"
-clientapp = "client_app:app"
+serverapp = "source.server_app:app"
+clientapp = "source.client_app:app"
 
 [tool.flwr.app.config]
 num-server-rounds = 15

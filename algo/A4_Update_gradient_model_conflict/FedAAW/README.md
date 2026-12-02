@@ -1,3 +1,5 @@
+> **Trạng thái:** 🚧 Scaffolded (Chưa deploy code) | **Nhóm:** `A4_Update_gradient_model_conflict` | **Paper PDF:** `Algorithm/Algorithm-Federated Learning/FedAAW.pdf`
+
 Ý tưởng tổng quát
 
 FedAvg và các phương pháp cải tiến trọng số trước đó : hoặc yêu cầu giả định mạnh (iid, proxy data. hoặc thu thập phân phối nhãn), hoặc dựa trên số nhãn làm tín hiệu

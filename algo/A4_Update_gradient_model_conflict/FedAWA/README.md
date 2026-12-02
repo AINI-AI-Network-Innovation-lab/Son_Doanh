@@ -1,3 +1,5 @@
+> **Trạng thái:** 🚧 Scaffolded (Chưa deploy code) | **Nhóm:** `A4_Update_gradient_model_conflict` | **Paper PDF:** `Algorithm/Algorithm-Federated Learning/FedAWA.pdf`
+
 # FedAWA (Federated Adaptive Weight Aggregation)
 
 > **Paper**: *FedAWA: Adaptive Optimization of Aggregation Weights in Federated Learning Using Client Vectors* ([arXiv:2503.15842](https://arxiv.org/abs/2503.15842))  

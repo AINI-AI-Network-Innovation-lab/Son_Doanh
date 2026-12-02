@@ -1,3 +1,5 @@
+> **Trạng thái:** 🚧 Scaffolded (Chưa deploy code) | **Nhóm:** `A5_Contribution_Learned_Server_data` | **Paper PDF:** `Algorithm/Algorithm-Federated Learning/pFedMARL.pdf`
+
 pFedMARL : Học liên kết kết hợp học tăng cường đa tác tử (MARL) giải quyết đồng thời bài toán Non-IID, cá nhân hóa mô hình và chống lại các thiết bị độc hại, dựa trên kiến trúc TD3 (Twin Delayed DDPG), đa tác tử :
 
 FedAvg : tạo ra mô hình toàn cục có accu trung bình, nhưng hoạt động kém hiệu quả tại các client non-iid

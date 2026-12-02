@@ -1,3 +1,11 @@
+# FedAdp: Federated Learning with Adaptive Weighting
+
+> **Trạng thái:** ✅ Đã deploy code | **Nhóm:** `A4_Update_gradient_model_conflict` | **Paper PDF:** `Algorithm/Algorithm-Federated Learning/FedAdp.pdf`
+
+Triển khai thuật toán **FedAdp** trên nền tảng **Flower** (PyTorch), gán trọng số tổng hợp thích ứng dựa trên góc lệch giữa gradient cục bộ và gradient toàn cục thông qua hàm phi tuyến Gompertz.
+
+---
+
 ### Ký hiệu
 
 - $N$: số client, $D_i$: tập dữ liệu của client $i$
@@ -46,3 +54,24 @@ w^{t+1} = w^t + \sum_{i=1}^N \tilde{\psi}_i^t \Delta w_i^t
 $$
 
 và gửi cho client ở vòng tiếp theo.
+
+---
+
+### Cấu trúc & Cách chạy
+
+```text
+FedAdp/
+├── pyproject.toml
+├── README.md
+└── source/
+    ├── __init__.py
+    ├── strategy.py       # Chiến lược FedAdp (gradient angle + Gompertz + softmax)
+    ├── client_app.py     # Huấn luyện cục bộ và trả về delta_w
+    ├── server_app.py     # Khởi tạo ServerApp & global_evaluate
+    └── task.py           # CNN, CIFAR-10 Dirichlet partitioner, train/test
+```
+
+```bash
+cd algo/A4_Update_gradient_model_conflict/FedAdp
+flwr run .
+```

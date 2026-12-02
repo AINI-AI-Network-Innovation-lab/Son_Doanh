@@ -1,3 +1,5 @@
+> **Trạng thái:** 🚧 Scaffolded (Chưa deploy code) | **Nhóm:** `A5_Contribution_Learned_Server_data` | **Paper PDF:** `Algorithm/Algorithm-Federated Learning/ShapFed-WA.pdf`
+
 # ShapFed-WA (Shapley-Driven Federated Learning with Weighted Aggregation)
 
 > **Paper**: *Redefining Contributions: Shapley-Driven Federated Learning* ([arXiv:2406.00569](https://arxiv.org/abs/2406.00569))  

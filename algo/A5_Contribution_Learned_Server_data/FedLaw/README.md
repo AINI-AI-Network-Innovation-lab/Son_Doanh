@@ -1,3 +1,5 @@
+> **Trạng thái:** 🚧 Scaffolded (Chưa deploy code) | **Nhóm:** `A5_Contribution_Learned_Server_data` | **Paper PDF:** `Algorithm/Algorithm-Federated Learning/FedLaw.pdf`
+
 Bài gốc : FedLaw : Value Aware Federated Learning With Individual Fairness and Coalition Stability
 
 FedLaw : cơ chế khuyến khích và thuật toán tổng hợp mô hình học liên kết có nhận thức về giá trị dữ liệu tại client, sử dụng lý thuyết trò chơi hợp tác và giá trị Shapely để đánh giá đóng góp của từng client và phân bổ trọng số tổng hợp nhằm đảm bảo tính công bằng cá nhân của từng client, cũng như tính ổn định liên minh.
