@@ -1,1 +1,0 @@
-"""FedAvi Flower app package."""

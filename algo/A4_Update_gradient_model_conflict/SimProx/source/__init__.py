@@ -1,1 +1,0 @@
-"""SimProx Flower app package."""

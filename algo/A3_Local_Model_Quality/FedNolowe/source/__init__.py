@@ -1,1 +1,0 @@
-"""FedNolowe Flower app package."""

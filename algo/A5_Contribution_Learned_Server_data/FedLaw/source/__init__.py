@@ -1,1 +1,0 @@
-"""FedLaw Flower app package."""

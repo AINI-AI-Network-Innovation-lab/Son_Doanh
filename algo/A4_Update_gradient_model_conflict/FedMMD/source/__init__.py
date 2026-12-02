@@ -1,1 +1,0 @@
-"""FedMMD Flower app package."""

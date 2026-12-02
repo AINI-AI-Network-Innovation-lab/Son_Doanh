@@ -1,1 +1,0 @@
-"""FedWAvg Flower app package."""

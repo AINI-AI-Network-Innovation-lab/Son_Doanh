@@ -1,38 +1,40 @@
-# Son_Doanh — Federated Learning Benchmark & Aggregation Suite
+# Son_Doanh — Federated Learning Signal-Space Benchmark Suite
 
-Kho lưu trữ triển khai và so sánh các thuật toán **Federated Learning (FL)** cho bài toán dữ liệu **Non-IID** trên nền tảng **Flower (`flwr`) + PyTorch**.
+Kho lưu trữ triển khai và chẩn đoán thực nghiệm **12 thuật toán tổng hợp được chọn** (theo phân loại **6 không gian tín hiệu** trong `final_algorithm_selection`) cùng **5 đường cơ sở (Baseline)** trên nền tảng **Flower (`flwr`) + PyTorch**.
 
-## 1. Cấu trúc Repository
+## 1. Cấu trúc Repository (6 Trục Tín hiệu + Baseline)
 
 ```text
 FL/
-├── pyproject.toml                   # Gói dùng chung fl-common (common/)
-├── requirements.txt                 # Thư viện Python cần thiết
-├── README.md                        # Tổng quan dự án & hướng dẫn chạy
-├── ALGORITHMS_STATUS.md             # Bảng theo dõi trạng thái 24 thuật toán + Baseline
-├── DEPLOYMENT_PLAN.md               # Kế hoạch chi tiết triển khai 21 thuật toán còn lại
-├── FL_Problems.md                   # Ghi chú trực quan về vấn đề Non-IID trong FL
-├── common/                          # Thư viện dùng chung (model, data partition, training, base strategy)
+├── pyproject.toml                       # Gói dùng chung fl-common (common/)
+├── requirements.txt                     # Thư viện Python cần thiết
+├── README.md                            # Tổng quan dự án & hướng dẫn chạy
+├── ALGORITHMS_STATUS.md                 # Bảng theo dõi 12 thuật toán chọn + 5 Baseline
+├── DEPLOYMENT_PLAN.md                   # Lộ trình code 11 thuật toán còn lại + lưu ý kỹ thuật
+├── EXPERIMENT_PLAN.md                   # Kế hoạch thử nghiệm 12 kịch bản (S1–S7, M1–M5) & 12 cảm biến
+├── FL_Problems.md                       # Ghi chú trực quan về Non-IID trong FL
+├── common/                              # Thư viện dùng chung (model, data partition, training, base strategy)
 │   ├── __init__.py
-│   ├── models.py                    # SimpleCNN, ContrastiveCNN, SplitLayerCNN
-│   ├── data.py                      # CIFAR-10 Dirichlet Non-IID partitioner & label/entropy utils
-│   ├── training.py                  # train_ce, test_model, state_dict helpers
-│   └── strategy_base.py             # WeightedFedAvg base strategy
-├── Algorithm/                       # (Local only, .gitignored) Chứa 24 bài báo PDF tham khảo
+│   ├── models.py                        # SimpleCNN, ContrastiveCNN, SplitLayerCNN
+│   ├── data.py                          # CIFAR-10 Dirichlet Non-IID partitioner & label/entropy utils
+│   ├── training.py                      # train_ce, test_model, state_dict helpers
+│   └── strategy_base.py                 # WeightedFedAvg base strategy
 └── algo/
-    ├── Baseline/                    # 4 thuật toán chuẩn so sánh: fedavg, fedprox, MOON, SCAFFOLD
-    ├── A2_Label_Data_distribution/  # Nhóm xử lý lệch phân phối nhãn / dữ liệu (5 thuật toán)
-    ├── A3_Local_Model_Quality/      # Nhóm đánh giá chất lượng mô hình / loss cục bộ (5 thuật toán)
-    ├── A4_Update_gradient_model_conflict/ # Nhóm giải quyết xung đột gradient / tham số (10 thuật toán)
-    └── A5_Contribution_Learned_Server_data/ # Nhóm đánh giá đóng góp / học trọng số server / RL (4 thuật toán)
+    ├── Baseline/                        # 5 đường cơ sở: fedavg, FedAdp, fedprox, SCAFFOLD, MOON
+    ├── T1_Data_Label_Distribution/      # Trục 1 — Dữ liệu & Phân phối Nhãn (FedDisco, FedImp, FedLA)
+    ├── T2_Loss_Based/                   # Trục 2 — Hàm mất mát (FedGBE, FedA2W)
+    ├── T3_Pre_Update_Gradient/          # Trục 3 — Gradient Trước Huấn luyện (FedAAW)
+    ├── T4_Update_Gradient_Alignment/    # Trục 4 — Độ dời & Gradient Sau SGD (FedAWARE, FedAWA, FedMGDA+)
+    ├── T5_Parameter_Cloud/              # Trục 5 — Đám mây Tham số (RegSimAgg, FedCW)
+    └── T6_Last_Layer_Geometry/          # Trục 6 — Hình học Lớp Phân loại Cuối (ShapFed-WA)
 ```
 
-Mỗi thư mục thuật toán đều tuân theo cấu trúc chuẩn Flower Next-Gen API:
+Mỗi thư mục thuật toán tuân theo cấu trúc chuẩn Flower Next-Gen API:
 
 ```text
 <AlgoName>/
-├── pyproject.toml        # Định nghĩa entrypoint source.server_app:app & source.client_app:app
-├── README.md             # Trạng thái, tóm tắt lý thuyết & công thức từ paper
+├── pyproject.toml        # Entrypoint source.server_app:app & source.client_app:app
+├── README.md             # Trạng thái, phân loại trục tín hiệu & công thức
 └── source/
     ├── __init__.py
     ├── client_app.py     # Flower ClientApp (@app.train, @app.evaluate)
@@ -47,9 +49,9 @@ Mỗi thư mục thuật toán đều tuân theo cấu trúc chuẩn Flower Next
 # 1. Cài đặt gói dùng chung common/ (editable) tại thư mục gốc repo
 pip install -e .
 
-# 2. Di chuyển vào thư mục thuật toán đã deploy và chạy Flower simulation
-cd algo/A4_Update_gradient_model_conflict/FedAdp
+# 2. Chạy một thuật toán đã deploy
+cd algo/T1_Data_Label_Distribution/FedDisco
 flwr run .
 ```
 
-Xem chi tiết trạng thái từng thuật toán tại [ALGORITHMS_STATUS.md](./ALGORITHMS_STATUS.md) và lộ trình code tiếp theo tại [DEPLOYMENT_PLAN.md](./DEPLOYMENT_PLAN.md).
+Xem chi tiết trạng thái tại [ALGORITHMS_STATUS.md](./ALGORITHMS_STATUS.md), lộ trình code tại [DEPLOYMENT_PLAN.md](./DEPLOYMENT_PLAN.md) và kế hoạch thực nghiệm tại [EXPERIMENT_PLAN.md](./EXPERIMENT_PLAN.md).

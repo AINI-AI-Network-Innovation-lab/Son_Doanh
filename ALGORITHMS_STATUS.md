@@ -1,79 +1,50 @@
-# Bảng Theo Dõi Trạng Thái Thuật Toán (24 Paper + 4 Baseline)
+# Bảng Theo Dõi Thuật Toán Được Chọn (12 Selected + 5 Baseline = 17 Thuật Toán)
 
-Đối chiếu toàn bộ **24 file PDF** trong thư mục `Algorithm/Algorithm-Federated Learning/` với cấu trúc thư mục `algo/`.
+Danh sách được lọc và phân loại theo **6 không gian tín hiệu (Trục T1–T6)** từ `final_algorithm_selection` (loại bỏ toàn bộ thuật toán dư thừa, hạn chế, dự phòng và RL).
 
 ## 1. Tổng hợp tiến độ
 
-| Trạng thái | Ký hiệu | Số lượng |
-| :--- | :---: | :---: |
-| Đã deploy code Flower | ✅ | **3 / 24** |
-| Đã scaffold chuẩn + có tài liệu (`README.md`), chưa deploy code | 🚧 | **21 / 24** |
-| Thuật toán nền tảng (`algo/Baseline/`) | 🧱 | **4** |
+| Nhóm | Số thuật toán | Đã deploy code (`✅`) | Chưa deploy (`🚧`) |
+| :--- | :---: | :---: | :---: |
+| 6 Trục Tín hiệu (`T1`–`T6`, các thuật toán `CHỌN`) | **12** | **1** (`FedDisco`) | **11** |
+| Đường cơ sở (`Baseline`: `fedavg`, `FedAdp`, `fedprox`, `SCAFFOLD`, `MOON`) | **5** | **5** | **0** |
+| **Tổng toàn repo** | **17** | **6** | **11** |
 
 ---
 
-## 2. Chi tiết 24 thuật toán từ `Algorithm/Algorithm-Federated Learning/`
+## 2. Chi tiết 12 Thuật Toán Được Chọn theo 6 Trục Tín Hiệu
 
-### A2 — Label & Data Distribution (`algo/A2_Label_Data_distribution/`)
-
-| # | Thuật toán | Paper PDF | Trạng thái | Ghi chú |
-| :---: | :--- | :--- | :---: | :--- |
-| 1 | [FedDisco](./algo/A2_Label_Data_distribution/FedDisco/) | `FedDisco.pdf` | ✅ Đã deploy | Hiện triển khai kết hợp `FedDisco + MOON`; có thể tách thêm biến thể FedDisco thuần |
-| 2 | [FedEntropy](./algo/A2_Label_Data_distribution/FedEntropy/) | `FedEntropy.pdf` | ✅ Đã deploy | Hiện triển khai `SCAFFOLD + FedEntropy` (MEJ filter + entropy weighting) |
-| 3 | [FedImp](./algo/A2_Label_Data_distribution/FedImp/) | `FedImp.pdf` | 🚧 Chưa deploy | Đã có `README.md` + khung `source/` |
-| 4 | [FedLA](./algo/A2_Label_Data_distribution/FedLA/) | `FedLA.pdf` | 🚧 Chưa deploy | Đã chuyển từ `Extra/` về `A2`, có `README.md` + khung `source/` |
-| 5 | [FedEmerge](./algo/A2_Label_Data_distribution/FedEmerge/) | `FedEmerge.pdf` | 🚧 Chưa deploy | Thư mục mới tạo, đã viết `README.md` + khung `source/` |
-
-### A3 — Local Model Quality (`algo/A3_Local_Model_Quality/`)
-
-| # | Thuật toán | Paper PDF | Trạng thái | Ghi chú |
-| :---: | :--- | :--- | :---: | :--- |
-| 6 | [FedNolowe](./algo/A3_Local_Model_Quality/FedNolowe/) | `FedNolowe.pdf` | 🚧 Chưa deploy | Đã có `README.md` + khung `source/` |
-| 7 | [FedA2W](./algo/A3_Local_Model_Quality/FedA2W/) | `FedA2W.pdf` | 🚧 Chưa deploy | Thư mục mới tạo, đã viết `README.md` + khung `source/` |
-| 8 | [FedDAWA](./algo/A3_Local_Model_Quality/FedDAWA/) | `FedDAWA.pdf` | 🚧 Chưa deploy | Đã chuyển từ `Extra/` về `A3`, có `README.md` + khung `source/` |
-| 9 | [FedGBE](./algo/A3_Local_Model_Quality/FedGBE/) | `FedGBE.pdf` | 🚧 Chưa deploy | Đã chuyển từ `Extra/` về `A3` (kèm `assets/`), có `README.md` + khung `source/` |
-| 10 | [PMC-FL](./algo/A3_Local_Model_Quality/PMC-FL/) | `PMC-FL.pdf` | 🚧 Chưa deploy | Thư mục mới tạo, đã viết `README.md` + khung `source/` |
-
-### A4 — Update, Gradient & Model Conflict (`algo/A4_Update_gradient_model_conflict/`)
-
-| # | Thuật toán | Paper PDF | Trạng thái | Ghi chú |
-| :---: | :--- | :--- | :---: | :--- |
-| 11 | [FedAdp](./algo/A4_Update_gradient_model_conflict/FedAdp/) | `FedAdp.pdf` | ✅ Đã deploy | Đã tách `FedAdp` strategy sang `source/strategy.py` |
-| 12 | [FedAAW](./algo/A4_Update_gradient_model_conflict/FedAAW/) | `FedAAW.pdf` | 🚧 Chưa deploy | Đã có `README.md` + khung `source/` |
-| 13 | [FedAWA](./algo/A4_Update_gradient_model_conflict/FedAWA/) | `FedAWA.pdf` | 🚧 Chưa deploy | Đã có `README.md` + khung `source/` |
-| 14 | [FedMMD](./algo/A4_Update_gradient_model_conflict/FedMMD/) | `FedMMD.pdf` | 🚧 Chưa deploy | Đã có `README.md` + khung `source/` |
-| 15 | [FedAWARE](./algo/A4_Update_gradient_model_conflict/FedAWARE/) | `FedAWARE.pdf` | 🚧 Chưa deploy | Đã chuyển từ `Extra/`, viết `README.md` + khung `source/` |
-| 16 | [FedCW](./algo/A4_Update_gradient_model_conflict/FedCW/) | `FedCW.pdf` | 🚧 Chưa deploy | Đã chuyển từ `Extra/FEDCW` về `A4/FedCW`, có `README.md` + khung `source/` |
-| 17 | [FedMGDA+](./algo/A4_Update_gradient_model_conflict/FedMGDA+/) | `FedMGDA+.pdf` | 🚧 Chưa deploy | Đã chuyển từ `Extra/`, viết `README.md` + khung `source/` |
-| 18 | [FedWAvg](./algo/A4_Update_gradient_model_conflict/FedWAvg/) | `FedWAvg1.pdf` | 🚧 Chưa deploy | Đã cập nhật `README.md` khớp với `FedWAvg1.pdf` (Aldahdooh et al., 2026) |
-| 19 | [RegSimAgg](./algo/A4_Update_gradient_model_conflict/RegSimAgg/) | `RegSimAgg.pdf` | 🚧 Chưa deploy | Đã chuyển từ `Extra/` về `A4`, có `README.md` + khung `source/` |
-| 20 | [SimProx](./algo/A4_Update_gradient_model_conflict/SimProx/) | `SimProx.pdf` | 🚧 Chưa deploy | Đã chuyển từ `Extra/` về `A4`, có `README.md` + khung `source/` |
-
-### A5 — Contribution, Learned Aggregation & Server Data (`algo/A5_Contribution_Learned_Server_data/`)
-
-| # | Thuật toán | Paper PDF | Trạng thái | Ghi chú |
-| :---: | :--- | :--- | :---: | :--- |
-| 21 | [FedLaw](./algo/A5_Contribution_Learned_Server_data/FedLaw/) | `FedLaw.pdf` | 🚧 Chưa deploy | Đã có `README.md` + khung `source/` |
-| 22 | [pFedMARL](./algo/A5_Contribution_Learned_Server_data/pFedMARL/) | `pFedMARL.pdf` | 🚧 Chưa deploy | Đã có `README.md` + khung `source/` |
-| 23 | [ShapFed-WA](./algo/A5_Contribution_Learned_Server_data/ShapFed-WA/) | `ShapFed-WA.pdf` | 🚧 Chưa deploy | Đã có `README.md` + khung `source/` |
-| 24 | [FedAvi](./algo/A5_Contribution_Learned_Server_data/FedAvi/) | `FedAvi.pdf` | 🚧 Chưa deploy | Đã chuyển từ `Extra/`, viết `README.md` + khung `source/` |
+| Ưu tiên | Trục tín hiệu | Thuật toán | Quyết định | Trạng thái | Tín hiệu chính & Ghi chú |
+| :---: | :--- | :--- | :--- | :---: | :--- |
+| 1 | `T4_Update_Gradient_Alignment` | [FedAWARE](./algo/T4_Update_Gradient_Alignment/FedAWARE/) | `CHỌN` | 🚧 | Moving-averaged local updates $m_i^t$ (Stateful) + Frank-Wolfe min-norm |
+| 2 | `T3_Pre_Update_Gradient` | [FedAAW](./algo/T3_Pre_Update_Gradient/FedAAW/) | `CHỌN` | 🚧 | Bình phương chuẩn gradient toàn phần trước local SGD tích lũy $R_k^t$ + KKT |
+| 3 | `T4_Update_Gradient_Alignment` | [FedAWA](./algo/T4_Update_Gradient_Alignment/FedAWA/) | `CHỌN` | 🚧 | Vectơ cập nhật client $\tau_k^t$ & tối ưu $\lambda$ trực tiếp (Stateless, không proxy) |
+| 4 | `T2_Loss_Based` | [FedGBE](./algo/T2_Loss_Based/FedGBE/) | `CHỌN` | 🚧 | Moment gốc bậc 2 nội bộ client $(\mathbb{E}_P[L^2], \mathbb{V}_P[L^2])$ $\to$ cận Hellinger $\eta_j^t$ |
+| 5 | `T1_Data_Label_Distribution` | [FedDisco](./algo/T1_Data_Label_Distribution/FedDisco/) | `CHỌN` | ✅ | Độ lệch $d_k$ tới đích $T$ + cỡ mẫu $n_k$. *Lưu ý benchmark: tắt `moon-mu = 0.0`* |
+| 6 | `T1_Data_Label_Distribution` | [FedImp](./algo/T1_Data_Label_Distribution/FedImp/) | `CHỌN` | 🚧 | Shannon Entropy chuẩn hóa $S_i$ + cỡ mẫu qua Softmax nhiệt độ $\tau$ |
+| 7 | `T6_Last_Layer_Geometry` | [ShapFed-WA](./algo/T6_Last_Layer_Geometry/ShapFed-WA/) | `CHỌN` | 🚧 | Class-Specific Shapley Values (CSSV) từ `fc.weight` $\to$ trọng số $\tilde{\gamma}_i$ |
+| 8 | `T4_Update_Gradient_Alignment` | [FedMGDA+](./algo/T4_Update_Gradient_Alignment/FedMGDA+/) | `CHỌN — CHUYÊN BIỆT` | 🚧 | Pseudo-gradient chuẩn hóa đơn vị $\bar{g}_i$ + MOO Pareto QP ràng buộc $\epsilon$ |
+| 9 | `T1_Data_Label_Distribution` | [FedLA](./algo/T1_Data_Label_Distribution/FedLA/) | `CHỌN — CHUYÊN BIỆT` | 🚧 | Tỷ trọng mẫu trên từng nhãn $W(c_i, l_j) = S(c_i, l_j)/S(l_j)$, bảo vệ lớp hiếm |
+| 10 | `T5_Parameter_Cloud` | [RegSimAgg](./algo/T5_Parameter_Cloud/RegSimAgg/) | `CHỌN — CHUYÊN BIỆT` | 🚧 | Khoảng cách $L_1$ tới tâm đám mây + cỡ mẫu + điều chuẩn sau vòng 10 (*Consensus*) |
+| 11 | `T2_Loss_Based` | [FedA2W](./algo/T2_Loss_Based/FedA2W/) | `CHỌN — CHUYÊN BIỆT` | 🚧 | Độ lệch `skewness` phân phối loss liên client & cắt 2 đuôi quanh Mean/Median |
+| 12 | `T5_Parameter_Cloud` | [FedCW](./algo/T5_Parameter_Cloud/FedCW/) | `CHỌN — CHUYÊN BIỆT` | 🚧 | Khoảng cách Euclid $d_k = \|w - w_k\|_2$ với $n_k e^{+\beta d_k}$ ($\beta > 0$, *Exploration*) |
 
 ---
 
-## 3. Nhóm Baseline (`algo/Baseline/`)
+## 3. Nhóm Đường Cơ Sở (`algo/Baseline/`)
 
-| Thuật toán | Các bản triển khai | Trạng thái |
-| :--- | :--- | :---: |
-| `fedavg` | `Son/` (CNN 6-layer + CIFAR-10 Dirichlet) | ✅ |
-| `fedprox` | `Doanh/` (đã chuẩn hóa `source/`), `Son/` | ✅ |
-| `MOON` | `Doanh/` (MOON+FedDisco, chuẩn hóa `source/`), `Son/` (FedNova+MOON) | ✅ |
-| `SCAFFOLD` | `Doanh/` (SCAFFOLD+FedEntropy, chuẩn hóa `source/`), `Son/` | ✅ |
+| Thuật toán | Vai trò trong thực nghiệm | Trạng thái | Ghi chú kỹ thuật |
+| :--- | :--- | :---: | :--- |
+| [fedavg](./algo/Baseline/fedavg/) | Đường cơ sở gộp chuẩn ($p_k = n_k / N$) | ✅ | `Son/` |
+| [FedAdp](./algo/Baseline/FedAdp/) | Tham chiếu gộp thích nghi (`CHỌN — ĐƯỜNG CƠ SỞ`) | ✅ | Đã vá lỗi dùng bộ đếm vòng tham gia thực tế $c_i$ thay cho `server_round` |
+| [fedprox](./algo/Baseline/fedprox/) | Kiểm soát tối ưu cục bộ (Proximal term) | ✅ | `Doanh/` & `Son/` |
+| [SCAFFOLD](./algo/Baseline/SCAFFOLD/) | Kiểm soát giảm phương sai (Control variates) | ✅ | `Doanh/` & `Son/` |
+| [MOON](./algo/Baseline/MOON/) | Kiểm soát học biểu diễn (Contrastive loss) | ✅ | `Doanh/` & `Son/` |
 
 ---
 
-## 4. Các thư mục thừa đã dọn dẹp
+## 4. Thuật toán đã loại bỏ theo `final_algorithm_selection`
 
-Các thư mục có trong repo/local nhưng **không thuộc** danh sách 24 paper trong `Algorithm/` đã được xóa:
-- Đã xóa khỏi remote/tracking: `algo/A4_Update_gradient_model_conflict/Fed-LAA/`
-- Đã xóa khỏi local (trước đây nằm trong `.gitignore`): `FedCon`, `FedAsl`, `FedLBW`, `FedCDA`, `FedDRL`, `FLTrust`, `B_LLM_Agentic_Aggregation_Orchestration`
-- Đã xóa `algo/Baseline/fedavg/Doanh/` (chỉ có `.gitkeep`), `algo/Extra/` (đã phân loại lại về `A2`–`A5`), tất cả `.gitkeep`, file `LICENSE` rỗng và file `*.pyc` từng bị track nhầm.
+- **Bị loại do dư thừa / giá trị hạn chế (5):** `FedEntropy`, `FedEmerge`, `SimProx`, `FedDAWA`, `FedMMD`
+- **Thuộc danh sách Dự phòng — chưa đưa vào bộ chạy chính (4):** `FedNolowe`, `PMC-FL`, `FedWAvg`, `FedLaw`
+- **Không có trong danh sách chọn / thuộc RL (2):** `pFedMARL` (RL), `FedAvi` (MAB)

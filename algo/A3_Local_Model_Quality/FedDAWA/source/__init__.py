@@ -1,1 +1,0 @@
-"""FedDAWA Flower app package."""

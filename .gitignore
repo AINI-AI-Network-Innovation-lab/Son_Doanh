@@ -15,8 +15,9 @@ myAlgo.md
 .clineignore
 *:Zone.Identifier*
 
-# Local paper PDFs (64MB) - kept locally for reference
+# Local paper PDFs (64MB) & local HTML selection exports
 Algorithm/
+final_algorithm_selection*.html
 
 # Generated model checkpoints & outputs
 final_model.pt
