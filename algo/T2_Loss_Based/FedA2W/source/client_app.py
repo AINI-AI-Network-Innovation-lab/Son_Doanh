@@ -1,8 +1,4 @@
-"""Flower ClientApp stub for FedA2W.
-
-TODO:
-    Train cục bộ và gửi local training loss l_i cùng trọng số mô hình.
-"""
+"""Flower ClientApp for FedA2W (Adaptive Aggregation with Weighted Loss Proximity)."""
 
 from flwr.app import ArrayRecord, Context, Message, MetricRecord, RecordDict
 from flwr.clientapp import ClientApp
@@ -14,7 +10,7 @@ app = ClientApp()
 
 @app.train()
 def train(msg: Message, context: Context) -> Message:
-    """Run local training and return updated model weights + client signals."""
+    """Run local training and return model updates alongside local training loss."""
     model = Net()
     model.load_state_dict(msg.content["arrays"].to_torch_state_dict())
     device = get_device()
@@ -24,7 +20,7 @@ def train(msg: Message, context: Context) -> Message:
     batch_size = context.run_config["batch-size"]
     alpha = context.run_config.get("dataset-alpha", 0.5)
     seed = context.run_config.get("seed", 42)
-    trainloader, _, _train_labels = load_data(
+    trainloader, _, _ = load_data(
         partition_id, num_partitions, batch_size, alpha=alpha, seed=seed
     )
 

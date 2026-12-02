@@ -38,6 +38,7 @@ dataset-alpha = 0.5
 seed = 42
 save-model = false
 
-# Tham số đặc thù cho RegSimAgg
+# Tham số đặc thù cho RegSimAgg (Alg. 1: r > 10, eps = 1e-5)
 window-size = 5
-sim-alpha = 0.5
+reg-start-round = 10
+reg-eps = 1e-5

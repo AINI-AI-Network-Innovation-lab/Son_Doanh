@@ -1,4 +1,4 @@
-> **Trạng thái:** 🚧 Scaffolded (Chưa deploy code) | **Phân loại:** `T5_Parameter_Cloud` (Trục 5 — Ưu tiên 12 (CHỌN — CHUYÊN BIỆT)) | **Paper PDF:** `Algorithm/Algorithm-Federated Learning/FedCW.pdf`
+> **Trạng thái:** ✅ Đã deploy code | **Phân loại:** `T5_Parameter_Cloud` (Trục 5 — Ưu tiên 12 (CHỌN — CHUYÊN BIỆT)) | **Paper PDF:** `Algorithm/Algorithm-Federated Learning/FedCW.pdf`
 
 # FedCW: Client Selection with Adaptive Weight in Heterogeneous Federated Learning
 

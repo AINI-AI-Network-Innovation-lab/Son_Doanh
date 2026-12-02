@@ -1,6 +1,6 @@
 # FedAWARE: Federated Adaptive Weighted Aggregator
 
-> **Trạng thái:** 🚧 Scaffolded (Chưa deploy code) | **Phân loại:** `T4_Update_Gradient_Alignment` (Trục 4 — Ưu tiên 1 (CHỌN)) | **Paper PDF:** `Algorithm/Algorithm-Federated Learning/FedAWARE.pdf`
+> **Trạng thái:** ✅ Đã deploy code | **Phân loại:** `T4_Update_Gradient_Alignment` (Trục 4 — Ưu tiên 1 (CHỌN)) | **Paper PDF:** `Algorithm/Algorithm-Federated Learning/FedAWARE.pdf`
 
 > **Nguồn tham khảo:** *On the Power of Adaptive Weighted Aggregation in Heterogeneous Federated Learning and Beyond* (Dun Zeng, Zenglin Xu, Shiyu Liu, Yu Pan, Qifan Wang, & Xiaoying Tang, 2024, arXiv:2310.02702v4).
 

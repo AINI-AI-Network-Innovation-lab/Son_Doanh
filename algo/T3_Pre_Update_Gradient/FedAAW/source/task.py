@@ -1,15 +1,20 @@
-"""Model, dataset partitioning, and local training helpers for FedAAW.
+"""Model, dataset partitioning, and full-batch gradient norm helpers for FedAAW.
 
 Reference PDF: Algorithm/Algorithm-Federated Learning/FedAAW.pdf
-Status: Scaffolded (Not yet implemented)
 """
 
 from common.data import load_cifar10_centralized, load_cifar10_partition
 from common.models import SimpleCNN as Net
-from common.training import get_device, test_model, train_ce
+from common.training import (
+    compute_full_batch_grad_norm_sq,
+    get_device,
+    test_model,
+    train_ce,
+)
 
 __all__ = [
     "Net",
+    "compute_full_batch_grad_norm_sq",
     "get_device",
     "load_centralized_dataset",
     "load_data",
@@ -41,10 +46,10 @@ def load_centralized_dataset(batch_size: int = 128):
 
 
 def train(model, trainloader, epochs: int, lr: float, device):
-    """Standard local training loop (customize if FedAAW modifies local loss/AT)."""
+    """Run standard local SGD cross-entropy training."""
     return train_ce(model=model, trainloader=trainloader, epochs=epochs, lr=lr, device=device)
 
 
 def test(model, testloader, device):
-    """Standard evaluation returning ``(loss, accuracy)``."""
+    """Run evaluation returning ``(loss, accuracy)``."""
     return test_model(model=model, testloader=testloader, device=device)

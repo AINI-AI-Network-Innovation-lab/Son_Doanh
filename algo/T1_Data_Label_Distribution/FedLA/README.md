@@ -1,4 +1,4 @@
-> **Trạng thái:** 🚧 Scaffolded (Chưa deploy code) | **Phân loại:** `T1_Data_Label_Distribution` (Trục 1 — Ưu tiên 9 (CHỌN — CHUYÊN BIỆT)) | **Paper PDF:** `Algorithm/Algorithm-Federated Learning/FedLA.pdf`
+> **Trạng thái:** ✅ Đã deploy code | **Phân loại:** `T1_Data_Label_Distribution` (Trục 1 — Ưu tiên 9 (CHỌN — CHUYÊN BIỆT)) | **Paper PDF:** `Algorithm/Algorithm-Federated Learning/FedLA.pdf`
 
 FedLA : thuật toán tổng hợp mô hình học liên kết có nhận thức về nhãn (Label Aware)
 

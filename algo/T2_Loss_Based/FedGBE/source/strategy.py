@@ -1,43 +1,36 @@
-"""Flower server strategy stub for FedGBE.
+"""Flower Server strategy for FedGBE.
 
-Reference PDF: Algorithm/Algorithm-Federated Learning/FedGBE.pdf
+Reference PDF: Algorithm/Algorithm-Federated Learning/FedGBE.pdf (Eqs. 18-20, Alg. 1)
 """
 
 from typing import Iterable, Optional
 
-from flwr.app import ArrayRecord, ConfigRecord, Message, MetricRecord
-from flwr.serverapp import Grid
+from flwr.app import ArrayRecord, Message, MetricRecord
 
 from common.strategy_base import WeightedFedAvg
 
 
 class FedGBE(WeightedFedAvg):
-    """Generalization Bound Estimation weighting using 1st/2nd loss moments.
+    """Generalization Bound Estimation weighting using inverse bound disagreement."""
 
-    TODO:
-        Gán trọng số tỷ lệ nghịch với độ chênh lệch cận khái quát hóa giữa các client.
-    """
-
-    def __init__(self, **kwargs) -> None:
+    def __init__(self, gbe_eps: float = 1e-6, **kwargs) -> None:
         super().__init__(**kwargs)
-
-    def configure_train(
-        self,
-        server_round: int,
-        arrays: ArrayRecord,
-        config: ConfigRecord,
-        grid: Grid,
-    ) -> Iterable[Message]:
-        """Configure client training messages for ``server_round``."""
-        return super().configure_train(server_round, arrays, config, grid)
+        self.gbe_eps = float(gbe_eps)
 
     def aggregate_train(
         self,
         server_round: int,
         replies: Iterable[Message],
     ) -> tuple[Optional[ArrayRecord], Optional[MetricRecord]]:
-        """Aggregate client updates according to FedGBE."""
-        raise NotImplementedError(
-            "FedGBE is scaffolded only. Implement aggregate_train() per "
-            "Algorithm/Algorithm-Federated Learning/FedGBE.pdf."
-        )
+        """Aggregate client updates weighted by (eta_j + eps)^{-1}."""
+        del server_round
+        valid_replies = self.filter_valid_replies(replies)
+        if not valid_replies:
+            return None, None
+
+        inv_disagreements: list[float] = []
+        for msg in valid_replies:
+            eta_j = max(0.0, float(msg.content["metrics"].get("bound_disagreement", 0.0)))
+            inv_disagreements.append(1.0 / (eta_j + max(self.gbe_eps, 1e-12)))
+
+        return self.aggregate_weighted_replies(valid_replies, inv_disagreements)

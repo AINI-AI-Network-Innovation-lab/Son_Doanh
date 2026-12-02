@@ -1,4 +1,4 @@
-> **Trạng thái:** 🚧 Scaffolded (Chưa deploy code) | **Phân loại:** `T4_Update_Gradient_Alignment` (Trục 4 — Ưu tiên 3 (CHỌN)) | **Paper PDF:** `Algorithm/Algorithm-Federated Learning/FedAWA.pdf`
+> **Trạng thái:** ✅ Đã deploy code | **Phân loại:** `T4_Update_Gradient_Alignment` (Trục 4 — Ưu tiên 3 (CHỌN)) | **Paper PDF:** `Algorithm/Algorithm-Federated Learning/FedAWA.pdf`
 
 # FedAWA (Federated Adaptive Weight Aggregation)
 

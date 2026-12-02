@@ -38,5 +38,6 @@ dataset-alpha = 0.5
 seed = 42
 save-model = false
 
-# Tham số đặc thù cho FedImp
-impurity-tau = 1.0
+# Tham số đặc thù cho FedImp (Sec. V.A.4 default tau = 0.7)
+impurity-tau = 0.7
+num-classes = 10

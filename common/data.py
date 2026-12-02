@@ -20,14 +20,19 @@ def _apply_cifar_transforms(batch: dict) -> dict:
     return batch
 
 
+def compute_label_counts(labels: Iterable[int], num_classes: int = 10) -> np.ndarray:
+    """Return raw per-class label counts array of shape ``(num_classes,)``."""
+    counts = Counter(labels)
+    return np.array([counts.get(i, 0) for i in range(num_classes)], dtype=np.int64)
+
+
 def compute_label_distribution(labels: Iterable[int], num_classes: int = 10) -> np.ndarray:
     """Return normalized label frequency vector of shape ``(num_classes,)``."""
-    label_list = list(labels)
-    total = len(label_list)
-    if total == 0:
+    counts = compute_label_counts(labels, num_classes=num_classes).astype(np.float64)
+    total = float(counts.sum())
+    if total == 0.0:
         return np.zeros(num_classes, dtype=np.float64)
-    counts = Counter(label_list)
-    return np.array([counts.get(i, 0) / total for i in range(num_classes)], dtype=np.float64)
+    return counts / total
 
 
 def compute_shannon_entropy(

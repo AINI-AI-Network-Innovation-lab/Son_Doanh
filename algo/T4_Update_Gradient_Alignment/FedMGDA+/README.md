@@ -1,6 +1,6 @@
 # FedMGDA+: Federated Learning meets Multi-objective Optimization
 
-> **Trạng thái:** 🚧 Scaffolded (Chưa deploy code) | **Phân loại:** `T4_Update_Gradient_Alignment` (Trục 4 — Ưu tiên 8 (CHỌN — CHUYÊN BIỆT)) | **Paper PDF:** `Algorithm/Algorithm-Federated Learning/FedMGDA+.pdf`
+> **Trạng thái:** ✅ Đã deploy code | **Phân loại:** `T4_Update_Gradient_Alignment` (Trục 4 — Ưu tiên 8 (CHỌN — CHUYÊN BIỆT)) | **Paper PDF:** `Algorithm/Algorithm-Federated Learning/FedMGDA+.pdf`
 
 > **Nguồn tham khảo:** *FedMGDA+: Federated Learning meets Multi-objective Optimization* (Zeou Hu, Kiarash Shaloudegi, Guojun Zhang, & Yaoliang Yu, 2020, arXiv:2006.11489v1).
 

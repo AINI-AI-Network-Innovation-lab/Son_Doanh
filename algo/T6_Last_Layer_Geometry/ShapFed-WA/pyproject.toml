@@ -38,6 +38,5 @@ dataset-alpha = 0.5
 seed = 42
 save-model = false
 
-# Tham số đặc thù cho ShapFed-WA
-mc-samples = 20
-proxy-size = 200
+# Tham số đặc thù cho ShapFed-WA (Alg. 1, Eq. 5-7: CSSV trên lớp cuối + momentum mu)
+cssv-mu = 0.2

@@ -1,4 +1,4 @@
-> **Trạng thái:** 🚧 Scaffolded (Chưa deploy code) | **Phân loại:** `T5_Parameter_Cloud` (Trục 5 — Ưu tiên 10 (CHỌN — CHUYÊN BIỆT)) | **Paper PDF:** `Algorithm/Algorithm-Federated Learning/RegSimAgg.pdf`
+> **Trạng thái:** ✅ Đã deploy code | **Phân loại:** `T5_Parameter_Cloud` (Trục 5 — Ưu tiên 10 (CHỌN — CHUYÊN BIỆT)) | **Paper PDF:** `Algorithm/Algorithm-Federated Learning/RegSimAgg.pdf`
 
 RegSimAgg tổng hợp trọng số có điều chuẩn dựa trên mức độ tương đồng, gồm 2 giai đoạn : chọn client và tổng hợp trọng số tại server
 

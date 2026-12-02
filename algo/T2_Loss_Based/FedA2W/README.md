@@ -1,6 +1,6 @@
 # FedA2W: Adaptive Aggregation with Weighted Loss Proximity
 
-> **Trạng thái:** 🚧 Scaffolded (Chưa deploy code) | **Phân loại:** `T2_Loss_Based` (Trục 2 — Ưu tiên 11 (CHỌN — CHUYÊN BIỆT)) | **Paper PDF:** `Algorithm/Algorithm-Federated Learning/FedA2W.pdf`
+> **Trạng thái:** ✅ Đã deploy code | **Phân loại:** `T2_Loss_Based` (Trục 2 — Ưu tiên 11 (CHỌN — CHUYÊN BIỆT)) | **Paper PDF:** `Algorithm/Algorithm-Federated Learning/FedA2W.pdf`
 
 > **Nguồn tham khảo:** *FedA2W: adaptive aggregation with weighted loss proximity for non-IID federated learning* (Sushant Jain, Sumukh Gupta, Amit Pundir, Sanjeev Singh, & Geetika Jain Saxena, *Neural Computing and Applications* 38:561, 2026).
 

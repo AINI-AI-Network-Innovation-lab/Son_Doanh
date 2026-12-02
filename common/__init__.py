@@ -1,6 +1,7 @@
 """Shared utilities for Federated Learning algorithms in this repository."""
 
 from common.data import (
+    compute_label_counts,
     compute_label_distribution,
     compute_shannon_entropy,
     load_cifar10_centralized,
@@ -9,8 +10,12 @@ from common.data import (
 from common.models import ContrastiveCNN, ConvBlock, SimpleCNN, SplitLayerCNN
 from common.strategy_base import WeightedFedAvg
 from common.training import (
+    apply_flat_update,
+    compute_full_batch_grad_norm_sq,
+    find_last_linear_weight_key,
     flatten_state_dict,
     get_device,
+    state_dict_l1_distance,
     state_dict_l2_distance,
     test_model,
     train_ce,
@@ -23,12 +28,17 @@ __all__ = [
     "SimpleCNN",
     "SplitLayerCNN",
     "WeightedFedAvg",
+    "apply_flat_update",
+    "compute_full_batch_grad_norm_sq",
+    "compute_label_counts",
     "compute_label_distribution",
     "compute_shannon_entropy",
+    "find_last_linear_weight_key",
     "flatten_state_dict",
     "get_device",
     "load_cifar10_centralized",
     "load_cifar10_partition",
+    "state_dict_l1_distance",
     "state_dict_l2_distance",
     "test_model",
     "train_ce",

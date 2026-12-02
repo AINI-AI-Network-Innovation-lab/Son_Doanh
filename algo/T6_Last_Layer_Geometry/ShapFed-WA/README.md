@@ -1,4 +1,4 @@
-> **Trạng thái:** 🚧 Scaffolded (Chưa deploy code) | **Phân loại:** `T6_Last_Layer_Geometry` (Trục 6 — Ưu tiên 7 (CHỌN)) | **Paper PDF:** `Algorithm/Algorithm-Federated Learning/ShapFed-WA.pdf`
+> **Trạng thái:** ✅ Đã deploy code | **Phân loại:** `T6_Last_Layer_Geometry` (Trục 6 — Ưu tiên 7 (CHỌN)) | **Paper PDF:** `Algorithm/Algorithm-Federated Learning/ShapFed-WA.pdf`
 
 # ShapFed-WA (Shapley-Driven Federated Learning with Weighted Aggregation)
 

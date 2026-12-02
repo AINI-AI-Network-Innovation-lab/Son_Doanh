@@ -1,4 +1,4 @@
-> **Trạng thái:** 🚧 Scaffolded (Chưa deploy code) | **Phân loại:** `T1_Data_Label_Distribution` (Trục 1 — Ưu tiên 6 (CHỌN)) | **Paper PDF:** `Algorithm/Algorithm-Federated Learning/FedImp.pdf`
+> **Trạng thái:** ✅ Đã deploy code | **Phân loại:** `T1_Data_Label_Distribution` (Trục 1 — Ưu tiên 6 (CHỌN)) | **Paper PDF:** `Algorithm/Algorithm-Federated Learning/FedImp.pdf`
 
 FedImp : Federated Impurity Weighting
 

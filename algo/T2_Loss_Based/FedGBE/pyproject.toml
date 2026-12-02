@@ -38,5 +38,8 @@ dataset-alpha = 0.5
 seed = 42
 save-model = false
 
-# Tham số đặc thù cho FedGBE
+# Tham số đặc thù cho FedGBE (Sec. 5.1: eps=0.2, 10 discrete points, M=1.0 for JSD)
 gbe-eps = 1e-6
+hellinger-eps = 0.2
+num-delta-points = 10
+loss-bound-m = 1.0

@@ -1,4 +1,4 @@
-> **Trạng thái:** 🚧 Scaffolded (Chưa deploy code) | **Phân loại:** `T2_Loss_Based` (Trục 2 — Ưu tiên 4 (CHỌN)) | **Paper PDF:** `Algorithm/Algorithm-Federated Learning/FedGBE.pdf`
+> **Trạng thái:** ✅ Đã deploy code | **Phân loại:** `T2_Loss_Based` (Trục 2 — Ưu tiên 4 (CHỌN)) | **Paper PDF:** `Algorithm/Algorithm-Federated Learning/FedGBE.pdf`
 
 FedBGE : cơ chế phân bổ trọng số tổng hợp thông qua ước lượng cận khái quát hóa, sử dụng lý thuyết bền vững phân phối (Distributional Robustness) và moment gốc bậc 2 của hàm mất mát để ước lượng cận trên & dưới của hiệu năng khái quát hóa khi phân phối dữ liệu bị dịch chuyển. Độ chênh lệch giữa 2 cận này là thước đo mức độ lệch chuẩn và độ nhiễu tại từng client (độ lệch càng nhỏ thì khả năng khái quát hóa càng ổn định), từ đó gán trọng số tỷ lệ nghịch với độ chênh lệch (càng ổn định thì trọng số càng cao).
 

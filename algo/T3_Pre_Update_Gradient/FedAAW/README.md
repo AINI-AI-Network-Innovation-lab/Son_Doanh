@@ -1,4 +1,4 @@
-> **Trạng thái:** 🚧 Scaffolded (Chưa deploy code) | **Phân loại:** `T3_Pre_Update_Gradient` (Trục 3 — Ưu tiên 2 (CHỌN)) | **Paper PDF:** `Algorithm/Algorithm-Federated Learning/FedAAW.pdf`
+> **Trạng thái:** ✅ Đã deploy code | **Phân loại:** `T3_Pre_Update_Gradient` (Trục 3 — Ưu tiên 2 (CHỌN)) | **Paper PDF:** `Algorithm/Algorithm-Federated Learning/FedAAW.pdf`
 
 Ý tưởng tổng quát
 

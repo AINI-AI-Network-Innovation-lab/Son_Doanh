@@ -1,20 +1,24 @@
-"""Flower ClientApp stub for FedImp.
-
-TODO:
-    Tính entropy chuẩn hóa S_i của phân phối nhãn cục bộ và gửi kèm trong metrics.
-"""
+"""Flower ClientApp for FedImp (Federated Impurity Weighting)."""
 
 from flwr.app import ArrayRecord, Context, Message, MetricRecord, RecordDict
 from flwr.clientapp import ClientApp
 
-from source.task import Net, get_device, load_data, test, train as train_fn
+from source.task import (
+    Net,
+    compute_label_distribution,
+    compute_shannon_entropy,
+    get_device,
+    load_data,
+    test,
+    train as train_fn,
+)
 
 app = ClientApp()
 
 
 @app.train()
 def train(msg: Message, context: Context) -> Message:
-    """Run local training and return updated model weights + client signals."""
+    """Run local training and return model updates with normalized label entropy S_i."""
     model = Net()
     model.load_state_dict(msg.content["arrays"].to_torch_state_dict())
     device = get_device()
@@ -24,9 +28,14 @@ def train(msg: Message, context: Context) -> Message:
     batch_size = context.run_config["batch-size"]
     alpha = context.run_config.get("dataset-alpha", 0.5)
     seed = context.run_config.get("seed", 42)
-    trainloader, _, _train_labels = load_data(
+    num_classes = int(context.run_config.get("num-classes", 10))
+    trainloader, _, train_labels = load_data(
         partition_id, num_partitions, batch_size, alpha=alpha, seed=seed
     )
+
+    # Eq. (5): normalized Shannon entropy S_i = -sum_j p_j log_C(p_j) in [0, 1]
+    label_dist = compute_label_distribution(train_labels, num_classes=num_classes)
+    label_entropy = compute_shannon_entropy(label_dist, normalize=True)
 
     train_loss = train_fn(
         model=model,
@@ -37,7 +46,11 @@ def train(msg: Message, context: Context) -> Message:
     )
 
     metrics = MetricRecord(
-        {"train_loss": float(train_loss), "num-examples": len(trainloader.dataset)}
+        {
+            "train_loss": float(train_loss),
+            "num-examples": len(trainloader.dataset),
+            "label_entropy": float(label_entropy),
+        }
     )
     content = RecordDict({"arrays": ArrayRecord(model.state_dict()), "metrics": metrics})
     return Message(content=content, reply_to=msg)

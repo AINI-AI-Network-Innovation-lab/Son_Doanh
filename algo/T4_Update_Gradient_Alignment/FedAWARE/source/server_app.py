@@ -1,4 +1,4 @@
-"""Flower ServerApp stub for FedAWARE."""
+"""Flower ServerApp for FedAWARE."""
 
 import torch
 from flwr.app import ArrayRecord, ConfigRecord, Context, MetricRecord
@@ -17,11 +17,17 @@ def main(grid: Grid, context: Context) -> None:
     fraction_train: float = context.run_config.get("fraction-train", 1.0)
     fraction_evaluate: float = context.run_config.get("fraction-evaluate", 1.0)
     lr: float = context.run_config.get("learning-rate", 0.01)
+    momentum_alpha: float = float(context.run_config.get("momentum-alpha", 0.5))
+    server_lr: float = float(context.run_config.get("server-lr", 1.0))
+    frank_wolfe_iters: int = int(context.run_config.get("frank-wolfe-iters", 20))
 
     global_model = Net()
     arrays = ArrayRecord(global_model.state_dict())
 
     strategy = FedAWARE(
+        momentum_alpha=momentum_alpha,
+        server_lr=server_lr,
+        frank_wolfe_iters=frank_wolfe_iters,
         fraction_train=fraction_train,
         fraction_evaluate=fraction_evaluate,
     )
@@ -40,6 +46,7 @@ def main(grid: Grid, context: Context) -> None:
 
 def global_evaluate(server_round: int, arrays: ArrayRecord) -> MetricRecord:
     """Evaluate global model on centralized CIFAR-10 test dataset."""
+    del server_round
     model = Net()
     model.load_state_dict(arrays.to_torch_state_dict())
     device = get_device()

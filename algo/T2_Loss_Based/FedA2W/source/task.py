@@ -1,7 +1,6 @@
 """Model, dataset partitioning, and local training helpers for FedA2W.
 
 Reference PDF: Algorithm/Algorithm-Federated Learning/FedA2W.pdf
-Status: Scaffolded (Not yet implemented)
 """
 
 from common.data import load_cifar10_centralized, load_cifar10_partition
@@ -41,10 +40,10 @@ def load_centralized_dataset(batch_size: int = 128):
 
 
 def train(model, trainloader, epochs: int, lr: float, device):
-    """Standard local training loop (customize if FedA2W modifies local loss/AT)."""
+    """Run standard local SGD cross-entropy training and return average loss."""
     return train_ce(model=model, trainloader=trainloader, epochs=epochs, lr=lr, device=device)
 
 
 def test(model, testloader, device):
-    """Standard evaluation returning ``(loss, accuracy)``."""
+    """Run evaluation returning ``(loss, accuracy)``."""
     return test_model(model=model, testloader=testloader, device=device)
