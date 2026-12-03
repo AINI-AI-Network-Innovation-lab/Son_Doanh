@@ -19,11 +19,14 @@ def train_ce(
     lr: float,
     device: torch.device,
     momentum: float = 0.9,
+    weight_decay: float = 0.0,
     max_steps: int | None = None,
 ) -> float:
     """Train ``model`` with CrossEntropyLoss + SGD and return average batch loss."""
     criterion = nn.CrossEntropyLoss()
-    optimizer = torch.optim.SGD(model.parameters(), lr=lr, momentum=momentum)
+    optimizer = torch.optim.SGD(
+        model.parameters(), lr=lr, momentum=momentum, weight_decay=weight_decay
+    )
     model.to(device)
     model.train()
 
@@ -118,9 +121,22 @@ def find_last_linear_weight_key(state_dict: Mapping[str, torch.Tensor]) -> str:
     return weight_2d_keys[-1]
 
 
-def flatten_state_dict(state_dict: Mapping[str, torch.Tensor]) -> torch.Tensor:
+def _is_trainable_float_key(key: str, tensor: torch.Tensor) -> bool:
+    """Return True for floating parameters/weights excluding BatchNorm running statistics."""
+    return tensor.is_floating_point() and not (
+        key.endswith(".running_mean") or key.endswith(".running_var")
+    )
+
+
+def flatten_state_dict(
+    state_dict: Mapping[str, torch.Tensor], include_bn_stats: bool = False
+) -> torch.Tensor:
     """Flatten floating-point tensors in ``state_dict`` into a 1D float32 CPU vector."""
-    parts = [v.detach().float().cpu().reshape(-1) for v in state_dict.values() if v.is_floating_point()]
+    parts = [
+        v.detach().float().cpu().reshape(-1)
+        for k, v in state_dict.items()
+        if (v.is_floating_point() if include_bn_stats else _is_trainable_float_key(k, v))
+    ]
     return torch.cat(parts) if parts else torch.empty(0, dtype=torch.float32)
 
 
@@ -152,14 +168,29 @@ def apply_flat_update(
     base_state_dict: Mapping[str, torch.Tensor],
     flat_direction: torch.Tensor,
     step_scale: float = -1.0,
+    fallback_state_dicts: Sequence[Mapping[str, torch.Tensor]] | None = None,
 ) -> dict[str, torch.Tensor]:
-    """Return updated state dict ``base + step_scale * unflatten(flat_direction)``."""
+    """Apply ``base + step_scale * unflatten(flat_direction)`` to trainable weights.
+
+    BatchNorm ``running_mean`` / ``running_var`` buffers are averaged across
+    ``fallback_state_dicts`` when supplied instead of receiving pseudo-gradient steps.
+    """
     updated: dict[str, torch.Tensor] = {}
     offset = 0
     direction_cpu = flat_direction.detach().float().cpu()
     for key, ref_tensor in base_state_dict.items():
         if not ref_tensor.is_floating_point():
             updated[key] = ref_tensor.detach().cpu().clone()
+            continue
+        if not _is_trainable_float_key(key, ref_tensor):
+            if fallback_state_dicts:
+                acc = torch.zeros_like(ref_tensor, dtype=torch.float32, device="cpu")
+                inv_k = 1.0 / float(len(fallback_state_dicts))
+                for sd in fallback_state_dicts:
+                    acc += inv_k * sd[key].detach().float().cpu()
+                updated[key] = acc.to(ref_tensor.dtype)
+            else:
+                updated[key] = ref_tensor.detach().cpu().clone()
             continue
         numel = ref_tensor.numel()
         delta = direction_cpu[offset : offset + numel].reshape(ref_tensor.shape)

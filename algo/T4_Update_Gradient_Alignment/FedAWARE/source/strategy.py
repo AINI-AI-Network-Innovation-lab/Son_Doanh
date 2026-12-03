@@ -77,9 +77,12 @@ class FedAWARE(StatefulGlobalStrategy):
         global_flat = flatten_state_dict(self.current_global_sd)
         alpha = self.momentum_alpha
 
-        for msg in valid_replies:
+        local_sds = [
+            msg.content["arrays"].to_torch_state_dict() for msg in valid_replies
+        ]
+        for msg, local_sd in zip(valid_replies, local_sds):
             cid = int(msg.metadata.src_node_id)
-            local_flat = flatten_state_dict(msg.content["arrays"].to_torch_state_dict())
+            local_flat = flatten_state_dict(local_sd)
             pseudo_grad = global_flat - local_flat
             if cid not in self.client_momentum:
                 self.client_momentum[cid] = alpha * pseudo_grad
@@ -98,7 +101,10 @@ class FedAWARE(StatefulGlobalStrategy):
         d_flat = torch.sum(lam_t.unsqueeze(1) * m_mat, dim=0)
 
         new_sd = apply_flat_update(
-            self.current_global_sd, d_flat, step_scale=-self.server_lr
+            self.current_global_sd,
+            d_flat,
+            step_scale=-self.server_lr,
+            fallback_state_dicts=local_sds,
         )
         self.current_global_sd = self._clone_state_dict(new_sd)
         avg_loss = self.weighted_train_loss(valid_replies)

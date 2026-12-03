@@ -13,7 +13,15 @@ from common.data import (
     load_cifar10_centralized,
     load_cifar10_partition,
 )
-from common.models import ContrastiveCNN, ConvBlock, SimpleCNN, SplitLayerCNN
+from common.models import (
+    ContrastiveCNN,
+    ConvBlock,
+    ResNet18CIFAR,
+    ResNet20,
+    SimpleCNN,
+    SplitLayerCNN,
+    get_model_class,
+)
 from common.strategy_base import StatefulGlobalStrategy, WeightedFedAvg
 from common.training import (
     apply_flat_update,
@@ -31,6 +39,8 @@ from common.training import (
 __all__ = [
     "ContrastiveCNN",
     "ConvBlock",
+    "ResNet18CIFAR",
+    "ResNet20",
     "SimpleCNN",
     "SplitLayerCNN",
     "StatefulGlobalStrategy",
@@ -43,6 +53,7 @@ __all__ = [
     "find_last_linear_weight_key",
     "flatten_state_dict",
     "get_device",
+    "get_model_class",
     "load_cifar10_centralized",
     "load_cifar10_partition",
     "run_server_app",

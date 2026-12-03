@@ -7,12 +7,19 @@ from flwr.app import ArrayRecord, ConfigRecord, Context, Message, MetricRecord, 
 from flwr.serverapp import Grid
 
 from common.data import load_cifar10_centralized, load_cifar10_partition
-from common.models import SimpleCNN
+from common.models import SimpleCNN, get_model_class
 from common.training import get_device, test_model, train_ce
 
 SignalFn = Callable[
     [torch.nn.Module, Any, list[int], Context, torch.device], dict[str, Any]
 ]
+
+
+def _resolve_model_cls(
+    context: Context, fallback: type[torch.nn.Module] = SimpleCNN
+) -> type[torch.nn.Module]:
+    model_name = context.run_config.get("model-name")
+    return get_model_class(str(model_name)) if model_name else fallback
 
 
 def standard_client_train(
@@ -22,7 +29,8 @@ def standard_client_train(
     signal_fn: Optional[SignalFn] = None,
 ) -> Message:
     """Run standard CIFAR-10 local SGD training with optional pre-SGD client signal hook."""
-    model = model_cls()
+    resolved_cls = _resolve_model_cls(context, fallback=model_cls)
+    model = resolved_cls()
     model.load_state_dict(msg.content["arrays"].to_torch_state_dict())
     device = get_device()
 
@@ -31,12 +39,18 @@ def standard_client_train(
     batch_size = context.run_config["batch-size"]
     alpha = context.run_config.get("dataset-alpha", 0.5)
     seed = context.run_config.get("seed", 42)
+    augment = bool(context.run_config.get("data-augment", False))
+    cifar_stats = bool(context.run_config.get("cifar-stats", augment))
+    weight_decay = float(context.run_config.get("weight-decay", 0.0))
+
     trainloader, _, train_labels = load_cifar10_partition(
         partition_id=partition_id,
         num_partitions=num_partitions,
         batch_size=batch_size,
         alpha=alpha,
         seed=seed,
+        augment=augment,
+        cifar_stats=cifar_stats,
     )
 
     extra_metrics = (
@@ -51,6 +65,7 @@ def standard_client_train(
         epochs=context.run_config["local-epochs"],
         lr=float(msg.content["config"]["lr"]),
         device=device,
+        weight_decay=weight_decay,
     )
 
     metrics = MetricRecord(
@@ -72,7 +87,8 @@ def standard_client_evaluate(
     model_cls: type[torch.nn.Module] = SimpleCNN,
 ) -> Message:
     """Evaluate received global model on client's local CIFAR-10 validation split."""
-    model = model_cls()
+    resolved_cls = _resolve_model_cls(context, fallback=model_cls)
+    model = resolved_cls()
     model.load_state_dict(msg.content["arrays"].to_torch_state_dict())
     device = get_device()
 
@@ -81,12 +97,16 @@ def standard_client_evaluate(
     batch_size = context.run_config["batch-size"]
     alpha = context.run_config.get("dataset-alpha", 0.5)
     seed = context.run_config.get("seed", 42)
+    augment = bool(context.run_config.get("data-augment", False))
+    cifar_stats = bool(context.run_config.get("cifar-stats", augment))
     _, valloader, _ = load_cifar10_partition(
         partition_id=partition_id,
         num_partitions=num_partitions,
         batch_size=batch_size,
         alpha=alpha,
         seed=seed,
+        augment=False,
+        cifar_stats=cifar_stats,
     )
 
     eval_loss, eval_acc = test_model(model, valloader, device)
