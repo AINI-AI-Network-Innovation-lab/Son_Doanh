@@ -13,6 +13,7 @@ FL/
 ├── ALGORITHMS_STATUS.md                 # Bảng theo dõi 12 thuật toán chọn + 5 Baseline
 ├── DEPLOYMENT_PLAN.md                   # Lộ trình code 11 thuật toán còn lại + lưu ý kỹ thuật
 ├── EXPERIMENT_PLAN.md                   # Kế hoạch thử nghiệm 12 kịch bản (S1–S7, M1–M5) & 12 cảm biến
+├── HYPERPARAMS_AND_MODELS.md            # Tổng hợp siêu tham số & kiến trúc mạng cho 17 thuật toán
 ├── FL_Problems.md                       # Ghi chú trực quan về Non-IID trong FL
 ├── common/                              # Thư viện dùng chung (model, data partition, training, base strategy)
 │   ├── __init__.py
@@ -56,4 +57,4 @@ cd algo/T1_Data_Label_Distribution/FedDisco
 flwr run .
 ```
 
-Xem chi tiết trạng thái tại [ALGORITHMS_STATUS.md](./ALGORITHMS_STATUS.md), lộ trình code tại [DEPLOYMENT_PLAN.md](./DEPLOYMENT_PLAN.md) và kế hoạch thực nghiệm tại [EXPERIMENT_PLAN.md](./EXPERIMENT_PLAN.md).
+Xem chi tiết trạng thái tại [ALGORITHMS_STATUS.md](./ALGORITHMS_STATUS.md), siêu tham số & kiến trúc tại [HYPERPARAMS_AND_MODELS.md](./HYPERPARAMS_AND_MODELS.md), lộ trình code tại [DEPLOYMENT_PLAN.md](./DEPLOYMENT_PLAN.md) và kế hoạch thực nghiệm tại [EXPERIMENT_PLAN.md](./EXPERIMENT_PLAN.md).

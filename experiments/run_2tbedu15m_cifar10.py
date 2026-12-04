@@ -41,7 +41,7 @@ for _p in (str(REPO_ROOT), str(VENV_SITE)):
     if pathlib.Path(_p).exists() and _p not in sys.path:
         sys.path.insert(0, _p)
 
-if "--online" not in sys.argv:
+if "--offline" in sys.argv:
     os.environ.setdefault("HF_DATASETS_OFFLINE", "1")
     os.environ.setdefault("HF_HUB_OFFLINE", "1")
 
@@ -479,9 +479,9 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--seed", type=int, default=42, help="Random seed")
     parser.add_argument(
-        "--online",
+        "--offline",
         action="store_true",
-        help="Allow online HuggingFace Hub requests instead of local CIFAR-10 cache",
+        help="Force offline HuggingFace cache without network access",
     )
     parser.add_argument(
         "--require-gpu",
