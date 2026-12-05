@@ -1,60 +1,99 @@
-# Son_Doanh — Federated Learning Signal-Space Benchmark Suite
+# Son_Doanh - Federated Learning Signal-Space Benchmark
 
-Kho lưu trữ triển khai và chẩn đoán thực nghiệm **12 thuật toán tổng hợp được chọn** (theo phân loại **6 không gian tín hiệu** trong [final-algorithm.html](./final-algorithm.html)) cùng **5 đường cơ sở (Baseline)** trên nền tảng **Flower (`flwr`) + PyTorch**.
+Repo cài đặt và đánh giá thực nghiệm 12 thuật toán gộp mô hình trong Học liên kết (phân nhóm theo 6 không gian tín hiệu trong [final-algorithm.html](./final-algorithm.html)) cùng 5 thuật toán đối chứng (Baseline) trên nền Flower (`flwr`) và PyTorch.
 
-## 1. Cấu trúc Repository (6 Trục Tín hiệu + Baseline)
+---
+
+## 1. Cấu trúc thư mục
 
 ```text
 FL/
-├── pyproject.toml                       # Gói dùng chung fl-common (common/)
-├── requirements.txt                     # Thư viện Python cần thiết
-├── final-algorithm.html                 # Báo cáo chọn lọc & phân loại 12 thuật toán + 12 kịch bản
-├── README.md                            # Tổng quan dự án & hướng dẫn chạy
-├── ALGORITHMS_STATUS.md                 # Bảng theo dõi 12 thuật toán chọn + 5 Baseline
-├── DEPLOYMENT_PLAN.md                   # Lộ trình code 11 thuật toán còn lại + lưu ý kỹ thuật
-├── EXPERIMENT_PLAN.md                   # Kế hoạch thử nghiệm 12 kịch bản (S1–S7, M1–M5) & 12 cảm biến
-├── HYPERPARAMS_AND_MODELS.md            # Tổng hợp siêu tham số & kiến trúc mạng cho 17 thuật toán
-├── FL_Problems.md                       # Ghi chú trực quan về Non-IID trong FL
-├── common/                              # Thư viện dùng chung (model, data partition, training, base strategy)
-│   ├── __init__.py
-│   ├── models.py                        # SimpleCNN, ContrastiveCNN, SplitLayerCNN
-│   ├── data.py                          # CIFAR-10 Dirichlet Non-IID partitioner & label/entropy utils
-│   ├── training.py                      # train_ce, test_model, state_dict & gradient helpers
-│   ├── strategy_base.py                 # WeightedFedAvg & StatefulGlobalStrategy base classes
-│   └── app_utils.py                     # Shared ClientApp & ServerApp Flower helpers
+├── README.md                            # Tổng quan cấu trúc repo và hướng dẫn chạy
+├── requirements.txt                     # Danh sách thư viện Python cần cài đặt
+├── final-algorithm.html                 # Tài liệu phân loại 12 thuật toán và 12 kịch bản
+├── docs/                                # Tài liệu kỹ thuật và kế hoạch thực nghiệm
+│   ├── hyperparams&config.md            # Cấu trúc mạng ResNet18CIFAR và thông số các thuật toán
+│   ├── experiment_plan.md               # Kế hoạch thử nghiệm kịch bản và tương quan dữ liệu - tín hiệu
+│   └── FL_Problems.md                   # Ghi chú trực quan về mặt loss dưới dữ liệu Non-IID
+├── result/                              # Kết quả chạy benchmark trên CIFAR-10
+│   ├── result.txt                       # Bảng xếp hạng và phân tích kết quả giữa các chế độ Non-IID
+│   ├── summary.csv                      # Bảng tóm tắt lần chạy Colab GPU (ResNet18, alpha = 0.01)
+│   ├── results.json                     # Log chi tiết từng vòng của lần chạy Colab GPU
+│   └── summary_simplecnn_alpha0.5.csv   # Bảng tóm tắt lần chạy đối chứng (SimpleCNN, alpha = 0.5)
+├── common/                              # Thư viện dùng chung cho các thuật toán
+│   ├── models.py                        # Định nghĩa mạng: SimpleCNN, SplitLayerCNN, ResNet20, ResNet18CIFAR
+│   ├── data.py                          # Tải CIFAR-10, chia Dirichlet Non-IID, nạp sẵn tensor lên RAM
+│   ├── training.py                      # Vòng lặp train/test, tách BatchNorm và tính khoảng cách state_dict
+│   ├── strategy_base.py                 # Lớp nền WeightedFedAvg và StatefulGlobalStrategy cho server
+│   └── app_utils.py                     # Hàm tạo nhanh ClientApp và ServerApp dùng chung
+├── experiments/
+│   ├── run_2tbedu15m_cifar10.py         # Script chạy benchmark nhiều thuật toán trên cùng phân hoạch CIFAR-10
+│   └── colab_2tbedu15m_cifar10.ipynb    # Notebook chạy benchmark trên GPU Google Colab
 └── algo/
-    ├── Baseline/                        # 5 đường cơ sở: fedavg, FedAdp, fedprox, SCAFFOLD, MOON
-    ├── T1_Data_Label_Distribution/      # Trục 1 — Dữ liệu & Phân phối Nhãn (FedDisco, FedImp, FedLA)
-    ├── T2_Loss_Based/                   # Trục 2 — Hàm mất mát (FedGBE, FedA2W)
-    ├── T3_Pre_Update_Gradient/          # Trục 3 — Gradient Trước Huấn luyện (FedAAW)
-    ├── T4_Update_Gradient_Alignment/    # Trục 4 — Độ dời & Gradient Sau SGD (FedAWARE, FedAWA, FedMGDA+)
-    ├── T5_Parameter_Cloud/              # Trục 5 — Đám mây Tham số (RegSimAgg, FedCW)
-    └── T6_Last_Layer_Geometry/          # Trục 6 — Hình học Lớp Phân loại Cuối (ShapFed-WA)
+    ├── Baseline/                        # 5 baseline: fedavg, FedAdp, fedprox, SCAFFOLD, MOON
+    ├── T1_Data_Label_Distribution/      # Trục 1 - Phân phối nhãn và cỡ mẫu (FedDisco, FedImp, FedLA)
+    ├── T2_Loss_Based/                   # Trục 2 - Tín hiệu hàm mất mát (FedGBE, FedA2W)
+    ├── T3_Pre_Update_Gradient/          # Trục 3 - Gradient trước huấn luyện cục bộ (FedAAW)
+    ├── T4_Update_Gradient_Alignment/    # Trục 4 - Độ dời và căn chỉnh gradient sau SGD (FedAWARE, FedAWA, FedMGDA+)
+    ├── T5_Parameter_Cloud/              # Trục 5 - Hình học đám mây tham số (RegSimAgg, FedCW)
+    └── T6_Last_Layer_Geometry/          # Trục 6 - Hình học lớp phân loại cuối (ShapFed-WA)
 ```
 
-Mỗi thư mục thuật toán tuân theo cấu trúc chuẩn Flower Next-Gen API:
+---
 
-```text
-<AlgoName>/
-├── pyproject.toml        # Entrypoint source.server_app:app & source.client_app:app
-├── README.md             # Trạng thái, phân loại trục tín hiệu & công thức
-└── source/
-    ├── __init__.py
-    ├── client_app.py     # Flower ClientApp (@app.train, @app.evaluate)
-    ├── server_app.py     # Flower ServerApp (@app.main, global_evaluate)
-    ├── strategy.py       # Chiến lược tổng hợp tùy biến trên Server
-    └── task.py           # Model, DataLoader & hàm huấn luyện cục bộ
-```
+## 2. Vai trò các file trong mỗi thuật toán (`algo/<Nhóm>/<Tên>/source/`)
 
-## 2. Cài đặt & Chạy mô phỏng
+Mỗi thuật toán là một ứng dụng Flower độc lập gồm `pyproject.toml` riêng và thư mục `source/`:
+- `client_app.py`: đăng ký `@app.train()` và `@app.evaluate()` trên `ClientApp`, nhận message và nạp trọng số từ server, gọi `task.py` để huấn luyện hoặc đánh giá cục bộ, tính thêm tín hiệu riêng của client rồi đóng gói vào `ArrayRecord` + `MetricRecord` gửi về server.
+- `server_app.py`: đọc cấu hình siêu tham số từ `pyproject.toml` của thuật toán đó, khởi tạo mô hình toàn cục và đối tượng `strategy`, gắn hàm đánh giá trung tâm rồi chạy vòng lặp liên kết qua `strategy.start()`.
+- `strategy.py`: định nghĩa cách chọn client tham gia vòng `t`, phát mô hình xuống client, nhận phản hồi và tính trọng số gộp theo công thức riêng của từng thuật toán.
+- `task.py`: định nghĩa kiến trúc mạng và hành vi nạp dữ liệu, huấn luyện cục bộ tại mỗi client.
+
+---
+
+## 3. Hướng dẫn chạy
+
+### Cài đặt thư viện
 
 ```bash
-# 1. Cài đặt gói dùng chung common/ (editable) tại thư mục gốc repo
-pip install -e .
-
-# 2. Chạy một thuật toán đã deploy
-cd algo/T1_Data_Label_Distribution/FedDisco
-flwr run .
+pip install -r requirements.txt
 ```
 
-Xem chi tiết trạng thái tại [ALGORITHMS_STATUS.md](./ALGORITHMS_STATUS.md), siêu tham số & kiến trúc tại [HYPERPARAMS_AND_MODELS.md](./HYPERPARAMS_AND_MODELS.md), lộ trình code tại [DEPLOYMENT_PLAN.md](./DEPLOYMENT_PLAN.md) và kế hoạch thực nghiệm tại [EXPERIMENT_PLAN.md](./EXPERIMENT_PLAN.md).
+### Chạy benchmark tổng hợp trên GPU (`ResNet18CIFAR`)
+
+```bash
+python experiments/run_2tbedu15m_cifar10.py \
+  --model resnet18 \
+  --rounds 60 \
+  --local-epochs 3 \
+  --batch-size 64 \
+  --lr 0.05 \
+  --lr-schedule cosine \
+  --weight-decay 5e-4 \
+  --augment \
+  --alpha 0.5
+```
+
+Để chạy trên Google Colab GPU, mở trực tiếp file [experiments/colab_2tbedu15m_cifar10.ipynb](./experiments/colab_2tbedu15m_cifar10.ipynb).
+
+### Chạy lẻ một ứng dụng thuật toán bằng Flower CLI
+
+Đặt `PYTHONPATH` trỏ về thư mục gốc repo để tiến trình con của Flower nhận diện gói `common/`:
+
+```bash
+# Linux / macOS
+PYTHONPATH=. flwr run algo/T1_Data_Label_Distribution/FedImp
+
+# Windows PowerShell
+$env:PYTHONPATH = (Get-Location).Path
+flwr run algo/T1_Data_Label_Distribution/FedImp
+```
+
+---
+
+## 4. Tài liệu và kết quả trong repo
+
+- Thông số mạng `ResNet18CIFAR` và cấu hình thuật toán: [docs/hyperparams&config.md](./docs/hyperparams&config.md)
+- Kế hoạch thử nghiệm 12 kịch bản và đo tương quan tín hiệu: [docs/experiment_plan.md](./docs/experiment_plan.md)
+- Ghi chú trực quan về mặt loss dưới dữ liệu Non-IID: [docs/FL_Problems.md](./docs/FL_Problems.md)
+- Tổng hợp và phân tích kết quả chạy benchmark: [result/result.txt](./result/result.txt)

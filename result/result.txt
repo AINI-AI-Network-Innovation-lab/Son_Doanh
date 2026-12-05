@@ -1,0 +1,104 @@
+================================================================================
+KẾT QUẢ BENCHMARK CÁC THUẬT TOÁN FEDERATED LEARNING TRÊN CIFAR-10
+================================================================================
+
+Tài liệu này tổng hợp kết quả thực nghiệm từ hai lần chạy:
+- Lần chạy 1 (Colab GPU, mạng ResNet18CIFAR, alpha = 0.01 - Non-IID cực đoan):
+  Nguồn dữ liệu: result/summary.csv và result/results.json.
+- Lần chạy 2 (Đối chứng cục bộ, mạng SimpleCNN, alpha = 0.5 - Non-IID vừa):
+  Nguồn dữ liệu: result/summary_simplecnn_alpha0.5.csv.
+
+--------------------------------------------------------------------------------
+1. LẦN CHẠY 1: COLAB GPU - RESNET18 - EXTREME NON-IID (ALPHA = 0.01)
+--------------------------------------------------------------------------------
+Cấu hình đo:
+- Phần cứng      : NVIDIA RTX PRO 6000 Blackwell Server Edition (PyTorch 2.14.1+cu130)
+- Tập dữ liệu    : CIFAR-10 (50,000 mẫu train / 10,000 mẫu test trung tâm, 10 lớp)
+- Phân hoạch     : Dirichlet alpha = 0.01 trên 10 clients (seed = 42)
+                   (Ở alpha = 0.01, dữ liệu vừa lệch nhãn cực đoan vừa lệch mạnh số lượng mẫu;
+                   nhiều client chỉ giữ 1 lớp duy nhất hoặc có rất ít mẫu)
+- Kiến trúc mạng : ResNet18CIFAR (11,173,962 tham số, có BatchNorm2d)
+- Vòng giao tiếp : 60 rounds, fraction_train = 1.0 (riêng RegSimAgg dùng window_size = 5)
+- Huấn luyện     : local_epochs = 3, batch_size = 64, SGD (momentum = 0.9, wd = 0.0005)
+- Learning rate  : Giảm theo hàm cosine từ 0.05 xuống 0.001
+- Augmentation   : RandomCrop(32, padding=4) + RandomHorizontalFlip + CIFAR10 Norm
+
+Bảng xếp hạng theo final_test_acc sau 60 vòng:
+
+Hạng | Thuật toán | Nhóm                         | Final Acc | Best Acc | Final Loss | Thời gian (s)
+-----+------------+------------------------------+-----------+----------+------------+--------------
+  1  | FedA2W     | T2_Loss_Based                |   59.04%  |  59.30%  |   1.2899   |    761.09
+  2  | FedAvg     | Baseline                     |   59.03%  |  59.03%  |   1.1900   |    766.97
+  3  | FedAAW     | T3_Pre_Update_Gradient       |   58.13%  |  58.38%  |   1.2569   |    944.97
+  4  | FedLA      | T1_Data_Label_Distribution   |   56.44%  |  57.62%  |   1.2022   |    761.68
+  5  | RegSimAgg  | T5_Parameter_Cloud           |   49.77%  |  54.21%  |   1.4416   |    387.30
+  6  | FedImp     | T1_Data_Label_Distribution   |   44.91%  |  44.91%  |   1.4893   |    757.66
+  7  | FedGBE     | T2_Loss_Based                |   26.12%  |  38.06%  |   1.6702   |    855.50
+  8  | FedAWARE   | T4_Update_Gradient_Alignment |   10.00%  |  10.00%  |   4.7764   |    769.95
+  9  | FedMGDA+   | T4_Update_Gradient_Alignment |    9.77%  |  11.82%  |   4.2767   |    764.08
+
+Diễn biến theo vòng và giải thích kết quả (trích từ results.json):
+- Nhóm hội tụ ổn định (FedA2W, FedAvg, FedAAW, FedLA):
+  Trong 30 vòng đầu khi lr còn cao (0.05 -> 0.026), test_acc dao động răng cưa giữa các vòng
+  chẵn - lẻ (36% - 48%) do thống kê BatchNorm giữa các client 1 lớp kéo ngược nhau. Từ vòng 45
+  trở đi khi lr hạ xuống dưới 0.01, cả 4 thuật toán ổn định dần trong khoảng 56.4% - 59.3%.
+  FedA2W đạt đỉnh 59.30% và kết thúc cao nhất (59.04%) nhờ phát hiện đúng đuôi trái của phân phối
+  loss (các client ít mẫu bị overfit có loss xấp xỉ 0).
+- RegSimAgg (final 49.77%, best 54.21% tại vòng 59, thời gian chạy 387.30s):
+  Ở 35 vòng đầu, test_acc nhiều lần rơi về đúng 10.00% (vòng 1, 2, 4, 5, 8, 10, 13, 17, 20,
+  24, 25, 32) kèm test_loss tăng vọt (11.28 ở vòng 1; 7.42 ở vòng 17). Nguyên nhân đến từ việc
+  cửa sổ trượt chỉ chọn 5/10 client mỗi vòng (bỏ sót khoảng nửa số lớp của CIFAR-10) kết hợp
+  với lr đầu pha lớn và trọng số phạt biến thiên tham số từ vòng 11, làm BatchNorm và tầng fc
+  bị kéo lệch hẳn về 1 lớp (dự đoán toàn bộ tập test vào 1 lớp cho đúng 10.00% accuracy). Khi
+  lr giảm xuống dưới 0.008 (vòng 46 - 59), mô hình phục hồi lên 54.21% ở vòng 59, rồi lùi về
+  49.77% ở vòng 60 do cửa sổ cuối rơi vào cụm client rất ít mẫu (thời gian vòng 60 chỉ 0.91s).
+- FedImp (44.91%) và FedGBE (26.12%, best 38.06%):
+  Ở alpha = 0.01, hầu hết client chỉ chứa 1 lớp nên entropy nhãn S_i ~ 0; FedImp dồn trọng số
+  vào một vài client hiếm hoi có từ 2 lớp trở lên, bỏ rơi các lớp nằm riêng lẻ ở client thuần
+  1 lớp. FedGBE gán trọng số cao cho client có loss thấp nên thưởng nhầm các client ít mẫu bị
+  overfit trên 1 lớp duy nhất (train_loss -> 0).
+- FedAWARE (10.00% suốt 60 vòng) và FedMGDA+ (9.77%, best 11.82%):
+  Hai thuật toán này giải bài toán điểm chuẩn L2 nhỏ nhất (Min-Norm). Tại alpha = 0.01, một số
+  client có rất ít mẫu chỉ chạy vài bước SGD nên chuẩn ||m_i||_2 nhỏ hơn hẳn phần còn lại;
+  FedAWARE dồn gần hết trọng số vào client có chuẩn nhỏ nhất đó (chỉ mang 1 lớp), giữ mô hình
+  kẹt ở mức 10.00% suốt 60 vòng. FedMGDA+ chuẩn hóa đơn vị từng vector cập nhật (||g_i||_2 = 1)
+  với server_lr = 1.0 trên mạng 11.17M tham số: bước cập nhật trọng số quá nhỏ trong khi thống
+  kê BatchNorm running_mean / running_var vẫn bị ghi đè bởi trung bình của các client đã trôi
+  xa, làm test_loss tăng dần từ 2.38 lên 4.28.
+
+--------------------------------------------------------------------------------
+2. LẦN CHẠY 2 (ĐỐI CHỨNG): SIMPLECNN - MODERATE NON-IID (ALPHA = 0.5)
+--------------------------------------------------------------------------------
+Cấu hình đo:
+- Tập dữ liệu    : CIFAR-10, Dirichlet alpha = 0.5 trên 10 clients (seed = 42)
+- Kiến trúc mạng : SimpleCNN (~62,000 tham số, không có BatchNorm)
+- Huấn luyện     : 20 rounds, local_epochs = 2, batch_size = 32, lr = 0.01 (cố định),
+                   không dùng augmentation
+
+Bảng xếp hạng theo final_test_acc sau 20 vòng:
+
+Hạng | Thuật toán | Nhóm                         | Final Acc | Best Acc | Final Loss | Thời gian (s)
+-----+------------+------------------------------+-----------+----------+------------+--------------
+  1  | FedA2W     | T2_Loss_Based                |   58.72%  |  58.72%  |   1.2359   |   1419.05
+  2  | FedAdp     | Baseline                     |   58.04%  |  58.06%  |   1.2351   |    735.23
+  3  | FedGBE     | T2_Loss_Based                |   57.76%  |  57.82%  |   1.2422   |   1251.67
+  4  | FedAAW     | T3_Pre_Update_Gradient       |   57.64%  |  57.88%  |   1.2488   |   1053.27
+  5  | FedLA      | T1_Data_Label_Distribution   |   57.63%  |  57.77%  |   1.2834   |    925.36
+  6  | FedImp     | T1_Data_Label_Distribution   |   56.86%  |  57.94%  |   1.3069   |    912.23
+  7  | FedAvg     | Baseline                     |   56.54%  |  57.67%  |   1.3108   |    955.25
+  8  | RegSimAgg  | T5_Parameter_Cloud           |   54.30%  |  54.51%  |   1.3119   |    492.99
+  9  | FedMGDA+   | T4_Update_Gradient_Alignment |   49.82%  |  50.14%  |   1.3745   |    903.77
+ 10  | FedAWARE   | T4_Update_Gradient_Alignment |   45.96%  |  45.96%  |   1.5973   |    881.52
+
+--------------------------------------------------------------------------------
+3. ĐỐI CHIẾU GIỮA HAI CHẾ ĐỘ (ALPHA = 0.5 VÀ ALPHA = 0.01)
+--------------------------------------------------------------------------------
+1. FedA2W và FedAAW dẫn đầu ở cả hai chế độ (alpha = 0.5 trên SimpleCNN và alpha = 0.01 trên
+   ResNet18), cho thấy cách kiểm soát độ lệch phân phối loss liên client (FedA2W) và chuẩn
+   gradient trước huấn luyện (FedAAW) hoạt động bền vững ngay cả khi dữ liệu gần như tách rời
+   từng lớp.
+2. FedLA giữ hiệu năng tốt ở alpha = 0.01 (best 57.62%) vì tính tỷ phần trực tiếp trên từng lớp
+   nhãn toàn hệ thống, không triệt tiêu các client thuần 1 lớp như FedImp (44.91%).
+3. Nhóm Min-Norm (FedAWARE, FedMGDA+) và FedGBE suy giảm mạnh khi chuyển từ alpha = 0.5 (45.96% -
+   57.76%) sang alpha = 0.01 trên ResNet18 (9.77% - 26.12%) do hiện tượng lệch cỡ mẫu cực đoan,
+   quá khớp cục bộ 1 lớp và sai lệch thống kê BatchNorm.

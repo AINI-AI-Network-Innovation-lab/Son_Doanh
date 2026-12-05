@@ -61,8 +61,8 @@ FedDisco/
 ## 🚀 Hướng dẫn cài đặt & Chạy thực nghiệm
 
 ```bash
-pip install -e .
-cd algo/A2_Label_Data_distribution/FedDisco
+pip install -r requirements.txt
+cd algo/T1_Data_Label_Distribution/FedDisco
 flwr run .
 ```
 

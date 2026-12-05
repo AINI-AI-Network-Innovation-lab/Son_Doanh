@@ -1,0 +1,10 @@
+name,group,final_test_acc,best_test_acc,final_test_loss,total_time_sec
+FedAvg,Baseline,0.5903,0.5903,1.1900267269134521,766.97
+FedImp,T1_Data_Label_Distribution,0.4491,0.4491,1.489347800064087,757.66
+FedLA,T1_Data_Label_Distribution,0.5644,0.5762,1.2021918266296387,761.68
+FedGBE,T2_Loss_Based,0.2612,0.3806,1.6702373197555542,855.5
+FedA2W,T2_Loss_Based,0.5904,0.593,1.2898772346496583,761.09
+FedAAW,T3_Pre_Update_Gradient,0.5813,0.5838,1.2568663505554198,944.97
+FedAWARE,T4_Update_Gradient_Alignment,0.1,0.1,4.776415393447876,769.95
+FedMGDA+,T4_Update_Gradient_Alignment,0.0977,0.1182,4.276681134033203,764.08
+RegSimAgg,T5_Parameter_Cloud,0.4977,0.5421,1.441564352416992,387.3
