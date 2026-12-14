@@ -7,7 +7,7 @@ from flwr.app import ArrayRecord, ConfigRecord, Context, Message, MetricRecord, 
 from flwr.serverapp import Grid
 
 from common.data import load_cifar10_centralized, load_cifar10_partition
-from common.dynamic_partition import load_dynamic_cifar10_partition
+from common.dynamic_data import load_dynamic_cifar10_partition
 from common.models import SimpleCNN, get_model_class
 from common.training import get_device, test_model, train_ce
 

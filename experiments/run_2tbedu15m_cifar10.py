@@ -53,6 +53,7 @@ from flwr.supercore.task_identity import TaskIdentity
 
 from common.app_utils import standard_client_train
 from common.data import load_cifar10_centralized
+from common.dynamic_partition import select_round_strategy
 from common.models import MODEL_REGISTRY, get_model_class
 from common.training import get_device, test_model
 
@@ -263,11 +264,13 @@ def _run_rounds(
         t0 = time.perf_counter()
         cur_lr = _round_lr(srv_round, args)
         TaskIdentity.node_id = 0
-        cfg = ConfigRecord({"lr": cur_lr})
+        cfg = ConfigRecord({"lr": cur_lr, "server-round": srv_round})
         msgs = list(strategy.configure_train(srv_round, cur_arrays, cfg, grid))
 
         replies: list[Message] = []
         for msg in msgs:
+            if "server-round" not in msg.content["config"]:
+                msg.content["config"]["server-round"] = srv_round
             nid = int(msg.metadata.dst_node_id)
             TaskIdentity.node_id = nid
             ctx = _make_context(nid, args.num_partitions, run_cfg)
@@ -285,20 +288,30 @@ def _run_rounds(
         elapsed = time.perf_counter() - t0
         train_loss = float(agg_metrics.get("train_loss", 0.0)) if agg_metrics else 0.0
 
-        history.append(
-            {
-                "round": srv_round,
-                "lr": round(cur_lr, 6),
-                "train_loss": train_loss,
-                "test_loss": float(test_loss),
-                "test_acc": float(test_acc),
-                "round_time_sec": round(elapsed, 3),
-            }
-        )
+        round_entry: dict[str, Any] = {
+            "round": srv_round,
+            "lr": round(cur_lr, 6),
+            "train_loss": train_loss,
+            "test_loss": float(test_loss),
+            "test_acc": float(test_acc),
+            "round_time_sec": round(elapsed, 3),
+        }
+        dyn_tag = ""
+        if args.dynamic_partition:
+            p_name, t_name, _ = select_round_strategy(
+                server_round=srv_round,
+                base_seed=args.seed,
+                schedule_mode=args.dynamic_schedule_mode,
+            )
+            round_entry["partition_name"] = p_name
+            round_entry["transform_name"] = t_name
+            dyn_tag = f" | data={p_name}+{t_name}"
+
+        history.append(round_entry)
         print(
             f"[{name}] Round {srv_round:02d}/{args.rounds} | lr={cur_lr:.4f} | "
             f"train_loss={train_loss:.4f} | test_acc={test_acc * 100:.2f}% | "
-            f"test_loss={test_loss:.4f} | {elapsed:.2f}s"
+            f"test_loss={test_loss:.4f}{dyn_tag} | {elapsed:.2f}s"
         )
 
     total_time = time.perf_counter() - t_start
@@ -339,6 +352,8 @@ def run_algorithm_trial(
         "weight-decay": args.weight_decay,
         "data-augment": args.augment,
         "cifar-stats": args.augment,
+        "dynamic-partition": args.dynamic_partition,
+        "dynamic-schedule-mode": args.dynamic_schedule_mode,
     }
 
     if spec.name == "RegSimAgg" and args.reg_window_size is not None:
@@ -395,6 +410,8 @@ def run_fedavg_reference(
         "weight-decay": args.weight_decay,
         "data-augment": args.augment,
         "cifar-stats": args.augment,
+        "dynamic-partition": args.dynamic_partition,
+        "dynamic-schedule-mode": args.dynamic_schedule_mode,
     }
     set_global_seed(args.seed)
     strategy = FedAvg(
@@ -477,6 +494,17 @@ def parse_args() -> argparse.Namespace:
         default=None,
         help="Override FedMGDA+ server learning rate (default: 1.0 from pyproject.toml)",
     )
+    parser.add_argument(
+        "--dynamic-partition",
+        action="store_true",
+        help="Pick a fresh (partition, transform) pair per round from the 11x5 registries",
+    )
+    parser.add_argument(
+        "--dynamic-schedule-mode",
+        choices=["random", "cyclic", "phased"],
+        default="random",
+        help="Per-round selection schedule when --dynamic-partition is enabled (default: random)",
+    )
     parser.add_argument("--seed", type=int, default=42, help="Random seed")
     parser.add_argument(
         "--offline",
@@ -502,10 +530,13 @@ def main() -> None:
     cuda_ok = torch.cuda.is_available()
     device_desc = torch.cuda.get_device_name(0) if cuda_ok else "CPU only (no CUDA device)"
     print(f"PyTorch: {torch.__version__} | CUDA available: {cuda_ok} | Device: {device_desc}")
+    dyn_desc = (
+        f"dynamic({args.dynamic_schedule_mode})" if args.dynamic_partition else f"alpha={args.alpha}"
+    )
     print(
         f"Config: model={args.model} | rounds={args.rounds} | epochs={args.local_epochs} | "
         f"bs={args.batch_size} | lr={args.lr} ({args.lr_schedule}) | wd={args.weight_decay} | "
-        f"augment={args.augment} | alpha={args.alpha}"
+        f"augment={args.augment} | {dyn_desc}"
     )
 
     specs = list(SELECTED_2TBEDU15M_ALGOS)
@@ -560,8 +591,9 @@ def main() -> None:
         all_results.append(res)
 
     stamp = time.strftime("%Y%m%d_%H%M%S")
+    regime_tag = f"dyn_{args.dynamic_schedule_mode}" if args.dynamic_partition else f"alpha{args.alpha}"
     out_dir = (
-        REPO_ROOT / "outputs" / f"2tbedu15m_cifar10_{args.model}_alpha{args.alpha}_{stamp}"
+        REPO_ROOT / "outputs" / f"2tbedu15m_cifar10_{args.model}_{regime_tag}_{stamp}"
     )
     out_dir.mkdir(parents=True, exist_ok=True)
 

@@ -13,6 +13,28 @@ from common.training import weighted_state_dict_average
 class WeightedFedAvg(FedAvg):
     """Base strategy extending ``FedAvg`` with reusable weighted aggregation helpers."""
 
+    def configure_train(
+        self,
+        server_round: int,
+        arrays: ArrayRecord,
+        config: ConfigRecord,
+        grid: Grid,
+    ) -> Iterable[Message]:
+        """Inject ``server-round`` into ``config`` before dispatching TRAIN messages."""
+        config["server-round"] = server_round
+        return super().configure_train(server_round, arrays, config, grid)
+
+    def configure_evaluate(
+        self,
+        server_round: int,
+        arrays: ArrayRecord,
+        config: ConfigRecord,
+        grid: Grid,
+    ) -> Iterable[Message]:
+        """Inject ``server-round`` into ``config`` before dispatching EVALUATE messages."""
+        config["server-round"] = server_round
+        return super().configure_evaluate(server_round, arrays, config, grid)
+
     @staticmethod
     def filter_valid_replies(replies: Iterable[Message]) -> list[Message]:
         """Return only non-error client reply messages that contain payloads."""

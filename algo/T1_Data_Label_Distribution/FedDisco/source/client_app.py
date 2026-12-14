@@ -36,11 +36,29 @@ def train(msg: Message, context: Context):
         # Ở vòng đầu tiên, khởi tạo prev_model bằng global_model
         prev_model.load_state_dict(global_state_dict)
 
-    # 3. Tải dữ liệu cục bộ và độ lệch phân phối (discrepancy)
+    # 3. Tải dữ liệu cục bộ (tĩnh hoặc động theo vòng) và độ lệch phân phối (discrepancy)
     partition_id = context.node_config["partition-id"]
     num_partitions = context.node_config["num-partitions"]
     batch_size = context.run_config["batch-size"]
-    trainloader, _, discrepancy = load_data(partition_id, num_partitions, batch_size)
+    alpha = float(context.run_config.get("dataset-alpha", 0.5))
+    seed = int(context.run_config.get("seed", 42))
+    augment = bool(context.run_config.get("data-augment", False))
+    cifar_stats = bool(context.run_config.get("cifar-stats", augment))
+    dynamic_partition = bool(context.run_config.get("dynamic-partition", False))
+    server_round = int(msg.content["config"].get("server-round", 1))
+    schedule_mode = str(context.run_config.get("dynamic-schedule-mode", "random"))
+    trainloader, _, discrepancy = load_data(
+        partition_id=partition_id,
+        num_partitions=num_partitions,
+        batch_size=batch_size,
+        alpha=alpha,
+        seed=seed,
+        augment=augment,
+        cifar_stats=cifar_stats,
+        dynamic_partition=dynamic_partition,
+        server_round=server_round,
+        schedule_mode=schedule_mode,
+    )
 
     # 4. Đọc cấu hình MOON từ Message config và huấn luyện
     moon_mu = float(msg.content["config"]["moon-mu"])
@@ -85,7 +103,21 @@ def evaluate(msg: Message, context: Context):
     partition_id = context.node_config["partition-id"]
     num_partitions = context.node_config["num-partitions"]
     batch_size = context.run_config["batch-size"]
-    _, valloader, _ = load_data(partition_id, num_partitions, batch_size)
+    alpha = float(context.run_config.get("dataset-alpha", 0.5))
+    seed = int(context.run_config.get("seed", 42))
+    dynamic_partition = bool(context.run_config.get("dynamic-partition", False))
+    server_round = int(msg.content["config"].get("server-round", 1))
+    schedule_mode = str(context.run_config.get("dynamic-schedule-mode", "random"))
+    _, valloader, _ = load_data(
+        partition_id=partition_id,
+        num_partitions=num_partitions,
+        batch_size=batch_size,
+        alpha=alpha,
+        seed=seed,
+        dynamic_partition=dynamic_partition,
+        server_round=server_round,
+        schedule_mode=schedule_mode,
+    )
 
     eval_loss, eval_acc = test_fn(
         model,

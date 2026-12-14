@@ -137,7 +137,7 @@ def verify_dynamic_partition_contracts(num_partitions: int = 10, seed: int = 42)
 
     # Test 3: Unified Output Contract across representative (A, X) combinations
     for p_n in ("balanced_iid", "inner_dirichlet", "fds_embedding", "dirichlet_sinkhorn", "left_tail_overfit"):
-        for t_n in ("identity", "gaussian_noise_graded", "rotation_clusters", "cluster_label_swapping", "heterogeneous_label_noise"):
+        for t_n in ("identity", "gaussian_noise_graded", "rotation_clusters", "brightness_contrast_shift", "heterogeneous_label_noise"):
             tr, _, lbls, _ = load_dynamic_cifar10_partition(
                 partition_id=0, num_partitions=num_partitions, batch_size=32,
                 server_round=1, base_seed=seed,

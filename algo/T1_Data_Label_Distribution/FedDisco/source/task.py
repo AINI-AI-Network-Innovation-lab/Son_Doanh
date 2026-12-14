@@ -5,11 +5,12 @@ import numpy as np
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from datasets import load_dataset
-from flwr_datasets import FederatedDataset
-from flwr_datasets.partitioner import DirichletPartitioner
 from torch.utils.data import DataLoader
-from torchvision.transforms import Compose, Normalize, ToTensor
+
+from common.data import (
+    load_cifar10_centralized,
+    load_data as _common_load_data,
+)
 
 
 class Net(nn.Module):
@@ -43,62 +44,54 @@ class Net(nn.Module):
         return logits, z
 
 
-fds = None  # Cache FederatedDataset
-
-pytorch_transforms = Compose([ToTensor(), Normalize((0.5, 0.5, 0.5), (0.5, 0.5, 0.5))])
-
-
-def apply_transforms(batch):
-    """Apply transforms to the partition from FederatedDataset."""
-    batch["img"] = [pytorch_transforms(img) for img in batch["img"]]
-    return batch
-
-
-def compute_discrepancy(dataset, num_classes: int = 10) -> float:
+def compute_discrepancy(labels_or_dataset, num_classes: int = 10) -> float:
     """Tính độ lệch phân phối L1 (d_k) giữa Client và phân phối đều toàn cục."""
-    labels = dataset["label"]
+    labels = (
+        labels_or_dataset["label"]
+        if isinstance(labels_or_dataset, dict) or hasattr(labels_or_dataset, "column_names")
+        else labels_or_dataset
+    )
     counts = Counter(labels)
     total = len(labels)
+    if total == 0:
+        return 0.0
     local_dist = np.array([counts.get(i, 0) / total for i in range(num_classes)])
     global_dist = np.full(num_classes, 1.0 / num_classes)
-    # Khoảng cách L1 giữa phân phối cục bộ và toàn cục
     return float(np.sum(np.abs(local_dist - global_dist)))
 
 
-def load_data(partition_id: int, num_partitions: int, batch_size: int):
-    """Load partition CIFAR10 data và tính discrepancy cho FedDisco."""
-    global fds
-    if fds is None:
-        # Sử dụng DirichletPartitioner để mô phỏng Non-IID (có thể đổi lại IidPartitioner)
-        partitioner = DirichletPartitioner(
-            num_partitions=num_partitions,
-            partition_by="label",
-            alpha=0.5,
-            seed=42,
-        )
-        fds = FederatedDataset(
-            dataset="uoft-cs/cifar10",
-            partitioners={"train": partitioner},
-        )
-    partition = fds.load_partition(partition_id)
-    partition_train_test = partition.train_test_split(test_size=0.2, seed=42)
-
-    # Tính độ lệch phân phối trên tập train cục bộ trước khi bọc transform
-    discrepancy = compute_discrepancy(partition_train_test["train"], num_classes=10)
-
-    partition_train_test = partition_train_test.with_transform(apply_transforms)
-    trainloader = DataLoader(
-        partition_train_test["train"], batch_size=batch_size, shuffle=True
+def load_data(
+    partition_id: int,
+    num_partitions: int,
+    batch_size: int,
+    alpha: float = 0.5,
+    seed: int = 42,
+    augment: bool = False,
+    cifar_stats: bool = False,
+    dynamic_partition: bool = False,
+    server_round: int = 1,
+    schedule_mode: str = "random",
+):
+    """Load CIFAR-10 partition (static or per-round dynamic) và tính discrepancy cho FedDisco."""
+    trainloader, testloader, train_labels = _common_load_data(
+        partition_id=partition_id,
+        num_partitions=num_partitions,
+        batch_size=batch_size,
+        alpha=alpha,
+        seed=seed,
+        augment=augment,
+        cifar_stats=cifar_stats,
+        dynamic_partition=dynamic_partition,
+        server_round=server_round,
+        schedule_mode=schedule_mode,
     )
-    testloader = DataLoader(partition_train_test["test"], batch_size=batch_size)
+    discrepancy = compute_discrepancy(train_labels, num_classes=10)
     return trainloader, testloader, discrepancy
 
 
-def load_centralized_dataset():
+def load_centralized_dataset(batch_size: int = 128, cifar_stats: bool = False):
     """Load test set and return dataloader."""
-    test_dataset = load_dataset("uoft-cs/cifar10", split="test")
-    dataset = test_dataset.with_transform(apply_transforms)
-    return DataLoader(dataset, batch_size=128)
+    return load_cifar10_centralized(batch_size=batch_size, cifar_stats=cifar_stats)
 
 
 def train(

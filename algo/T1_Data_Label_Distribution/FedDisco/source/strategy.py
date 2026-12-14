@@ -31,10 +31,22 @@ class FedDisco(FedAvg):
         config: ConfigRecord,
         grid: Grid,
     ) -> Iterable[Message]:
-        """Gắn thêm siêu tham số MOON vào config trước khi gửi tới các Client."""
+        """Gắn thêm siêu tham số MOON và server-round vào config trước khi gửi tới các Client."""
+        config["server-round"] = server_round
         config["moon-mu"] = self.moon_mu
         config["temperature"] = self.temperature
         return super().configure_train(server_round, arrays, config, grid)
+
+    def configure_evaluate(
+        self,
+        server_round: int,
+        arrays: ArrayRecord,
+        config: ConfigRecord,
+        grid: Grid,
+    ) -> Iterable[Message]:
+        """Gắn thêm server-round vào config trước khi gửi đánh giá tới các Client."""
+        config["server-round"] = server_round
+        return super().configure_evaluate(server_round, arrays, config, grid)
 
     def aggregate_train(
         self,

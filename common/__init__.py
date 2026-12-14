@@ -12,6 +12,16 @@ from common.data import (
     compute_shannon_entropy,
     load_cifar10_centralized,
     load_cifar10_partition,
+    load_data,
+)
+from common.dynamic_data import (
+    PARTITION_LIST,
+    PARTITION_REGISTRY,
+    TRANSFORM_LIST,
+    TRANSFORM_REGISTRY,
+    ClientRawSplit,
+    load_dynamic_cifar10_partition,
+    select_round_strategy,
 )
 from common.models import (
     ContrastiveCNN,
@@ -37,13 +47,18 @@ from common.training import (
 )
 
 __all__ = [
+    "ClientRawSplit",
     "ContrastiveCNN",
     "ConvBlock",
+    "PARTITION_LIST",
+    "PARTITION_REGISTRY",
     "ResNet18CIFAR",
     "ResNet20",
     "SimpleCNN",
     "SplitLayerCNN",
     "StatefulGlobalStrategy",
+    "TRANSFORM_LIST",
+    "TRANSFORM_REGISTRY",
     "WeightedFedAvg",
     "apply_flat_update",
     "compute_full_batch_grad_norm_sq",
@@ -56,7 +71,10 @@ __all__ = [
     "get_model_class",
     "load_cifar10_centralized",
     "load_cifar10_partition",
+    "load_data",
+    "load_dynamic_cifar10_partition",
     "run_server_app",
+    "select_round_strategy",
     "standard_client_evaluate",
     "standard_client_train",
     "standard_global_evaluate",

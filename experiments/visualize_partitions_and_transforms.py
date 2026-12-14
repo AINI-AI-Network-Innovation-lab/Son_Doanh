@@ -52,7 +52,6 @@ def plot_transforms_guide(out_path: pathlib.Path, seed: int = 42) -> None:
         "gaussian_noise_graded": "gaussian_noise_graded\n(Nhiễu tăng theo Client)",
         "rotation_clusters": "rotation_clusters\n(Xoay 0°/90°/180°/270°)",
         "brightness_contrast_shift": "brightness_contrast_shift\n(Lệch sáng & tương phản)",
-        "cluster_label_swapping": "cluster_label_swapping\n(Đảo nhãn cụm — Concept)",
         "heterogeneous_label_noise": "heterogeneous_label_noise\n(Nhiễu nhãn 30% ở 40% máy)",
     }
     client_ids = [0, 2, 5, 9]

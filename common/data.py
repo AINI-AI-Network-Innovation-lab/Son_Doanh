@@ -153,6 +153,49 @@ def load_cifar10_partition(
     return trainloader, testloader, train_labels
 
 
+def load_data(
+    partition_id: int,
+    num_partitions: int,
+    batch_size: int,
+    alpha: float = 0.5,
+    seed: int = 42,
+    test_size: float = 0.2,
+    augment: bool = False,
+    cifar_stats: bool = False,
+    dynamic_partition: bool = False,
+    server_round: int = 1,
+    schedule_mode: str = "random",
+) -> tuple[DataLoader, DataLoader, list[int]]:
+    """Unified CIFAR-10 loader supporting both static and per-round dynamic partitioning."""
+    if dynamic_partition:
+        from common.dynamic_data import load_dynamic_cifar10_partition
+
+        trainloader, testloader, train_labels, _ = load_dynamic_cifar10_partition(
+            partition_id=partition_id,
+            num_partitions=num_partitions,
+            batch_size=batch_size,
+            server_round=server_round,
+            base_seed=seed,
+            schedule_mode=schedule_mode,
+            alpha=alpha,
+            test_size=test_size,
+            augment=augment,
+            cifar_stats=cifar_stats,
+        )
+        return trainloader, testloader, train_labels
+
+    return load_cifar10_partition(
+        partition_id=partition_id,
+        num_partitions=num_partitions,
+        batch_size=batch_size,
+        alpha=alpha,
+        seed=seed,
+        test_size=test_size,
+        augment=augment,
+        cifar_stats=cifar_stats,
+    )
+
+
 def load_cifar10_centralized(
     batch_size: int = 128, cifar_stats: bool = False
 ) -> DataLoader:
