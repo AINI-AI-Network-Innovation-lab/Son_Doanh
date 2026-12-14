@@ -1,0 +1,1179 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Báo Cáo Chẩn Đoán Dấu Hiệu Dữ Liệu Non-IID &amp; Đề Xuất Thuật Toán Federated Learning</title>
+<style>
+  :root {
+    --bg: #F8FAFC;
+    --paper: #FFFFFF;
+    --ink: #1E293B;
+    --muted: #475569;
+    --faint: #64748B;
+    --line: #E2E8F0;
+    --primary: #1E3A8A;
+
+    /* Mã màu đồng bộ 100% với Báo cáo 1 (Phân loại Non-IID) */
+    --c-iid: #475569;       --bg-iid: #F1F5F9;
+    --c-label: #2563EB;     --bg-label: #EFF6FF;
+    --c-qty: #7C3AED;       --bg-qty: #F5F3FF;
+    --c-feat: #0D9488;      --bg-feat: #F0FDFA;
+    --c-concept: #DC2626;   --bg-concept: #FEF2F2;
+    --c-organic: #D97706;   --bg-organic: #FFFBEB;
+    --c-struct: #0284C7;    --bg-struct: #F0F9FF;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  html { scroll-behavior: smooth; font-size: 14.7px; }
+  body {
+    margin: 0;
+    padding: 26px 14px 52px;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: 'Segoe UI Variable', 'SF Pro Text', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    line-height: 1.56;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .report-sheet {
+    max-width: 950px;
+    margin: 0 auto;
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 36px 44px;
+    box-shadow: 0 10px 30px -10px rgba(15, 23, 42, 0.08);
+  }
+
+  .report-header {
+    border-bottom: 2px solid var(--primary);
+    padding-bottom: 16px;
+    margin-bottom: 18px;
+  }
+  .kicker {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--c-label);
+    background: var(--bg-label);
+    padding: 3px 10px;
+    border-radius: 999px;
+    margin-bottom: 7px;
+  }
+  h1 {
+    margin: 0 0 6px;
+    font-size: clamp(21px, 2.6vw, 27.5px);
+    line-height: 1.23;
+    color: var(--primary);
+  }
+  .subtitle { margin: 0; font-size: 13.7px; color: var(--muted); }
+
+  .skew-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 12px 0 16px;
+    padding: 8px 11px;
+    background: #F8FAFC;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    align-items: center;
+    font-size: 11.5px;
+  }
+  .skew-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-weight: 700;
+    font-size: 11px;
+  }
+  .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+
+  .toc-box {
+    background: #F8FAFC;
+    border: 1px solid var(--line);
+    border-left: 4px solid var(--primary);
+    border-radius: 9px;
+    padding: 12px 16px;
+    margin-bottom: 22px;
+  }
+  .toc-title {
+    margin: 0 0 5px;
+    font-size: 12px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--primary);
+  }
+  .toc-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 3px 16px;
+    margin: 0;
+    padding-left: 18px;
+    font-size: 13px;
+  }
+  .toc-grid a { color: var(--c-label); text-decoration: none; font-weight: 600; }
+  .toc-grid a:hover { text-decoration: underline; }
+
+  h2 {
+    margin: 26px 0 10px;
+    padding-bottom: 5px;
+    border-bottom: 1.5px solid var(--line);
+    font-size: 18.6px;
+    color: var(--primary);
+  }
+  h3.sub-h3 {
+    margin: 16px 0 7px;
+    font-size: 15px;
+    color: #0F172A;
+  }
+  p { margin: 0 0 7px; }
+  ul, ol { margin: 2px 0 7px; padding-left: 19px; }
+  li { margin-bottom: 2.5px; }
+  code {
+    font-family: 'Cascadia Code', 'JetBrains Mono', Consolas, monospace;
+    font-size: 11.9px;
+    background: #F1F5F9;
+    color: #0F172A;
+    padding: 1px 5px;
+    border-radius: 4px;
+    border: 1px solid #E2E8F0;
+  }
+
+  .callout-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 9px;
+    margin: 10px 0 14px;
+  }
+  .callout-card {
+    border: 1px solid var(--line);
+    border-top: 3.5px solid var(--c-label);
+    border-radius: 9px;
+    padding: 9px 11px;
+    background: #F8FAFC;
+    font-size: 12.7px;
+  }
+  .callout-card strong { color: #0F172A; }
+
+  .group-card {
+    border: 1px solid var(--line);
+    border-top-width: 4px;
+    border-radius: 10px;
+    padding: 12px 15px 10px;
+    margin-bottom: 12px;
+    background: #FFFFFF;
+  }
+  .group-card h3 {
+    margin: 0 0 6px;
+    font-size: 15.3px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .field-label { font-weight: 800; color: #0F172A; }
+  .two-col-list {
+    display: grid;
+    grid-template-columns: 1.18fr 0.82fr;
+    gap: 9px;
+    margin: 5px 0 4px;
+  }
+  .mini-box {
+    background: #F8FAFC;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    padding: 7px 10px;
+    font-size: 12.9px;
+  }
+  .mini-box.rec-box {
+    background: #F0FDF4;
+    border-color: #BBF7D0;
+  }
+  .mini-box.avoid-box {
+    background: #FEF2F2;
+    border-color: #FECACA;
+  }
+  .mini-box ul { margin: 2px 0 0; padding-left: 15px; }
+
+  .visual-box {
+    border: 1.5px solid #CBD5E1;
+    border-radius: 11px;
+    background: #FAFBFD;
+    padding: 12px 14px;
+    margin: 14px 0 20px;
+  }
+  .visual-title { font-size: 13.7px; font-weight: 800; color: var(--primary); margin: 0 0 7px; }
+  .visual-svg-wrap {
+    width: 100%;
+    overflow-x: auto;
+    background: #FFFFFF;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 7px;
+  }
+  .visual-caption {
+    margin: 7px 0 0;
+    font-size: 12.3px;
+    color: var(--muted);
+    background: #EFF6FF;
+    border-left: 3px solid var(--c-label);
+    padding: 5px 9px;
+    border-radius: 0 6px 6px 0;
+  }
+
+  .table-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    margin: 10px 0 16px;
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 12.6px; }
+  th {
+    background: #EFF6FF;
+    color: var(--primary);
+    font-weight: 800;
+    text-align: left;
+    padding: 7px 9px;
+    border-bottom: 1.5px solid #CBD5E1;
+  }
+  td { padding: 6px 9px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr:last-child td { border-bottom: none; }
+  tbody tr:hover { background: #F8FAFC; }
+
+  .badge {
+    display: inline-block;
+    padding: 1.5px 7px;
+    border-radius: 999px;
+    font-size: 10.8px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .b-t1 { background: #EFF6FF; color: #1D4ED8; }
+  .b-t2 { background: #FEF2F2; color: #B91C1C; }
+  .b-t3 { background: #F5F3FF; color: #6D28D9; }
+  .b-t4 { background: #FFFBEB; color: #B45309; }
+  .b-t5 { background: #F0FDFA; color: #0F766E; }
+  .b-t6 { background: #F0F9FF; color: #0369A1; }
+
+  .note-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 9px;
+    margin: 10px 0 14px;
+  }
+  .note-card {
+    border: 1px solid var(--line);
+    border-left: 4px solid var(--primary);
+    border-radius: 8px;
+    padding: 8px 11px;
+    background: #F8FAFC;
+    font-size: 12.8px;
+  }
+
+  .sources-list { font-size: 12.3px; color: var(--muted); columns: 2; column-gap: 20px; }
+  .sources-list li { break-inside: avoid; margin-bottom: 3.5px; }
+
+  @media screen and (max-width: 780px) {
+    body { padding: 10px 6px 28px; }
+    .report-sheet { padding: 16px 13px; }
+    .two-col-list, .callout-grid, .note-grid { grid-template-columns: 1fr; }
+    .sources-list { columns: 1; }
+  }
+  @page { size: A4; margin: 11mm 12mm; }
+  @media print {
+    html { font-size: 11px; }
+    body { background: #FFFFFF; padding: 0; line-height: 1.4; }
+    .report-sheet { box-shadow: none; border: none; padding: 0; max-width: 100%; }
+    .two-col-list { grid-template-columns: 1.18fr 0.82fr; }
+    .callout-grid { grid-template-columns: repeat(3, 1fr); }
+    .note-grid { grid-template-columns: 1fr 1fr; }
+    .group-card, .note-card, .callout-card { break-inside: avoid; }
+    .group-card { padding: 7px 10px; margin-bottom: 7px; }
+    .visual-box { padding: 8px 10px; margin: 8px 0 12px; break-inside: avoid; }
+    h2, h3.sub-h3 { break-after: avoid; }
+    h2 { margin: 14px 0 6px; font-size: 14.4px; }
+  }
+</style>
+</head>
+<body>
+
+<article class="report-sheet">
+
+  <header class="report-header">
+    <span class="kicker">Báo cáo chẩn đoán &amp; Lựa chọn thuật toán · Tài liệu song hành</span>
+    <h1>Chẩn Đoán Dấu Hiệu Dữ Liệu Non-IID &amp; Đề Xuất Thuật Toán Tương Ứng</h1>
+    <p class="subtitle">Cẩm nang nhận diện 12 nhóm dữ liệu qua cấu trúc tiền huấn luyện và bộ 12 cảm biến tín hiệu vòng <em>t</em> tại Server, ánh xạ sang 12 thuật toán gộp trọng số, 5 Baseline và kiến trúc FL chuyên biệt.</p>
+  </header>
+
+  <div class="skew-legend">
+    <strong>Mã màu Nhóm Dữ liệu:</strong>
+    <span class="skew-pill" style="background:var(--bg-iid);color:var(--c-iid);"><span class="dot" style="background:var(--c-iid);"></span>IID</span>
+    <span class="skew-pill" style="background:var(--bg-label);color:var(--c-label);"><span class="dot" style="background:var(--c-label);"></span>Label P(y)</span>
+    <span class="skew-pill" style="background:var(--bg-qty);color:var(--c-qty);"><span class="dot" style="background:var(--c-qty);"></span>Quantity |D_k|</span>
+    <span class="skew-pill" style="background:var(--bg-feat);color:var(--c-feat);"><span class="dot" style="background:var(--c-feat);"></span>Feature P(x)</span>
+    <span class="skew-pill" style="background:var(--bg-concept);color:var(--c-concept);"><span class="dot" style="background:var(--c-concept);"></span>Concept / Noise P(y|x)</span>
+    <span class="skew-pill" style="background:var(--bg-organic);color:var(--c-organic);"><span class="dot" style="background:var(--c-organic);"></span>Tự nhiên / Đa tầng / Động / OT</span>
+    <span class="skew-pill" style="background:var(--bg-struct);color:var(--c-struct);"><span class="dot" style="background:var(--c-struct);"></span>Cắt cột / Hạ tầng / Đồ thị &amp; Đa kênh</span>
+  </div>
+
+  <nav class="toc-box" aria-label="Mục lục">
+    <div class="toc-title">Mục Lục</div>
+    <ol class="toc-grid">
+      <li><a href="#phan-1">Phần 1. Quy trình chẩn đoán 2 tầng &amp; 6 không gian tín hiệu</a></li>
+      <li><a href="#phan-2">Phần 2. Bộ 12 cảm biến nhận diện tại Server (vòng t)</a></li>
+      <li><a href="#phan-3">Phần 3. Dấu hiệu &amp; Đề xuất thuật toán theo 12 nhóm</a></li>
+      <li><a href="#phan-4">Phần 4. Ma trận Kịch bản &amp; Heatmap Tương hợp</a></li>
+      <li><a href="#phan-5">Phần 5. Cây quyết định chọn thuật toán &amp; Lưu ý triển khai</a></li>
+      <li><a href="#phan-6">Phần 6. Kết luận &amp; Nguồn</a></li>
+    </ol>
+  </nav>
+
+  <!-- PHẦN 1 -->
+  <section id="phan-1">
+    <h2>Phần 1. Quy trình chẩn đoán 2 tầng &amp; 6 không gian tín hiệu</h2>
+    <p>Trong thực tế, bạn thường <strong>không biết trước</strong> tập dữ liệu phân tán thuộc kiểu Non-IID nào, thậm chí quy định bảo mật (như y tế liên viện Cross-Silo) còn cấm client gửi bảng đếm nhãn lên server. Nếu chỉ nhìn cỡ mẫu hoặc tỷ lệ nhãn, hệ thống sẽ bị <strong>mù hoàn toàn</strong> trước lệch đặc trưng (<em>Feature Shift</em>), nhiễu nhãn (<em>Label Noise</em>), quá khớp cục bộ (<em>Local Overfitting</em>) và điểm bay lạc ở tham số (<em>Outliers</em>).</p>
+    <p>Để nhận diện chính xác bộ dữ liệu thuộc nhóm nào và chọn đúng thuật toán, cần kết hợp <strong>2 tầng chẩn đoán</strong> trên <strong>6 không gian tín hiệu (<code>T1 → T6</code>)</strong>:</p>
+    <ul>
+      <li><strong>Tầng 1 — Chẩn đoán trước huấn luyện (Cấu trúc, Metadata &amp; Thống kê <code>T1</code>):</strong> Kiểm tra lược đồ dữ liệu (chia ngang hàng mẫu, cắt dọc cột thuộc tính, đồ thị hay đa kênh), khóa thực thể (<code>user_id</code>, <code>hospital_id</code>, lưới <code>S2</code>), độ bất bình đẳng cỡ mẫu (<code>N_gini</code>, <code>CV</code>) và khoảng cách nhãn (<code>HD</code>, <code>EMD</code>, Entropy <code>S_i</code>).</li>
+      <li><strong>Tầng 2 — Chẩn đoán động tại Server ở vòng <em>t</em> (<code>T2 → T6</code>, không cần dữ liệu thô):</strong> Đọc trực tiếp phản ứng của mô hình qua 5 không gian: <strong>Hàm mất mát</strong> (<code>T2</code>), <strong>Gradient trước SGD</strong> (<code>T3</code>), <strong>Độ dời &amp; Góc sau SGD</strong> (<code>T4</code>), <strong>Đám mây tham số</strong> (<code>T5</code>) và <strong>Hình học lớp phân loại cuối</strong> (<code>T6</code>).</li>
+    </ul>
+
+    <div class="visual-box">
+      <div class="visual-title">VISUAL 1: Quy trình chẩn đoán 2 tầng &amp; Ánh xạ 6 không gian tín hiệu sang hệ thuật toán FL</div>
+      <div class="visual-svg-wrap">
+        <svg viewBox="0 0 880 356" style="width:100%;height:auto;display:block;" role="img" aria-label="Quy trình chẩn đoán 2 tầng và 6 không gian tín hiệu">
+          <!-- Column Headers -->
+          <text x="108" y="21" text-anchor="middle" font-size="11.2" font-weight="800" fill="#1E3A8A">TẦNG 1: TRƯỚC HUẤN LUYỆN</text>
+          <text x="405" y="21" text-anchor="middle" font-size="11.2" font-weight="800" fill="#1E3A8A">TẦNG 2: CẢM BIẾN TẠI SERVER VÒNG t (KHÔNG LỘ DỮ LIỆU THÔ)</text>
+          <text x="738" y="21" text-anchor="middle" font-size="11.2" font-weight="800" fill="#1E3A8A">CHẾ ĐỘ NHẬN DIỆN → THUẬT TOÁN</text>
+
+          <!-- Tier 1 Boxes -->
+          <rect x="10" y="34" width="196" height="90" rx="9" fill="#F0F9FF" stroke="#0284C7" stroke-width="1.5"/>
+          <text x="20" y="53" font-size="10.5" font-weight="800" fill="#075985">1A. Lược đồ &amp; Hạ tầng</text>
+          <text x="20" y="70" font-size="9.5" fill="#1E293B">• Khác cột (PSI) → Nhóm 9 (VFL)</text>
+          <text x="20" y="85" font-size="9.5" fill="#1E293B">• Đứt cạnh / Kênh 0 → Nhóm 12</text>
+          <text x="20" y="100" font-size="9.5" fill="#1E293B">• Khóa user/viện → Nhóm 6</text>
+          <text x="20" y="115" font-size="9.5" fill="#1E293B">• Cây Edge / Động t → Nhóm 7, 8, 11</text>
+
+          <rect x="10" y="134" width="196" height="96" rx="9" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.5"/>
+          <text x="20" y="153" font-size="10.5" font-weight="800" fill="#1E40AF">1B. Không gian T1 (Nhãn &amp; Cỡ)</text>
+          <text x="20" y="170" font-size="9.5" fill="#1E293B">• N_gini &gt; 0.4 → Nhóm 3 (Quantity)</text>
+          <text x="20" y="185" font-size="9.5" fill="#1E293B">• HD ≥ 0.5, H_std cao → Nhóm 2</text>
+          <text x="20" y="200" font-size="9.5" fill="#1E293B">• R_rare_max ≈ 1 → Lớp hiếm (S4)</text>
+          <text x="20" y="216" font-size="9.3" font-weight="700" fill="#1D4ED8">→ FedImp, FedDisco, FedLA</text>
+
+          <rect x="10" y="240" width="196" height="96" rx="9" fill="#FEF2F2" stroke="#DC2626" stroke-dasharray="4 3" stroke-width="1.5"/>
+          <text x="20" y="259" font-size="10.3" font-weight="800" fill="#991B1B">⚠️ Điểm mù của Tầng 1 (T1)</text>
+          <text x="20" y="276" font-size="9.3" fill="#7F1D1D">Khi cấm gửi nhãn hoặc nhãn đều</text>
+          <text x="20" y="290" font-size="9.3" fill="#7F1D1D">(H_std ≈ 0), T1 mù hoàn toàn trước:</text>
+          <text x="20" y="306" font-size="9.3" font-weight="700" fill="#991B1B">• Feature Shift • Label Noise</text>
+          <text x="20" y="321" font-size="9.3" font-weight="700" fill="#991B1B">• Overfit 1 lớp • Outlier tham số</text>
+
+          <!-- Connector Tier 1 -> Tier 2 -->
+          <line x1="206" y1="288" x2="232" y2="288" stroke="#DC2626" stroke-width="1.8"/>
+          <line x1="220" y1="62" x2="220" y2="312" stroke="#94A3B8" stroke-width="1.6"/>
+          <line x1="206" y1="182" x2="220" y2="182" stroke="#2563EB" stroke-width="1.6"/>
+
+          <!-- Tier 2: 5 Runtime Signal Spaces (T2 -> T6) -->
+          <line x1="220" y1="62" x2="236" y2="62" stroke="#DC2626" stroke-width="1.6"/>
+          <rect x="236" y="34" width="338" height="54" rx="8" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.4"/>
+          <text x="246" y="52" font-size="10.4" font-weight="800" fill="#991B1B">T2. Hàm mất mát (Loss Nội bộ bậc 2 &amp; Liên client 2 đuôi)</text>
+          <text x="246" y="68" font-size="9.4" fill="#1E293B">Cảm biến: <tspan font-weight="700">L2_var_ratio &gt; 3×</tspan> (nhiễu) · <tspan font-weight="700">Loss_left_tail, sk</tspan> (min L ≈ 0)</text>
+          <text x="246" y="81" font-size="8.9" fill="#64748B">Đo chất lượng học thực tế mà toàn bộ nhóm nhãn T1 bỏ sót.</text>
+
+          <line x1="220" y1="124" x2="236" y2="124" stroke="#7C3AED" stroke-width="1.6"/>
+          <rect x="236" y="96" width="338" height="54" rx="8" fill="#F5F3FF" stroke="#7C3AED" stroke-width="1.4"/>
+          <text x="246" y="114" font-size="10.4" font-weight="800" fill="#5B21B6">T3. Gradient Trước Huấn luyện Cục bộ (Pre-SGD Bound)</text>
+          <text x="246" y="130" font-size="9.4" fill="#1E293B">Cảm biến: <tspan font-weight="700">G_pre_cv</tspan> cao (chuẩn ||∇F_k(w_{t,0})||² tích lũy chênh mạnh)</text>
+          <text x="246" y="143" font-size="8.9" fill="#64748B">Đo độ lệch khớp mô hình toàn cục trước khi local drift xảy ra.</text>
+
+          <line x1="220" y1="186" x2="236" y2="186" stroke="#D97706" stroke-width="1.6"/>
+          <rect x="236" y="158" width="338" height="54" rx="8" fill="#FFFBEB" stroke="#D97706" stroke-width="1.4"/>
+          <text x="246" y="176" font-size="10.4" font-weight="800" fill="#92400E">T4. Độ dời Mô hình &amp; Căn chỉnh Gradient Sau SGD</text>
+          <text x="246" y="192" font-size="9.4" fill="#1E293B">Cảm biến: <tspan font-weight="700">G_conflict_rate &gt; 0.3</tspan> · <tspan font-weight="700">Mag_cv</tspan> cao · <tspan font-weight="700">LUD_t</tspan> xòe rộng</text>
+          <text x="246" y="205" font-size="8.9" fill="#64748B">Bắt xung đột góc tù (&gt;90°), lệch số bước SGD và rung lắc tham gia thấp.</text>
+
+          <line x1="220" y1="248" x2="236" y2="248" stroke="#0D9488" stroke-width="1.6"/>
+          <rect x="236" y="220" width="338" height="54" rx="8" fill="#F0FDFA" stroke="#0D9488" stroke-width="1.4"/>
+          <text x="246" y="238" font-size="10.4" font-weight="800" fill="#115E59">T5. Đám mây Tham số (Đồng thuận Consensus vs. Khám phá)</text>
+          <text x="246" y="254" font-size="9.4" fill="#1E293B">Cảm biến: <tspan font-weight="700">Cloud_outlier_l1</tspan> vọt cao · <tspan font-weight="700">Dist_l2_cv &amp; round_ratio</tspan> t/T</text>
+          <text x="246" y="267" font-size="8.9" fill="#64748B">Tách chế độ khám phá pha đầu sạch với chế độ lọc outlier / lệch miền ảnh.</text>
+
+          <line x1="220" y1="310" x2="236" y2="310" stroke="#0284C7" stroke-width="1.6"/>
+          <rect x="236" y="282" width="338" height="54" rx="8" fill="#F0F9FF" stroke="#0284C7" stroke-width="1.4"/>
+          <text x="246" y="300" font-size="10.4" font-weight="800" fill="#075985">T6. Hình học Lớp Phân loại Cuối (fc.weight Cosine)</text>
+          <text x="246" y="316" font-size="9.4" fill="#1E293B">Cảm biến: <tspan font-weight="700">Head_vs_Backbone</tspan> (Phân tán cosine lớp cuối / L1 phần thân)</text>
+          <text x="246" y="329" font-size="8.9" fill="#64748B">Cao → Lệch nhãn (không cần lộ histogram); Thấp → Lệch đặc trưng backbone.</text>
+
+          <!-- Connectors Tier 2 -> Right Recommendations -->
+          <line x1="574" y1="62" x2="604" y2="62" stroke="#DC2626" stroke-width="1.8"/>
+          <rect x="604" y="34" width="266" height="54" rx="8" fill="#FEF2F2" stroke="#DC2626"/>
+          <text x="614" y="52" font-size="10.1" font-weight="800" fill="#991B1B">Nhiễu nhãn (S7) / Overfit 1 lớp (M5)</text>
+          <text x="614" y="68" font-size="9.4" fill="#1E293B">→ <tspan font-weight="800" fill="#B91C1C">FedGBE</tspan> (khi L2_var_ratio &gt; 3×)</text>
+          <text x="614" y="81" font-size="9.4" fill="#1E293B">→ <tspan font-weight="800" fill="#B91C1C">FedA2W</tspan> (cắt 2 đuôi overfit &amp; nhiễu)</text>
+
+          <line x1="574" y1="124" x2="604" y2="124" stroke="#7C3AED" stroke-width="1.8"/>
+          <rect x="604" y="96" width="266" height="54" rx="8" fill="#F5F3FF" stroke="#7C3AED"/>
+          <text x="614" y="114" font-size="10.1" font-weight="800" fill="#5B21B6">Non-IID nặng / Lệch khớp trước SGD</text>
+          <text x="614" y="130" font-size="9.4" fill="#1E293B">→ <tspan font-weight="800" fill="#6D28D9">FedAAW</tspan> (nghiệm KKT + lưu R_k^t)</text>
+          <text x="614" y="143" font-size="9.2" fill="#475569">Ghép tốt với FedProx / SCAFFOLD</text>
+
+          <line x1="574" y1="186" x2="604" y2="186" stroke="#D97706" stroke-width="1.8"/>
+          <rect x="604" y="158" width="266" height="54" rx="8" fill="#FFFBEB" stroke="#D97706"/>
+          <text x="614" y="176" font-size="10.1" font-weight="800" fill="#92400E">Xung đột góc / Lệch epoch / k_r thấp</text>
+          <text x="614" y="192" font-size="9.4" fill="#1E293B">→ <tspan font-weight="800" fill="#B45309">FedMGDA+</tspan> (Pareto/Unit-norm, M1/M3)</text>
+          <text x="614" y="205" font-size="9.4" fill="#1E293B">→ <tspan font-weight="800" fill="#B45309">FedAWARE</tspan> (Stateful) · <tspan font-weight="800" fill="#B45309">FedAWA</tspan></text>
+
+          <line x1="574" y1="248" x2="604" y2="248" stroke="#0D9488" stroke-width="1.8"/>
+          <rect x="604" y="220" width="266" height="54" rx="8" fill="#F0FDFA" stroke="#0D9488"/>
+          <text x="614" y="238" font-size="10.1" font-weight="800" fill="#115E59">Feature Skew (S6) / Outlier / Pha đầu</text>
+          <text x="614" y="254" font-size="9.4" fill="#1E293B">→ <tspan font-weight="800" fill="#0F766E">RegSimAgg</tspan> (+ FedBN / MOON)</text>
+          <text x="614" y="267" font-size="9.4" fill="#1E293B">→ <tspan font-weight="800" fill="#0F766E">FedCW (β&gt;0)</tspan> chỉ ở pha đầu sạch!</text>
+
+          <line x1="574" y1="310" x2="604" y2="310" stroke="#0284C7" stroke-width="1.8"/>
+          <rect x="604" y="282" width="266" height="54" rx="8" fill="#F0F9FF" stroke="#0284C7"/>
+          <text x="614" y="300" font-size="10.1" font-weight="800" fill="#075985">Label Skew Cross-Silo bảo mật nhãn</text>
+          <text x="614" y="316" font-size="9.4" fill="#1E293B">→ <tspan font-weight="800" fill="#0369A1">ShapFed-WA</tspan> (Shapley từng lớp CSSV)</text>
+          <text x="614" y="329" font-size="9.2" fill="#475569">Đo đóng góp theo lớp không cần nhãn</text>
+        </svg>
+      </div>
+      <p class="visual-caption"><strong>Cách đọc hình này:</strong> Bắt đầu từ cột trái (Tầng 1) để lọc các nhóm khác cấu trúc và đo độ lệch nhãn/cỡ mẫu; nếu nhãn bị ẩn hoặc đều nhưng mô hình vẫn suy giảm, chiếu sang 5 hàng cảm biến ở cột giữa (Tầng 2) để gọi đúng thuật toán ở cột phải.</p>
+    </div>
+  </section>
+
+  <!-- PHẦN 2 -->
+  <section id="phan-2">
+    <h2>Phần 2. Bộ 12 cảm biến nhận diện chế độ dữ liệu tại Server (vòng <em>t</em>)</h2>
+    <p>Tại mỗi vòng giao tiếp <em>t</em>, trước khi gộp mô hình, server có thể thu thập đồng bộ vector <strong>12 cảm biến <code>s_t</code></strong> (kèm các thước đo tiền huấn luyện <code>HD</code>, <code>EMD</code>, <code>CV</code> khi có nhãn) để định danh chính xác chế độ bất đồng nhất:</p>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Không gian</th>
+            <th>Cảm biến trong <code>s_t</code></th>
+            <th>Ý nghĩa đo lường</th>
+            <th>Dấu hiệu / Ngưỡng nhận biết</th>
+            <th>Nhóm dữ liệu tương ứng</th>
+            <th>Thuật toán kích hoạt</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><span class="badge b-t1">T1 · Nhãn</span></td>
+            <td><code>H_std</code>, <code>H_min</code><br><small>(kèm <code>HD</code>, <code>EMD</code>)</small></td>
+            <td>Độ lệch chuẩn &amp; cực tiểu của Entropy nhãn chuẩn hóa giữa các client.</td>
+            <td><code>H_std</code> cao; <code>H_min ≈ 0</code> (có client 1 lớp); <code>HD ≈ 0.50</code> (vừa) hoặc <code>≥ 0.75</code> (nặng).</td>
+            <td><strong>Nhóm 2</strong> (Label Skew, <code>#C=k</code>, Đám đông lệch <code>S3</code>)</td>
+            <td><code>FedImp</code>, <code>FedDisco</code>, <code>FedAWA</code>, <code>FedAAW</code></td>
+          </tr>
+          <tr>
+            <td><span class="badge b-t1">T1 · Nhãn</span></td>
+            <td><code>R_rare_max</code></td>
+            <td>Tỷ trọng độc quyền lớn nhất của 1 client trên 1 nhãn <code>max S(c_i,l_j)/S(l_j)</code>.</td>
+            <td><code>R_rare_max ≈ 1.0</code> đi kèm <code>H_min ≈ 0</code>.</td>
+            <td><strong>Nhóm 2</strong> — Cô lập lớp hiếm / độc nhất (<code>S4</code>)</td>
+            <td><strong><code>FedLA</code></strong> (hoặc <code>ShapFed-WA</code> nếu ẩn nhãn)</td>
+          </tr>
+          <tr>
+            <td><span class="badge b-t1">T1 · Cỡ mẫu</span></td>
+            <td><code>N_gini</code><br><small>(kèm <code>CV(|D_k|)</code>)</small></td>
+            <td>Hệ số bất bình đẳng Gini của tập kích thước mẫu <code>{n_i}</code>.</td>
+            <td><code>N_gini &gt; 0.4</code> (hoặc <code>std/mean ≈ 1.65–1.98</code> ở dữ liệu người dùng thật).</td>
+            <td><strong>Nhóm 3</strong> (Quantity Skew) &amp; <strong>Nhóm 10.3</strong> (<code>S5</code>)</td>
+            <td><code>FedDisco</code>, <code>FedAAW</code>, <code>FedImp</code>, <code>FedLA</code></td>
+          </tr>
+          <tr>
+            <td><span class="badge b-t2">T2 · Loss nội bộ</span></td>
+            <td><code>L2_var_ratio</code></td>
+            <td>Tỷ số phương sai loss bậc 2 lớn nhất chia trung vị: <code>max V[L²] / median V[L²]</code>.</td>
+            <td>Tăng vọt <strong><code>&gt; 3×</code></strong> trên một số client.</td>
+            <td><strong>Nhóm 5</strong> — Nhiễu nhãn cục bộ (<code>Label Noise</code>, <code>S7</code>)</td>
+            <td><strong><code>FedGBE</code></strong> (kết hợp <code>FedA2W</code>)</td>
+          </tr>
+          <tr>
+            <td><span class="badge b-t2">T2 · Loss liên máy</span></td>
+            <td><code>Loss_skew_sk</code>,<br><code>Loss_left_tail</code></td>
+            <td>Độ lệch phân phối loss <code>sk</code> &amp; độ sâu đuôi trái <code>(median(L) − min(L)) / IQR(L)</code>.</td>
+            <td>Đuôi trái tụt sâu (<code>min(L) ≈ 0</code>) và <code>|sk| ≥ 1</code>.</td>
+            <td><strong>Nhóm 2 / M5</strong> — Client ít mẫu 1 lớp bị quá khớp cực đoan</td>
+            <td><strong><code>FedA2W</code></strong> (tránh <code>FedGBE</code>!)</td>
+          </tr>
+          <tr>
+            <td><span class="badge b-t3">T3 · Trước SGD</span></td>
+            <td><code>G_pre_cv</code></td>
+            <td>Hệ số biến thiên chuẩn gradient toàn cục tính trên tập cục bộ <em>trước</em> khi train.</td>
+            <td><code>G_pre_cv</code> cao liên tục qua nhiều vòng.</td>
+            <td><strong>Nhóm 2, 6, 10</strong> — Độ lệch khớp Global–Local lớn</td>
+            <td><strong><code>FedAAW</code></strong> (nghiệm giải tích KKT)</td>
+          </tr>
+          <tr>
+            <td><span class="badge b-t4">T4 · Độ dời</span></td>
+            <td><code>Mag_cv</code></td>
+            <td>Hệ số biến thiên chiều dài vector cập nhật <code>||Δw_i^t||_2</code>.</td>
+            <td><code>Mag_cv</code> cao bất thường giữa các máy.</td>
+            <td><strong>Nhóm 3 &amp; 11</strong> — Lệch số bước SGD / Stragglers (<code>M1</code>)</td>
+            <td><strong><code>FedMGDA+</code></strong>, <strong><code>ShapFed-WA</code></strong>, <code>FedProx</code></td>
+          </tr>
+          <tr>
+            <td><span class="badge b-t4">T4 · Độ dời</span></td>
+            <td><code>G_conflict_rate</code></td>
+            <td>Tỷ lệ % cặp client có tích vô hướng ngược chiều <code>cos(Δw_i^t, Δw_j^t) &lt; 0</code>.</td>
+            <td><strong><code>&gt; 0.30</code></strong> (&gt;30% cặp kéo góc tù <code>&gt; 90°</code>).</td>
+            <td><strong>Nhóm 5 &amp; 7</strong> — Concept Shift / Hai cụm đối hướng (<code>M3</code>)</td>
+            <td><strong><code>FedMGDA+</code></strong> (hoặc Clustered FL)</td>
+          </tr>
+          <tr>
+            <td><span class="badge b-t4">T4 · Độ dời</span></td>
+            <td><code>LUD_t</code></td>
+            <td>Độ xòe đám mây cập nhật cục bộ so với độ dài vector gộp (<em>Local Update Diversity</em>).</td>
+            <td>Vẫn giữ mức cao ở pha giữa–cuối, đặc biệt khi <code>k_r ≤ 0.1</code>.</td>
+            <td><strong>Nhóm 2 &amp; 11</strong> — Non-IID nặng + Tham gia một phần (<code>S2, M4</code>)</td>
+            <td><strong><code>FedAWARE</code></strong> (Stateful), <code>FedAWA</code></td>
+          </tr>
+          <tr>
+            <td><span class="badge b-t5">T5 · Đám mây</span></td>
+            <td><code>Cloud_outlier_l1</code></td>
+            <td>Tỷ số khoảng cách <code>L1</code> xa nhất chia trung vị tới tâm đám mây <code>w̄^t</code>.</td>
+            <td>Vọt cao đột biến dù phân phối nhãn phẳng.</td>
+            <td><strong>Nhóm 4</strong> — Feature / Domain Shift (<code>S6</code>) &amp; Outlier (<code>M2</code>)</td>
+            <td><strong><code>RegSimAgg</code></strong> (+ <code>FedBN</code>; tắt <code>FedCW</code>!)</td>
+          </tr>
+          <tr>
+            <td><span class="badge b-t5">T5 · Đám mây</span></td>
+            <td><code>Dist_l2_cv</code>,<br><code>round_ratio</code></td>
+            <td>Độ phân tán khoảng cách Euclid <code>||w − w_k||_2</code> và tiến độ vòng <code>t / T</code>.</td>
+            <td><code>round_ratio</code> nhỏ (pha đầu) + không có outlier/nhiễu.</td>
+            <td><strong>Nhóm 1 &amp; 2 (Pha đầu sạch)</strong> — Vùng khám phá biên</td>
+            <td><strong><code>FedCW (β &gt; 0)</code></strong> (sau đó chuyển về Consensus)</td>
+          </tr>
+          <tr>
+            <td><span class="badge b-t6">T6 · Lớp cuối</span></td>
+            <td><code>Head_vs_Backbone</code></td>
+            <td>Tỷ số độ phân tán cosine ở <code>fc.weight</code> chia cho độ phân tán <code>L1</code> ở phần thân <code>backbone</code>.</td>
+            <td><strong>Cao</strong> → bất đồng ở nhãn; <strong>Thấp</strong> → bất đồng ở bộ trích xuất đặc trưng.</td>
+            <td>Phân tách <strong>Nhóm 2 (Label)</strong> với <strong>Nhóm 4 (Feature)</strong> không cần nhãn</td>
+            <td>Cao → <strong><code>ShapFed-WA</code></strong>;<br>Thấp → <strong><code>RegSimAgg</code></strong></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="callout-grid">
+      <div class="callout-card" style="border-top-color:var(--c-feat);">
+        <strong>Bẫy chẩn đoán 1 — Nhãn đều nhưng Acc tụt:</strong><br>
+        Nếu <code>H_std ≈ 0</code> mà mô hình hội tụ kém, hãy nhìn <code>Head_vs_Backbone</code> và <code>L2_var_ratio</code>: tỷ số thấp + <code>Cloud_outlier_l1</code> cao là <strong>Feature Skew (Nhóm 4)</strong>; còn <code>L2_var_ratio &gt; 3×</code> là <strong>Nhiễu nhãn (Nhóm 5)</strong>.
+      </div>
+      <div class="callout-card" style="border-top-color:var(--c-concept);">
+        <strong>Bẫy chẩn đoán 2 — Client có Loss ≈ 0:</strong><br>
+        Đừng vội tưởng client học tốt! Nếu <code>Loss_left_tail</code> sâu (<code>min(L) ≈ 0, var ≈ 0</code>) kèm <code>H_min ≈ 0</code>, đó là client ít mẫu 1 lớp bị <strong>Overfit nặng (M5)</strong> — <code>FedGBE</code> sẽ thưởng nhầm, phải dùng <strong><code>FedA2W</code></strong>.
+      </div>
+      <div class="callout-card" style="border-top-color:var(--c-label);">
+        <strong>Bẫy chẩn đoán 3 — Client chỉ giữ 1 lớp:</strong><br>
+        Cùng <code>H_min ≈ 0</code>, nhưng nếu <code>R_rare_max ≈ 1</code> thì client đang nắm <strong>lớp hiếm độc quyền (S4)</strong>: dùng <code>FedImp</code> sẽ dìm chết lớp hiếm, bắt buộc chuyển sang <strong><code>FedLA</code></strong> hoặc <strong><code>ShapFed-WA</code></strong>.
+      </div>
+    </div>
+  </section>
+
+  <!-- PHẦN 3 -->
+  <section id="phan-3">
+    <h2>Phần 3. Dấu hiệu nhận biết &amp; Đề xuất thuật toán theo 12 nhóm dữ liệu</h2>
+
+    <!-- NHÓM 1 -->
+    <div class="group-card" style="border-top-color:var(--c-iid);">
+      <h3><span>⚖️ Nhóm 1: IID Baseline (Đồng nhất &amp; Unbalanced IID)</span><span class="skew-pill" style="background:var(--bg-iid);color:var(--c-iid);">Kịch bản S1</span></h3>
+      <p><span class="field-label">Dấu hiệu nhận biết:</span> Khoảng cách nhãn <code>HD ≈ 0</code>, <code>H_std ≈ 0</code>; trên server các cảm biến đều êm (<code>LUD_t</code> thấp, <code>G_conflict_rate ≈ 0</code>, <code>L2_var_ratio ≈ 1</code>, <code>Cloud_outlier_l1</code> thấp). Nếu thêm <code>N_gini &gt; 0.4</code> nhưng <code>HD ≈ 0</code> thì thuộc <em>Unbalanced IID</em>.</p>
+      <div class="two-col-list">
+        <div class="mini-box rec-box"><span class="field-label">Thuật toán đề xuất:</span><ul>
+          <li><strong><code>FedAvg</code></strong> (chuẩn, không tốn chi phí giải tối ưu phụ, giữ 72.0% trên <code>Unbalanced IID</code> của NIID-Bench).</li>
+          <li><strong><code>FedCW (β &gt; 0)</code></strong> ở vài vòng đầu nếu muốn đẩy nhanh tốc độ khám phá trên dữ liệu sạch, sau đó trả về <code>FedAvg</code>.</li>
+        </ul></div>
+        <div class="mini-box avoid-box"><span class="field-label">Cần tránh (Điểm mù):</span><ul>
+          <li><strong><code>FedNova</code> mặc định</strong> trên <code>Unbalanced IID</code> (tụt còn 10.0% ở NIID-Bench <code>β=0.5</code>).</li>
+          <li><code>FedMGDA+</code> với <code>ε = 1</code> quá lỏng (hội tụ chậm nhẹ hơn <code>FedAvg</code> trên IID).</li>
+        </ul></div>
+      </div>
+    </div>
+
+    <!-- NHÓM 2 -->
+    <div class="group-card" style="border-top-color:var(--c-label);">
+      <h3><span>🏷️ Nhóm 2: Label Distribution Skew (Lệch nhãn &amp; Khuyết lớp)</span><span class="skew-pill" style="background:var(--bg-label);color:var(--c-label);">Kịch bản S2, S3, S4, M5</span></h3>
+      <p><span class="field-label">Dấu hiệu nhận biết:</span> <code>HD ≥ 0.50</code> (gãy mạnh khi <code>HD ≥ 0.75</code>), <code>H_std</code> cao hoặc <code>H_min ≈ 0</code> (khuyết lớp <code>#C=k</code>). Nếu không có nhãn, nhận diện qua <strong><code>Head_vs_Backbone</code> cao</strong> kết hợp <code>G_pre_cv</code> và <code>LUD_t</code> cao.</p>
+      <div class="two-col-list">
+        <div class="mini-box rec-box"><span class="field-label">Thuật toán đề xuất (chia theo 4 tiểu chế độ):</span><ul>
+          <li><em>Lệch nhãn nặng tổng quát (<code>S2</code>, <code>α ≤ 0.1</code>):</em> <strong><code>FedAWA</code></strong> (học trọng số căn chỉnh vector không cần proxy data), <strong><code>FedAAW</code></strong> (cận gradient trước SGD), <strong><code>FedAWARE</code></strong> (khi <code>k_r</code> nhỏ), <strong><code>FedDisco</code></strong> (mạnh cả khi kho tổng bị <em>Long-Tailed</em>).</li>
+          <li><em>Đám đông lệch giống nhau (<code>S3</code>, 70% máy chung 2 lớp):</em> <strong><code>FedImp</code></strong> (Softmax Entropy <code>τ</code>, giảm 44–64% vòng), <strong><code>FedDisco</code></strong>, <strong><code>FedAAW</code></strong>.</li>
+          <li><em>Cô lập lớp hiếm (<code>S4</code>, <code>R_rare_max ≈ 1</code>):</em> <strong><code>FedLA</code></strong> (bảo toàn tổng trọng số mỗi nhãn <code>= 1</code>) hoặc <strong><code>ShapFed-WA</code></strong> (Shapley từng lớp ở <code>fc.weight</code>, không lộ nhãn).</li>
+          <li><em>Quá khớp đuôi trái 1 lớp ít mẫu (<code>M5</code>, <code>min(L) ≈ 0</code>):</em> <strong><code>FedA2W</code></strong> (cắt mũ 2 đuôi quanh Mean/Median).</li>
+        </ul></div>
+        <div class="mini-box avoid-box"><span class="field-label">Cần tránh (Điểm mù):</span><ul>
+          <li><strong><code>FedAdp</code></strong> sụp đổ ở <code>S3</code> vì bị đám đông 70% lệch cùng hướng kéo chệch vector trung bình.</li>
+          <li><strong><code>FedImp</code> (<code>τ</code> nhỏ) / <code>FedEntropy</code> / <code>FedDisco</code> (<code>a</code> lớn)</strong> ở <code>S4</code> vì gán điểm thấp cho client 1 lớp hiếm.</li>
+          <li><strong><code>FedGBE</code> / <code>FedNolowe</code></strong> ở <code>M5</code> vì thưởng nhầm client overfit 1 lớp có <code>loss ≈ 0, var ≈ 0</code>.</li>
+        </ul></div>
+      </div>
+    </div>
+
+    <!-- NHÓM 3 -->
+    <div class="group-card" style="border-top-color:var(--c-qty);">
+      <h3><span>📊 Nhóm 3: Quantity Skew (Lệch quy mô mẫu &amp; Số bước SGD)</span><span class="skew-pill" style="background:var(--bg-qty);color:var(--c-qty);">Kịch bản S5, M1</span></h3>
+      <p><span class="field-label">Dấu hiệu nhận biết:</span> Hệ số bất bình đẳng cỡ mẫu <strong><code>N_gini &gt; 0.4</code></strong> (hoặc vài "siêu client" nắm gấp <code>30×</code> mẫu theo <code>Power-Law</code>), kéo theo số bước cập nhật SGD cục bộ chênh lệch làm <strong><code>Mag_cv</code> cao</strong> (độ dài <code>||Δw_i||_2</code> chênh mạnh).</p>
+      <div class="two-col-list">
+        <div class="mini-box rec-box"><span class="field-label">Thuật toán đề xuất:</span><ul>
+          <li><em>Khi client lớn nhất đồng thời lệch nhãn (<code>S5</code>):</em> <strong><code>FedDisco</code></strong> (<code>ReLU(n_k − a·d_k + b)</code> kìm bớt client lớn nhưng lệch), <strong><code>FedAAW</code></strong>, <strong><code>FedImp</code></strong>, <strong><code>FedLA</code></strong>.</li>
+          <li><em>Khi chênh mạnh biên độ / số bước SGD (<code>M1</code>):</em> <strong><code>FedMGDA+</code></strong> (chuẩn hóa đơn vị <code>g_i/||g_i||</code> + ràng buộc <code>ε</code>), <strong><code>ShapFed-WA</code></strong> (cosine lớp cuối bất biến độ dài), kèm điều chuẩn cục bộ <strong><code>FedProx</code></strong>.</li>
+        </ul></div>
+        <div class="mini-box avoid-box"><span class="field-label">Cần tránh (Điểm mù):</span><ul>
+          <li><strong><code>FedAvg</code></strong> ở <code>S5</code> (bị "siêu client" đông mẫu nhưng lệch nhãn áp đảo mô hình chung).</li>
+          <li><strong><code>FedAWARE</code></strong> ở <code>M1</code> hoặc khi có client gần rỗng mẫu (giải Min-Norm không chuẩn hóa độ dài sẽ dồn trọng số vào vector ngắn nhất).</li>
+        </ul></div>
+      </div>
+    </div>
+
+    <!-- NHÓM 4 -->
+    <div class="group-card" style="border-top-color:var(--c-feat);">
+      <h3><span>🎨 Nhóm 4: Feature Distribution Skew (Lệch miền đặc trưng)</span><span class="skew-pill" style="background:var(--bg-feat);color:var(--c-feat);">Kịch bản S6, M2</span></h3>
+      <p><span class="field-label">Dấu hiệu nhận biết:</span> Thống kê nhãn có thể cân bằng như IID (<code>H_std ≈ 0</code>), nhưng tỷ số <strong><code>Head_vs_Backbone</code> thấp</strong> (phần thân <code>backbone</code> và thống kê BatchNorm phân kỳ mạnh giữa các máy) và <strong><code>Cloud_outlier_l1</code> vọt cao</strong>.</p>
+      <div class="two-col-list">
+        <div class="mini-box rec-box"><span class="field-label">Thuật toán đề xuất:</span><ul>
+          <li><em>Gộp tại Server:</em> <strong><code>RegSimAgg</code></strong> (đồng thuận <code>L1</code> 2 pha + phạt biến thiên tham số sau vòng 10 — đạt hạng 3 FeTS 2022 trên MRI đa viện), <strong><code>FedAWA</code></strong>, <strong><code>FedAWARE</code></strong>.</li>
+          <li><em>Kiểm soát biểu diễn cục bộ:</em> Kết hợp <strong><code>FedBN</code></strong> (giữ riêng tầng BatchNorm mỗi miền), <strong><code>MOON</code></strong> (học tương phản biểu diễn) hoặc <strong><code>SCAFFOLD</code></strong>.</li>
+        </ul></div>
+        <div class="mini-box avoid-box"><span class="field-label">Cần tránh (Điểm mù):</span><ul>
+          <li><strong>Toàn bộ nhóm Nhãn <code>T1</code> (<code>FedImp</code>, <code>FedDisco</code>, <code>FedLA</code>)</strong> mù đặc trưng, tự suy biến về đúng <code>FedAvg</code>.</li>
+          <li><strong><code>FedCW (β &gt; 0)</code></strong> ở <code>M2</code>: hàm thưởng <code>e^{+β·d_k}</code> sẽ bơm trọng số cho đúng điểm bay lạc (outlier)!</li>
+        </ul></div>
+      </div>
+    </div>
+
+    <!-- NHÓM 5 -->
+    <div class="group-card" style="border-top-color:var(--c-concept);">
+      <h3><span>🔀 Nhóm 5: Concept Shift / Drift &amp; Nhiễu nhãn cục bộ</span><span class="skew-pill" style="background:var(--bg-concept);color:var(--c-concept);">Kịch bản S7, M3</span></h3>
+      <p><span class="field-label">Dấu hiệu nhận biết:</span> Tách làm 2 dấu hiệu rõ rệt trên server: (a) <strong><code>L2_var_ratio &gt; 3×</code></strong> báo hiệu <em>Nhiễu nhãn cục bộ</em> (<code>Label Noise</code>, <code>S7</code>); (b) <strong><code>G_conflict_rate &gt; 0.30</code></strong> (hơn 30% cặp client có <code>cos(Δw_i, Δw_j) &lt; 0</code>) báo hiệu <em>Xung đột khái niệm / ánh xạ nhãn</em> (<code>Concept Shift</code>, <code>M3</code>).</p>
+      <div class="two-col-list">
+        <div class="mini-box rec-box"><span class="field-label">Thuật toán đề xuất:</span><ul>
+          <li><em>Khi có Nhiễu nhãn 20–40% (<code>S7</code>):</em> <strong><code>FedGBE</code></strong> (đo bất định Bias + Variance qua moment bậc 2 <code>E[L²], V[L²]</code>, giảm phương sai ở 90.6% trường hợp) phối hợp <strong><code>FedA2W</code></strong>.</li>
+          <li><em>Khi xung đột hướng cập nhật (<code>M3</code>):</em> <strong><code>FedMGDA+</code></strong> (tìm hướng giảm chung Pareto, không hy sinh cụm thiểu số 30%). Nếu đảo nhãn đối kháng hoàn toàn (<em>Label Swapping</em>), tách thành nhiều mô hình với <strong>Clustered / Personalized FL (<code>IFCA</code>, <code>CFL</code>)</strong>.</li>
+        </ul></div>
+        <div class="mini-box avoid-box"><span class="field-label">Cần tránh (Điểm mù):</span><ul>
+          <li><strong>Nhóm Nhãn <code>T1</code></strong> thưởng nhầm client có histogram nhãn đều nhưng 40% nhãn bị gán sai.</li>
+          <li><strong>Nhóm theo đám đông (<code>FedAdp</code>, <code>FedAWA</code>, <code>RegSimAgg</code>)</strong> ở <code>M3</code> sẽ bỏ rơi hoàn toàn cụm thiểu số 30%.</li>
+        </ul></div>
+      </div>
+    </div>
+
+    <!-- NHÓM 6 -->
+    <div class="group-card" style="border-top-color:var(--c-organic);">
+      <h3><span>🌍 Nhóm 6: Natural / Realistic Partition (Phân chia hữu cơ nguồn thật)</span><span class="skew-pill" style="background:var(--bg-organic);color:var(--c-organic);">Cross-Silo &amp; Cross-Device</span></h3>
+      <p><span class="field-label">Dấu hiệu nhận biết:</span> Dữ liệu gắn sẵn khóa <code>user_id</code>, <code>hospital_id</code>, <code>scanner_id</code> hoặc ô địa lý <code>S2</code>; vector <code>s_t</code> <strong>báo động đa trục cùng lúc</strong>: <code>N_gini &gt; 0.4</code> (như 1 bệnh viện giữ &gt;53% mẫu ở FLamby) + <code>H_std</code> cao + <code>Cloud_outlier_l1</code> cao + <code>G_pre_cv</code> cao.</p>
+      <div class="two-col-list">
+        <div class="mini-box rec-box"><span class="field-label">Thuật toán đề xuất:</span><ul>
+          <li><em>Cross-Silo y tế / liên viện (bảo mật nhãn, lệch máy quét):</em> <strong><code>RegSimAgg</code></strong> (kiểm chứng trên FeTS), <strong><code>ShapFed-WA</code></strong> (kiểm chứng trên Chest X-Ray &amp; <code>Fed-ISIC2019</code> không lộ nhãn), ghép với <strong><code>FedBN</code></strong>.</li>
+          <li><em>Cross-Device người dùng thật (<code>LEAF</code>, <code>FLAIR</code>, <code>FedScale</code>):</em> <strong><code>FedAWARE</code></strong>, <strong><code>FedAAW</code></strong>, <strong><code>FedA2W</code></strong>; hoặc kích hoạt khung ghép đa tiêu chí <strong><code>PMC-FL</code></strong> (Dự phòng).</li>
+        </ul></div>
+        <div class="mini-box avoid-box"><span class="field-label">Cần tránh (Điểm mù):</span><ul>
+          <li>Dùng đơn độc <code>FedAvg</code> (bị viện lớn nuốt viện nhỏ) hoặc đơn độc nhóm <code>T1</code> (bỏ sót lệch máy quét và nhiễu bác sĩ gán nhãn).</li>
+        </ul></div>
+      </div>
+    </div>
+
+    <!-- NHÓM 7 -->
+    <div class="group-card" style="border-top-color:var(--c-organic);">
+      <h3><span>🏛️ Nhóm 7: Hierarchical &amp; Client Clustering (Đa tầng &amp; Siêu cụm)</span><span class="skew-pill" style="background:var(--bg-organic);color:var(--c-organic);">Kịch bản M3 &amp; Edge 3 tầng</span></h3>
+      <p><span class="field-label">Dấu hiệu nhận biết:</span> Kiến trúc mạng có tầng trạm biên trung gian (<code>Cloud → Edge → Device</code>), hoặc ma trận tương đồng cosine giữa các cập nhật tách thành các khối siêu cụm rời nhau với góc liên cụm tù (<code>G_conflict_rate &gt; 0.3</code>, như <code>SC-NIID</code>).</p>
+      <div class="two-col-list">
+        <div class="mini-box rec-box"><span class="field-label">Thuật toán đề xuất:</span><ul>
+          <li><em>Mạng biên 3 tầng:</em> Gộp phân cấp hai chặng (<strong><code>HierFAVG</code> / <code>Fed-BAC</code></strong>), tại tầng trạm biên có thể gán trọng số bằng <strong><code>FedAAW</code></strong> hoặc <strong><code>FedMGDA+</code></strong>.</li>
+          <li><em>Siêu cụm lệch góc bất đối xứng (<code>M3</code>):</em> <strong><code>FedMGDA+</code></strong> hoặc <strong><code>FedAWARE</code></strong> nếu cần 1 mô hình chung; <strong><code>IFCA</code> / <code>CFL</code></strong> nếu cho phép tách mô hình theo cụm.</li>
+        </ul></div>
+        <div class="mini-box avoid-box"><span class="field-label">Cần tránh (Điểm mù):</span><ul>
+          <li><code>FedAdp</code> và các thuật toán gộp phẳng bỏ qua cấu trúc trạm biên hoặc dồn hết trọng số về cụm đông hơn.</li>
+        </ul></div>
+      </div>
+    </div>
+
+    <!-- NHÓM 8 -->
+    <div class="group-card" style="border-top-color:var(--c-organic);">
+      <h3><span>⏱️ Nhóm 8: Temporal / Online / Continual FL (Biến động theo thời gian <em>t</em>)</span><span class="skew-pill" style="background:var(--bg-organic);color:var(--c-organic);">Chuyển pha &amp; Chu kỳ</span></h3>
+      <p><span class="field-label">Dấu hiệu nhận biết:</span> Vector cảm biến <code>s_t</code> <strong>trôi theo thời gian <em>t</em></strong>: các gai <code>G_pre_cv</code> và <code>G_conflict_rate</code> bùng lên từng đợt khi dữ liệu đổi mùa/mở lớp mới, hoặc đường cong <code>Loss</code> dao động tuần hoàn theo chu kỳ ngày–đêm.</p>
+      <div class="two-col-list">
+        <div class="mini-box rec-box"><span class="field-label">Thuật toán đề xuất:</span><ul>
+          <li><em>Đổi chế độ nhiễu/lệch theo pha huấn luyện:</em> Dùng <strong>Chuyển đổi động theo vòng (<code>Dynamic Per-Round Switching</code>)</strong> đọc <code>(s_t, round_ratio)</code> (pha đầu sạch dùng <code>FedCW</code> → pha sau chuyển sang <code>FedAWARE</code> / <code>RegSimAgg</code> / <code>FedGBE</code>).</li>
+          <li><em>Thêm lớp mới liên tục / Concept Drift động:</em> Dùng họ Continual &amp; Drift FL chuyên biệt (<strong><code>FedWeIT</code>, <code>GLFC</code>, <code>FedDrift</code>, <code>Flash</code></strong>).</li>
+        </ul></div>
+        <div class="mini-box avoid-box"><span class="field-label">Cần tránh (Điểm mù):</span><ul>
+          <li>Phân cụm tĩnh một lần ở đầu quá trình (sụp đổ ngay khi khái niệm dịch chuyển lệch pha giữa các máy).</li>
+          <li>Giữ cố định <code>FedCW (β &gt; 0)</code> sang pha giữa–cuối khi bắt đầu xuất hiện nhiễu/outlier.</li>
+        </ul></div>
+      </div>
+    </div>
+
+    <!-- NHÓM 9 -->
+    <div class="group-card" style="border-top-color:var(--c-struct);">
+      <h3><span>🧱 Nhóm 9: Vertical FL &amp; Federated Transfer Learning (Cắt dọc cột)</span><span class="skew-pill" style="background:var(--bg-struct);color:var(--c-struct);">Khác không gian thuộc tính ℱ_k</span></h3>
+      <p><span class="field-label">Dấu hiệu nhận biết:</span> Nhận diện ngay ở Tầng 1 từ <strong>lược đồ bảng (Schema)</strong>: các bên trùng danh sách ID khách hàng (đối soát qua <em>Private Set Intersection — PSI</em>) nhưng nắm các cột thuộc tính khác nhau hoàn toàn, chỉ 1 <em>Active Party</em> giữ cột nhãn <code>y</code>.</p>
+      <div class="two-col-list">
+        <div class="mini-box rec-box"><span class="field-label">Thuật toán đề xuất:</span><ul>
+          <li>Kiến trúc <strong>Vertical FL / <code>SplitNN</code></strong> (truyền biểu diễn ẩn &amp; gradient cắt tầng trên nền <strong><code>FATE</code></strong> hoặc <strong><code>VertiBench</code></strong>).</li>
+          <li>Khi giao tập mẫu lẫn tập cột đều hẹp: chuyển sang <strong>Federated Transfer Learning (FTL)</strong>.</li>
+        </ul></div>
+        <div class="mini-box avoid-box"><span class="field-label">Cần tránh (Điểm mù):</span><ul>
+          <li><strong>Toàn bộ 17 thuật toán cộng trọng số Horizontal FL</strong> (không thể lấy trung bình tham số khi mỗi bên có số chiều đầu vào khác nhau).</li>
+        </ul></div>
+      </div>
+    </div>
+
+    <!-- NHÓM 10 -->
+    <div class="group-card" style="border-top-color:var(--c-organic);">
+      <h3><span>🎯 Nhóm 10: Optimization / OT / Mixed-Skew (Đẳng cỡ chuẩn HD &amp; Tổ hợp kép)</span><span class="skew-pill" style="background:var(--bg-organic);color:var(--c-organic);">Kịch bản S2 sạch &amp; S5</span></h3>
+      <p><span class="field-label">Dấu hiệu nhận biết:</span> (a) <em>Đẳng kích thước chuẩn hóa (<code>Sinkhorn</code> / <code>InnerDirichlet</code>):</em> <code>N_gini ≈ 0</code> tuyệt đối nhưng <code>HD</code> đạt chính xác mốc <code>0.50 / 0.75</code> và <code>Head_vs_Backbone</code> cao; (b) <em>Tổ hợp kép (<code>Mixed-Skew</code>, <code>S5</code>):</em> cả <code>N_gini &gt; 0.4</code> lẫn <code>H_std</code> và <code>G_pre_cv</code> đều cao.</p>
+      <div class="two-col-list">
+        <div class="mini-box rec-box"><span class="field-label">Thuật toán đề xuất:</span><ul>
+          <li><em>Lệch nhãn đẳng kích thước sạch:</em> <strong><code>FedAWA</code></strong>, <strong><code>FedAAW</code></strong>, <strong><code>FedAWARE</code></strong>, <strong><code>FedDisco</code></strong>, <strong><code>ShapFed-WA</code></strong>.</li>
+          <li><em>Tổ hợp kép Nhãn × Cỡ mẫu (<code>S5</code>):</em> <strong><code>FedDisco</code></strong>, <strong><code>FedAAW</code></strong>, <strong><code>FedImp</code></strong>, <strong><code>FedLA</code></strong> (hoặc ghép chuỗi tích đa tiêu chí <strong><code>PMC-FL</code></strong>).</li>
+        </ul></div>
+        <div class="mini-box avoid-box"><span class="field-label">Cần tránh (Điểm mù):</span><ul>
+          <li><strong><code>FedAvg</code></strong> trên tổ hợp kép có tương quan thuận giữa quy mô mẫu và độ lệch nhãn (như <code>FedDiverse</code> / <code>S5</code>).</li>
+        </ul></div>
+      </div>
+    </div>
+
+    <!-- NHÓM 11 -->
+    <div class="group-card" style="border-top-color:var(--c-struct);">
+      <h3><span>📡 Nhóm 11: Participation &amp; Hạ tầng liên kết (Tham gia thấp &amp; Stragglers)</span><span class="skew-pill" style="background:var(--bg-struct);color:var(--c-struct);">Kịch bản M4, M1, S2</span></h3>
+      <p><span class="field-label">Dấu hiệu nhận biết:</span> Tỷ lệ máy tham gia mỗi vòng rất nhỏ (<code>k_r ∈ [0.05, 0.10]</code>) làm tâm đám mây và các cảm biến <strong>rung lắc dữ dội theo thời gian (<code>M4</code>)</strong>; kèm máy yếu rớt mạng hoặc chạy thiếu epoch làm <strong><code>Mag_cv</code> cao (<code>M1</code>)</strong>.</p>
+      <div class="two-col-list">
+        <div class="mini-box rec-box"><span class="field-label">Thuật toán đề xuất:</span><ul>
+          <li><em>Chống rung lắc khi <code>k_r</code> nhỏ (<code>M4</code>):</em> Ưu tiên nhóm <strong>Có trạng thái (<code>Stateful</code>)</strong> lưu bộ nhớ qua vòng gồm <strong><code>FedAWARE</code></strong> (momentum <code>m_i^t</code>, tăng +6.47% đến +9.62% ở <code>10/100</code> máy), <strong><code>FedAAW</code></strong> (tích lũy <code>R_k^t</code>), <strong><code>RegSimAgg</code></strong>; nếu có lớp hiếm dùng <strong><code>FedLA</code></strong>.</li>
+          <li><em>Chống máy chậm (Stragglers / <code>M1</code>):</em> <strong><code>FedProx</code></strong> ở client kết hợp <strong><code>FedMGDA+</code></strong> chuẩn hóa đơn vị ở server.</li>
+        </ul></div>
+        <div class="mini-box avoid-box"><span class="field-label">Cần tránh (Điểm mù):</span><ul>
+          <li>Thuật toán <strong>Không trạng thái (<code>Stateless</code>)</strong> chỉ nhìn 1 vòng rời rạc khi <code>k_r = 0.05</code> và <code>lr</code> lớn.</li>
+          <li><code>SCAFFOLD</code> khi tổng số máy quá lớn nhưng mỗi máy chỉ được gọi lại vài lần (biến điều khiển <code>c_i</code> bị cũ/stale).</li>
+        </ul></div>
+      </div>
+    </div>
+
+    <!-- NHÓM 12 -->
+    <div class="group-card" style="border-top-color:var(--c-struct);">
+      <h3><span>🕸️ Nhóm 12: Graph &amp; Incomplete Multimodal FL (Đồ thị &amp; Đa kênh khuyết)</span><span class="skew-pill" style="background:var(--bg-struct);color:var(--c-struct);">Đứt cạnh &amp; Tensor 0</span></h3>
+      <p><span class="field-label">Dấu hiệu nhận biết:</span> Dữ liệu đầu vào là mạng lưới đỉnh–cạnh bị cắt đứt liên kết xuyên client (<code>Subgraph-FL</code>) / lệch khung phân tử (<code>Scaffold</code>), hoặc bản ghi đa cảm biến có nhiều client bị rỗng kênh (tensor <code>0</code> ở tỷ lệ <code>λ = 10%–50%</code>).</p>
+      <div class="two-col-list">
+        <div class="mini-box rec-box"><span class="field-label">Thuật toán đề xuất:</span><ul>
+          <li><em>Đồ thị:</em> Họ thuật toán <strong>Federated Graph Learning</strong> khôi phục cấu trúc lân cận trên <strong><code>OpenFGL</code> / <code>FederatedScope</code></strong>.</li>
+          <li><em>Đa phương thức khuyết:</em> Cơ chế bù/gộp theo kênh khả dụng trên <strong><code>FedMultimodal</code> / <code>Med-MMFL</code></strong> (kết hợp <code>RegSimAgg</code> hoặc <code>FedMGDA+</code> trên các nhánh chia sẻ).</li>
+        </ul></div>
+        <div class="mini-box avoid-box"><span class="field-label">Cần tránh (Điểm mù):</span><ul>
+          <li>Gộp trung bình <code>FedAvg</code> trực tiếp cả nhánh encoder của các máy đang bị khuyết kênh (tensor <code>0</code> làm loãng trọng số kênh đó).</li>
+        </ul></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- PHẦN 4 -->
+  <section id="phan-4">
+    <h2>Phần 4. Ma trận Kịch bản chuẩn &amp; Heatmap Tương hợp Thuật toán</h2>
+    <p>Bảng và Heatmap dưới đây tóm tắt trực tiếp mối tương hợp giữa <strong>12 chế độ dữ liệu / mô hình kiểm soát (<code>S1–S7</code>, <code>M1–M5</code>)</strong> với <strong>12 thuật toán gộp trọng số được chọn</strong> và <strong>5 đường cơ sở (Baseline)</strong>:</p>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Mã &amp; Chế độ</th>
+            <th>Nhóm Non-IID</th>
+            <th>Dấu hiệu nhận diện chính</th>
+            <th>Thuật toán ưu tiên hàng đầu</th>
+            <th>Trường hợp dễ thất bại</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><strong><code>S1</code> · Kiểm soát IID</strong></td><td>Nhóm 1</td><td><code>HD ≈ 0</code>, <code>H_std ≈ 0</code>, <code>LUD_t</code> thấp</td><td><code>FedAvg</code>, <code>FedCW</code> (đầu pha), <code>FedAWARE</code>, <code>FedAAW</code>, <code>FedAWA</code></td><td><code>FedMGDA+</code> (<code>ε=1</code> hội tụ chậm nhẹ); <code>FedNova</code> mặc định khi lệch cỡ</td></tr>
+          <tr><td><strong><code>S2</code> · Quét Dirichlet nặng</strong></td><td>Nhóm 2 &amp; 11</td><td><code>α ∈ {0.5, 0.1, 0.05}</code>, <code>k_r = 0.1</code>, <code>LUD_t</code> &amp; <code>G_pre_cv</code> cao</td><td><code>FedAWARE</code>, <code>FedAAW</code>, <code>FedAWA</code>, <code>FedDisco</code>, <code>FedImp</code></td><td><code>FedAvg</code>, <code>FedAdp</code></td></tr>
+          <tr><td><strong><code>S3</code> · Đám đông lệch cùng lớp</strong></td><td>Nhóm 2</td><td>70% máy chỉ có chung 2 lớp + 30% cân bằng (<code>H_std</code> cao)</td><td><strong><code>FedImp</code></strong>, <strong><code>FedDisco</code></strong>, <code>FedAAW</code></td><td><strong><code>FedAdp</code></strong> (bị đám đông 70% kéo sụp)</td></tr>
+          <tr><td><strong><code>S4</code> · Cô lập lớp hiếm</strong></td><td>Nhóm 2 &amp; 6</td><td><code>R_rare_max ≈ 1.0</code> kèm <code>H_min ≈ 0</code>, <code>k_r = 0.1</code></td><td><strong><code>FedLA</code></strong>, <strong><code>ShapFed-WA</code></strong> (ẩn nhãn), <code>FedMGDA+</code></td><td><strong><code>FedImp</code></strong> (<code>τ</code> nhỏ), <code>FedEntropy</code>, <code>FedDisco</code> (<code>a</code> lớn)</td></tr>
+          <tr><td><strong><code>S5</code> · Lệch kép Cỡ mẫu × Nhãn</strong></td><td>Nhóm 3 &amp; 10</td><td><code>N_gini &gt; 0.4</code> (chênh <code>30×</code>); máy lớn nhất lệch nhãn mạnh nhất</td><td><strong><code>FedDisco</code></strong>, <strong><code>FedImp</code></strong>, <strong><code>FedAAW</code></strong>, <strong><code>FedLA</code></strong></td><td><strong><code>FedAvg</code></strong> (bị client lớn áp đảo)</td></tr>
+          <tr><td><strong><code>S6</code> · Lệch đặc trưng thuần</strong></td><td>Nhóm 4 &amp; 6</td><td>Nhãn IID (<code>H_std ≈ 0</code>), <code>Head_vs_Backbone</code> thấp, <code>Cloud_outlier_l1</code> cao</td><td><strong><code>RegSimAgg</code></strong>, <code>FedAWARE</code>, <code>FedAWA</code> (+ <code>FedBN</code> / <code>MOON</code>)</td><td><strong>Toàn bộ nhóm Nhãn <code>T1</code></strong> (suy biến về <code>FedAvg</code>)</td></tr>
+          <tr><td><strong><code>S7</code> · Non-IID + Nhiễu nhãn</strong></td><td>Nhóm 5</td><td><code>L2_var_ratio &gt; 3×</code> (20–40% nhãn đảo ở 40% máy)</td><td><strong><code>FedGBE</code></strong>, <strong><code>FedA2W</code></strong>, <code>FedMGDA+</code></td><td><strong>Toàn bộ nhóm Nhãn <code>T1</code></strong>, <code>FedCW</code></td></tr>
+          <tr><td><strong><code>M1</code> · Lệch biên độ cập nhật</strong></td><td>Nhóm 3 &amp; 11</td><td><code>Mag_cv</code> cao (khác <code>E ∈ {1, 8}</code> hoặc phóng đại <code>5×</code>)</td><td><strong><code>FedMGDA+</code></strong>, <strong><code>ShapFed-WA</code></strong>, <code>FedProx</code></td><td><code>FedAvg</code>, <strong><code>FedAWARE</code></strong> (chưa chuẩn hóa độ dài)</td></tr>
+          <tr><td><strong><code>M2</code> · Điểm bay lạc đám mây</strong></td><td>Nhóm 4</td><td><code>Cloud_outlier_l1</code> tăng vọt (20% máy trôi dạt nặng)</td><td><strong><code>RegSimAgg</code></strong>, <code>FedAWA</code>, <code>FedAWARE</code></td><td><strong><code>FedCW (β &gt; 0)</code></strong> (thưởng nhầm outlier), nhóm <code>T1</code></td></tr>
+          <tr><td><strong><code>M3</code> · Hai cụm đối hướng</strong></td><td>Nhóm 5 &amp; 7</td><td><code>G_conflict_rate &gt; 0.3</code> (2 cụm góc <code>&gt; 90°</code>, tỷ lệ 70/30)</td><td><strong><code>FedMGDA+</code></strong>, <code>FedAWARE</code> (hoặc <code>IFCA / CFL</code>)</td><td>Nhóm theo số đông (<code>FedAdp</code>, <code>FedAWA</code>, <code>RegSimAgg</code>)</td></tr>
+          <tr><td><strong><code>M4</code> · Rung lắc thời gian cao</strong></td><td>Nhóm 8 &amp; 11</td><td><code>k_r = 0.05</code> + <code>lr</code> lớn làm tâm đám mây đảo mạnh qua vòng</td><td>Nhóm <strong>Stateful</strong> (<strong><code>FedAWARE</code></strong>, <strong><code>FedAAW</code></strong>, <strong><code>RegSimAgg</code></strong>)</td><td>Nhóm Stateless chỉ xét rời rạc từng vòng</td></tr>
+          <tr><td><strong><code>M5</code> · Quá khớp đuôi trái</strong></td><td>Nhóm 2</td><td><code>Loss_left_tail</code> sâu (<code>min(L) ≈ 0, var ≈ 0</code> trên máy 30–50 mẫu 1 lớp)</td><td><strong><code>FedA2W</code></strong>, <code>FedDisco</code>, <code>FedImp</code>, <code>FedLA</code></td><td><strong><code>FedGBE</code></strong> (thưởng nhầm máy overfit), <code>FedNolowe</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="visual-box">
+      <div class="visual-title">VISUAL 2: Heatmap tương hợp giữa 10 chế độ Dữ liệu/Tín hiệu điển hình và 15 Thuật toán FL</div>
+      <div class="visual-svg-wrap">
+        <svg viewBox="0 0 880 398" style="width:100%;height:auto;display:block;" role="img" aria-label="Heatmap tương hợp chế độ dữ liệu và thuật toán FL">
+          <!-- Group Banners for Columns -->
+          <rect x="218" y="8" width="128" height="18" rx="4" fill="#EFF6FF"/><text x="282" y="20" text-anchor="middle" font-size="8.6" font-weight="800" fill="#1D4ED8">T1: Nhãn &amp; Cỡ</text>
+          <rect x="350" y="8" width="84" height="18" rx="4" fill="#FEF2F2"/><text x="392" y="20" text-anchor="middle" font-size="8.6" font-weight="800" fill="#B91C1C">T2: Loss</text>
+          <rect x="438" y="8" width="42" height="18" rx="4" fill="#F5F3FF"/><text x="459" y="20" text-anchor="middle" font-size="8.4" font-weight="800" fill="#6D28D9">T3</text>
+          <rect x="484" y="8" width="128" height="18" rx="4" fill="#FFFBEB"/><text x="548" y="20" text-anchor="middle" font-size="8.6" font-weight="800" fill="#B45309">T4: Độ dời &amp; Góc</text>
+          <rect x="616" y="8" width="84" height="18" rx="4" fill="#F0FDFA"/><text x="658" y="20" text-anchor="middle" font-size="8.6" font-weight="800" fill="#0F766E">T5: Đám mây</text>
+          <rect x="704" y="8" width="42" height="18" rx="4" fill="#F0F9FF"/><text x="725" y="20" text-anchor="middle" font-size="8.4" font-weight="800" fill="#0369A1">T6</text>
+          <rect x="750" y="8" width="122" height="18" rx="4" fill="#F1F5F9"/><text x="811" y="20" text-anchor="middle" font-size="8.6" font-weight="800" fill="#334155">Baselines</text>
+
+          <!-- Column Names (15 columns, step 44px) -->
+          <text x="12" y="45" font-size="10.2" font-weight="800" fill="#1E3A8A">Chế độ Dữ liệu / Cảm biến nổi bật</text>
+          <text x="239" y="42" text-anchor="middle" font-size="8.3" font-weight="700" fill="#1E293B">FedImp</text>
+          <text x="282" y="42" text-anchor="middle" font-size="8.3" font-weight="700" fill="#1E293B">FedDisco</text>
+          <text x="325" y="42" text-anchor="middle" font-size="8.3" font-weight="700" fill="#1E293B">FedLA</text>
+          <text x="370" y="42" text-anchor="middle" font-size="8.3" font-weight="700" fill="#1E293B">FedGBE</text>
+          <text x="413" y="42" text-anchor="middle" font-size="8.3" font-weight="700" fill="#1E293B">FedA2W</text>
+          <text x="459" y="42" text-anchor="middle" font-size="8.3" font-weight="700" fill="#1E293B">FedAAW</text>
+          <text x="505" y="42" text-anchor="middle" font-size="8.1" font-weight="700" fill="#1E293B">AWARE</text>
+          <text x="548" y="42" text-anchor="middle" font-size="8.3" font-weight="700" fill="#1E293B">FedAWA</text>
+          <text x="591" y="42" text-anchor="middle" font-size="8.1" font-weight="700" fill="#1E293B">MGDA+</text>
+          <text x="637" y="42" text-anchor="middle" font-size="8.1" font-weight="700" fill="#1E293B">RegSim</text>
+          <text x="680" y="42" text-anchor="middle" font-size="8.3" font-weight="700" fill="#1E293B">FedCW</text>
+          <text x="725" y="42" text-anchor="middle" font-size="8.0" font-weight="700" fill="#1E293B">ShapFed</text>
+          <text x="769" y="42" text-anchor="middle" font-size="8.3" font-weight="700" fill="#334155">FedAvg</text>
+          <text x="811" y="42" text-anchor="middle" font-size="8.3" font-weight="700" fill="#334155">FedAdp</text>
+          <text x="853" y="38" text-anchor="middle" font-size="7.7" font-weight="700" fill="#334155">Prox/BN</text>
+          <text x="853" y="48" text-anchor="middle" font-size="7.5" font-weight="700" fill="#334155">/MOON</text>
+
+          <!-- ROW 1: S1 IID / Early Clean -->
+          <rect x="8" y="56" width="204" height="27" rx="5" fill="#F1F5F9"/><text x="14" y="73" font-size="9.5" font-weight="700" fill="#334155">S1. IID / Pha đầu sạch (HD≈0)</text>
+          <rect x="219" y="56" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="239" y="73" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="262" y="56" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="282" y="73" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="305" y="56" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="325" y="73" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="350" y="56" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="370" y="73" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="393" y="56" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="413" y="73" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="439" y="56" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="459" y="73" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="485" y="56" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="505" y="73" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="528" y="56" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="548" y="73" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="571" y="56" width="40" height="27" rx="4" fill="#FEF3C7"/><text x="591" y="73" text-anchor="middle" font-size="9" font-weight="700" fill="#92400E">~</text>
+          <rect x="617" y="56" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="637" y="73" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="660" y="56" width="40" height="27" rx="4" fill="#1D4ED8"/><text x="680" y="73" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">★★</text>
+          <rect x="705" y="56" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="725" y="73" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="749" y="56" width="40" height="27" rx="4" fill="#1D4ED8"/><text x="769" y="73" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">★★</text>
+          <rect x="791" y="56" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="811" y="73" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="833" y="56" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="853" y="73" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+
+          <!-- ROW 2: S2/M4 Extreme Label Skew + Low Participation -->
+          <rect x="8" y="87" width="204" height="27" rx="5" fill="#EFF6FF"/><text x="14" y="104" font-size="9.5" font-weight="700" fill="#1E40AF">S2/M4. Label nặng + k_r thấp</text>
+          <rect x="219" y="87" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="239" y="104" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="262" y="87" width="40" height="27" rx="4" fill="#1D4ED8"/><text x="282" y="104" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">★★</text>
+          <rect x="305" y="87" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="325" y="104" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="350" y="87" width="40" height="27" rx="4" fill="#FEF3C7"/><text x="370" y="104" text-anchor="middle" font-size="9" font-weight="700" fill="#92400E">~</text>
+          <rect x="393" y="87" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="413" y="104" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="439" y="87" width="40" height="27" rx="4" fill="#1D4ED8"/><text x="459" y="104" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">★★</text>
+          <rect x="485" y="87" width="40" height="27" rx="4" fill="#1D4ED8"/><text x="505" y="104" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">★★</text>
+          <rect x="528" y="87" width="40" height="27" rx="4" fill="#1D4ED8"/><text x="548" y="104" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">★★</text>
+          <rect x="571" y="87" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="591" y="104" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="617" y="87" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="637" y="104" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="660" y="87" width="40" height="27" rx="4" fill="#FEF3C7"/><text x="680" y="104" text-anchor="middle" font-size="9" font-weight="700" fill="#92400E">~</text>
+          <rect x="705" y="87" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="725" y="104" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="749" y="87" width="40" height="27" rx="4" fill="#FCA5A5"/><text x="769" y="104" text-anchor="middle" font-size="9" font-weight="800" fill="#991B1B">✕</text>
+          <rect x="791" y="87" width="40" height="27" rx="4" fill="#FCA5A5"/><text x="811" y="104" text-anchor="middle" font-size="9" font-weight="800" fill="#991B1B">✕</text>
+          <rect x="833" y="87" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="853" y="104" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+
+          <!-- ROW 3: S3 Majority Identical Skew -->
+          <rect x="8" y="118" width="204" height="27" rx="5" fill="#EFF6FF"/><text x="14" y="135" font-size="9.5" font-weight="700" fill="#1E40AF">S3. Đám đông lệch cùng lớp</text>
+          <rect x="219" y="118" width="40" height="27" rx="4" fill="#1D4ED8"/><text x="239" y="135" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">★★</text>
+          <rect x="262" y="118" width="40" height="27" rx="4" fill="#1D4ED8"/><text x="282" y="135" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">★★</text>
+          <rect x="305" y="118" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="325" y="135" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="350" y="118" width="40" height="27" rx="4" fill="#FEF3C7"/><text x="370" y="135" text-anchor="middle" font-size="9" font-weight="700" fill="#92400E">~</text>
+          <rect x="393" y="118" width="40" height="27" rx="4" fill="#FEF3C7"/><text x="413" y="135" text-anchor="middle" font-size="9" font-weight="700" fill="#92400E">~</text>
+          <rect x="439" y="118" width="40" height="27" rx="4" fill="#1D4ED8"/><text x="459" y="135" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">★★</text>
+          <rect x="485" y="118" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="505" y="135" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="528" y="118" width="40" height="27" rx="4" fill="#FEF3C7"/><text x="548" y="135" text-anchor="middle" font-size="9" font-weight="700" fill="#92400E">~</text>
+          <rect x="571" y="118" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="591" y="135" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="617" y="118" width="40" height="27" rx="4" fill="#FCA5A5"/><text x="637" y="135" text-anchor="middle" font-size="9" font-weight="800" fill="#991B1B">✕</text>
+          <rect x="660" y="118" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="680" y="135" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="705" y="118" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="725" y="135" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="749" y="118" width="40" height="27" rx="4" fill="#FCA5A5"/><text x="769" y="135" text-anchor="middle" font-size="9" font-weight="800" fill="#991B1B">✕</text>
+          <rect x="791" y="118" width="40" height="27" rx="4" fill="#DC2626"/><text x="811" y="135" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">✕✕</text>
+          <rect x="833" y="118" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="853" y="135" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+
+          <!-- ROW 4: S4 Rare Isolated Classes -->
+          <rect x="8" y="149" width="204" height="27" rx="5" fill="#EFF6FF"/><text x="14" y="166" font-size="9.5" font-weight="700" fill="#1E40AF">S4. Cô lập lớp hiếm (R_rare≈1)</text>
+          <rect x="219" y="149" width="40" height="27" rx="4" fill="#DC2626"/><text x="239" y="166" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">✕✕</text>
+          <rect x="262" y="149" width="40" height="27" rx="4" fill="#FCA5A5"/><text x="282" y="166" text-anchor="middle" font-size="9" font-weight="800" fill="#991B1B">✕</text>
+          <rect x="305" y="149" width="40" height="27" rx="4" fill="#1D4ED8"/><text x="325" y="166" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">★★</text>
+          <rect x="350" y="149" width="40" height="27" rx="4" fill="#FEF3C7"/><text x="370" y="166" text-anchor="middle" font-size="9" font-weight="700" fill="#92400E">~</text>
+          <rect x="393" y="149" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="413" y="166" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="439" y="149" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="459" y="166" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="485" y="149" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="505" y="166" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="528" y="149" width="40" height="27" rx="4" fill="#FEF3C7"/><text x="548" y="166" text-anchor="middle" font-size="9" font-weight="700" fill="#92400E">~</text>
+          <rect x="571" y="149" width="40" height="27" rx="4" fill="#1D4ED8"/><text x="591" y="166" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">★★</text>
+          <rect x="617" y="149" width="40" height="27" rx="4" fill="#FCA5A5"/><text x="637" y="166" text-anchor="middle" font-size="9" font-weight="800" fill="#991B1B">✕</text>
+          <rect x="660" y="149" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="680" y="166" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="705" y="149" width="40" height="27" rx="4" fill="#1D4ED8"/><text x="725" y="166" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">★★</text>
+          <rect x="749" y="149" width="40" height="27" rx="4" fill="#FCA5A5"/><text x="769" y="166" text-anchor="middle" font-size="9" font-weight="800" fill="#991B1B">✕</text>
+          <rect x="791" y="149" width="40" height="27" rx="4" fill="#FCA5A5"/><text x="811" y="166" text-anchor="middle" font-size="9" font-weight="800" fill="#991B1B">✕</text>
+          <rect x="833" y="149" width="40" height="27" rx="4" fill="#FEF3C7"/><text x="853" y="166" text-anchor="middle" font-size="9" font-weight="700" fill="#92400E">~</text>
+
+          <!-- ROW 5: S5 Quantity + Label Coupled -->
+          <rect x="8" y="180" width="204" height="27" rx="5" fill="#F5F3FF"/><text x="14" y="197" font-size="9.5" font-weight="700" fill="#5B21B6">S5. Lệch kép Cỡ mẫu × Nhãn</text>
+          <rect x="219" y="180" width="40" height="27" rx="4" fill="#1D4ED8"/><text x="239" y="197" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">★★</text>
+          <rect x="262" y="180" width="40" height="27" rx="4" fill="#1D4ED8"/><text x="282" y="197" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">★★</text>
+          <rect x="305" y="180" width="40" height="27" rx="4" fill="#1D4ED8"/><text x="325" y="197" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">★★</text>
+          <rect x="350" y="180" width="40" height="27" rx="4" fill="#FEF3C7"/><text x="370" y="197" text-anchor="middle" font-size="9" font-weight="700" fill="#92400E">~</text>
+          <rect x="393" y="180" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="413" y="197" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="439" y="180" width="40" height="27" rx="4" fill="#1D4ED8"/><text x="459" y="197" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">★★</text>
+          <rect x="485" y="180" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="505" y="197" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="528" y="180" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="548" y="197" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="571" y="180" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="591" y="197" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="617" y="180" width="40" height="27" rx="4" fill="#FEF3C7"/><text x="637" y="197" text-anchor="middle" font-size="9" font-weight="700" fill="#92400E">~</text>
+          <rect x="660" y="180" width="40" height="27" rx="4" fill="#FEF3C7"/><text x="680" y="197" text-anchor="middle" font-size="9" font-weight="700" fill="#92400E">~</text>
+          <rect x="705" y="180" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="725" y="197" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="749" y="180" width="40" height="27" rx="4" fill="#DC2626"/><text x="769" y="197" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">✕✕</text>
+          <rect x="791" y="180" width="40" height="27" rx="4" fill="#FCA5A5"/><text x="811" y="197" text-anchor="middle" font-size="9" font-weight="800" fill="#991B1B">✕</text>
+          <rect x="833" y="180" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="853" y="197" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+
+          <!-- ROW 6: M1 Update Magnitude / Local Epoch Imbalance -->
+          <rect x="8" y="211" width="204" height="27" rx="5" fill="#F5F3FF"/><text x="14" y="228" font-size="9.5" font-weight="700" fill="#5B21B6">M1. Lệch biên độ / Epoch (Mag_cv)</text>
+          <rect x="219" y="211" width="40" height="27" rx="4" fill="#FEF3C7"/><text x="239" y="228" text-anchor="middle" font-size="9" font-weight="700" fill="#92400E">~</text>
+          <rect x="262" y="211" width="40" height="27" rx="4" fill="#FEF3C7"/><text x="282" y="228" text-anchor="middle" font-size="9" font-weight="700" fill="#92400E">~</text>
+          <rect x="305" y="211" width="40" height="27" rx="4" fill="#FEF3C7"/><text x="325" y="228" text-anchor="middle" font-size="9" font-weight="700" fill="#92400E">~</text>
+          <rect x="350" y="211" width="40" height="27" rx="4" fill="#FEF3C7"/><text x="370" y="228" text-anchor="middle" font-size="9" font-weight="700" fill="#92400E">~</text>
+          <rect x="393" y="211" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="413" y="228" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="439" y="211" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="459" y="228" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="485" y="211" width="40" height="27" rx="4" fill="#DC2626"/><text x="505" y="228" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">✕✕</text>
+          <rect x="528" y="211" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="548" y="228" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="571" y="211" width="40" height="27" rx="4" fill="#1D4ED8"/><text x="591" y="228" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">★★</text>
+          <rect x="617" y="211" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="637" y="228" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="660" y="211" width="40" height="27" rx="4" fill="#FCA5A5"/><text x="680" y="228" text-anchor="middle" font-size="9" font-weight="800" fill="#991B1B">✕</text>
+          <rect x="705" y="211" width="40" height="27" rx="4" fill="#1D4ED8"/><text x="725" y="228" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">★★</text>
+          <rect x="749" y="211" width="40" height="27" rx="4" fill="#DC2626"/><text x="769" y="228" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">✕✕</text>
+          <rect x="791" y="211" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="811" y="228" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="833" y="211" width="40" height="27" rx="4" fill="#1D4ED8"/><text x="853" y="228" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">★★</text>
+
+          <!-- ROW 7: S6/M2 Feature Shift & Parameter Outliers -->
+          <rect x="8" y="242" width="204" height="27" rx="5" fill="#F0FDFA"/><text x="14" y="259" font-size="9.5" font-weight="700" fill="#115E59">S6/M2. Feature Skew &amp; Outlier</text>
+          <rect x="219" y="242" width="40" height="27" rx="4" fill="#FCA5A5"/><text x="239" y="259" text-anchor="middle" font-size="8.6" font-weight="800" fill="#991B1B">Mù</text>
+          <rect x="262" y="242" width="40" height="27" rx="4" fill="#FCA5A5"/><text x="282" y="259" text-anchor="middle" font-size="8.6" font-weight="800" fill="#991B1B">Mù</text>
+          <rect x="305" y="242" width="40" height="27" rx="4" fill="#FCA5A5"/><text x="325" y="259" text-anchor="middle" font-size="8.6" font-weight="800" fill="#991B1B">Mù</text>
+          <rect x="350" y="242" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="370" y="259" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="393" y="242" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="413" y="259" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="439" y="242" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="459" y="259" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="485" y="242" width="40" height="27" rx="4" fill="#1D4ED8"/><text x="505" y="259" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">★★</text>
+          <rect x="528" y="242" width="40" height="27" rx="4" fill="#1D4ED8"/><text x="548" y="259" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">★★</text>
+          <rect x="571" y="242" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="591" y="259" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="617" y="242" width="40" height="27" rx="4" fill="#1D4ED8"/><text x="637" y="259" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">★★</text>
+          <rect x="660" y="242" width="40" height="27" rx="4" fill="#DC2626"/><text x="680" y="259" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">✕✕</text>
+          <rect x="705" y="242" width="40" height="27" rx="4" fill="#FEF3C7"/><text x="725" y="259" text-anchor="middle" font-size="9" font-weight="700" fill="#92400E">~</text>
+          <rect x="749" y="242" width="40" height="27" rx="4" fill="#FCA5A5"/><text x="769" y="259" text-anchor="middle" font-size="9" font-weight="800" fill="#991B1B">✕</text>
+          <rect x="791" y="242" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="811" y="259" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="833" y="242" width="40" height="27" rx="4" fill="#1D4ED8"/><text x="853" y="259" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">★★</text>
+
+          <!-- ROW 8: S7 Label Noise -->
+          <rect x="8" y="273" width="204" height="27" rx="5" fill="#FEF2F2"/><text x="14" y="290" font-size="9.5" font-weight="700" fill="#991B1B">S7. Nhiễu nhãn 20–40% (L2_var)</text>
+          <rect x="219" y="273" width="40" height="27" rx="4" fill="#DC2626"/><text x="239" y="290" text-anchor="middle" font-size="8.6" font-weight="800" fill="#FFFFFF">Mù</text>
+          <rect x="262" y="273" width="40" height="27" rx="4" fill="#DC2626"/><text x="282" y="290" text-anchor="middle" font-size="8.6" font-weight="800" fill="#FFFFFF">Mù</text>
+          <rect x="305" y="273" width="40" height="27" rx="4" fill="#DC2626"/><text x="325" y="290" text-anchor="middle" font-size="8.6" font-weight="800" fill="#FFFFFF">Mù</text>
+          <rect x="350" y="273" width="40" height="27" rx="4" fill="#1D4ED8"/><text x="370" y="290" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">★★</text>
+          <rect x="393" y="273" width="40" height="27" rx="4" fill="#1D4ED8"/><text x="413" y="290" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">★★</text>
+          <rect x="439" y="273" width="40" height="27" rx="4" fill="#FEF3C7"/><text x="459" y="290" text-anchor="middle" font-size="9" font-weight="700" fill="#92400E">~</text>
+          <rect x="485" y="273" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="505" y="290" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="528" y="273" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="548" y="290" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="571" y="273" width="40" height="27" rx="4" fill="#1D4ED8"/><text x="591" y="290" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">★★</text>
+          <rect x="617" y="273" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="637" y="290" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="660" y="273" width="40" height="27" rx="4" fill="#DC2626"/><text x="680" y="290" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">✕✕</text>
+          <rect x="705" y="273" width="40" height="27" rx="4" fill="#FEF3C7"/><text x="725" y="290" text-anchor="middle" font-size="9" font-weight="700" fill="#92400E">~</text>
+          <rect x="749" y="273" width="40" height="27" rx="4" fill="#FCA5A5"/><text x="769" y="290" text-anchor="middle" font-size="9" font-weight="800" fill="#991B1B">✕</text>
+          <rect x="791" y="273" width="40" height="27" rx="4" fill="#FCA5A5"/><text x="811" y="290" text-anchor="middle" font-size="9" font-weight="800" fill="#991B1B">✕</text>
+          <rect x="833" y="273" width="40" height="27" rx="4" fill="#FEF3C7"/><text x="853" y="290" text-anchor="middle" font-size="9" font-weight="700" fill="#92400E">~</text>
+
+          <!-- ROW 9: M3 Concept Shift / Asymmetric Opposing Clusters -->
+          <rect x="8" y="304" width="204" height="27" rx="5" fill="#FEF2F2"/><text x="14" y="321" font-size="9.5" font-weight="700" fill="#991B1B">M3. Xung đột 2 cụm 70/30 (&gt;90°)</text>
+          <rect x="219" y="304" width="40" height="27" rx="4" fill="#FEF3C7"/><text x="239" y="321" text-anchor="middle" font-size="9" font-weight="700" fill="#92400E">~</text>
+          <rect x="262" y="304" width="40" height="27" rx="4" fill="#FEF3C7"/><text x="282" y="321" text-anchor="middle" font-size="9" font-weight="700" fill="#92400E">~</text>
+          <rect x="305" y="304" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="325" y="321" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="350" y="304" width="40" height="27" rx="4" fill="#FEF3C7"/><text x="370" y="321" text-anchor="middle" font-size="9" font-weight="700" fill="#92400E">~</text>
+          <rect x="393" y="304" width="40" height="27" rx="4" fill="#FEF3C7"/><text x="413" y="321" text-anchor="middle" font-size="9" font-weight="700" fill="#92400E">~</text>
+          <rect x="439" y="304" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="459" y="321" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="485" y="304" width="40" height="27" rx="4" fill="#1D4ED8"/><text x="505" y="321" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">★★</text>
+          <rect x="528" y="304" width="40" height="27" rx="4" fill="#FCA5A5"/><text x="548" y="321" text-anchor="middle" font-size="9" font-weight="800" fill="#991B1B">✕</text>
+          <rect x="571" y="304" width="40" height="27" rx="4" fill="#1D4ED8"/><text x="591" y="321" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">★★</text>
+          <rect x="617" y="304" width="40" height="27" rx="4" fill="#FCA5A5"/><text x="637" y="321" text-anchor="middle" font-size="9" font-weight="800" fill="#991B1B">✕</text>
+          <rect x="660" y="304" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="680" y="321" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="705" y="304" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="725" y="321" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="749" y="304" width="40" height="27" rx="4" fill="#FCA5A5"/><text x="769" y="321" text-anchor="middle" font-size="9" font-weight="800" fill="#991B1B">✕</text>
+          <rect x="791" y="304" width="40" height="27" rx="4" fill="#DC2626"/><text x="811" y="321" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">✕✕</text>
+          <rect x="833" y="304" width="40" height="27" rx="4" fill="#FEF3C7"/><text x="853" y="321" text-anchor="middle" font-size="9" font-weight="700" fill="#92400E">~</text>
+
+          <!-- ROW 10: M5 Left-Tail Overfit -->
+          <rect x="8" y="335" width="204" height="27" rx="5" fill="#FEF2F2"/><text x="14" y="352" font-size="9.5" font-weight="700" fill="#991B1B">M5. Quá khớp đuôi trái (loss≈0)</text>
+          <rect x="219" y="335" width="40" height="27" rx="4" fill="#1D4ED8"/><text x="239" y="352" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">★★</text>
+          <rect x="262" y="335" width="40" height="27" rx="4" fill="#1D4ED8"/><text x="282" y="352" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">★★</text>
+          <rect x="305" y="335" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="325" y="352" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="350" y="335" width="40" height="27" rx="4" fill="#DC2626"/><text x="370" y="352" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">✕✕</text>
+          <rect x="393" y="335" width="40" height="27" rx="4" fill="#1D4ED8"/><text x="413" y="352" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">★★</text>
+          <rect x="439" y="335" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="459" y="352" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="485" y="335" width="40" height="27" rx="4" fill="#FEF3C7"/><text x="505" y="352" text-anchor="middle" font-size="9" font-weight="700" fill="#92400E">~</text>
+          <rect x="528" y="335" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="548" y="352" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="571" y="335" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="591" y="352" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="617" y="335" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="637" y="352" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="660" y="335" width="40" height="27" rx="4" fill="#FEF3C7"/><text x="680" y="352" text-anchor="middle" font-size="9" font-weight="700" fill="#92400E">~</text>
+          <rect x="705" y="335" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="725" y="352" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="749" y="335" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="769" y="352" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+          <rect x="791" y="335" width="40" height="27" rx="4" fill="#FEF3C7"/><text x="811" y="352" text-anchor="middle" font-size="9" font-weight="700" fill="#92400E">~</text>
+          <rect x="833" y="335" width="40" height="27" rx="4" fill="#BBF7D0"/><text x="853" y="352" text-anchor="middle" font-size="9" font-weight="700" fill="#166534">✓</text>
+
+          <!-- Legend -->
+          <text x="12" y="384" font-size="10.2" fill="#475569">Ký hiệu: &nbsp; 🟦 <tspan font-weight="800" fill="#1D4ED8">★★ Sở trường (Khuyên dùng)</tspan> &nbsp;|&nbsp; 🟩 <tspan font-weight="700" fill="#166534">✓ Tương thích tốt</tspan> &nbsp;|&nbsp; 🟨 <tspan font-weight="700" fill="#92400E">~ Trung tính</tspan> &nbsp;|&nbsp; 🟥 <tspan font-weight="800" fill="#B91C1C">Mù / ✕ / ✕✕ Điểm mù hoặc dễ sụp đổ</tspan></text>
+        </svg>
+      </div>
+      <p class="visual-caption"><strong>Cách đọc hình này:</strong> Tra theo hàng ngang ứng với triệu chứng bộ dữ liệu của bạn để chọn các cột màu xanh đậm (<code>★★</code>) và tuyệt đối tránh các cột màu đỏ (<code>Mù</code> / <code>✕✕</code>). Không một thuật toán đơn lẻ nào xanh đậm trên mọi hàng.</p>
+    </div>
+  </section>
+
+  <!-- PHẦN 5 -->
+  <section id="phan-5">
+    <h2>Phần 5. Cây quyết định chọn thuật toán &amp; Lưu ý triển khai</h2>
+    <p>Khi đưa vào hệ thống thật (hoặc lập bộ điều phối chuyển đổi động <strong>Dynamic Per-Round Switching</strong> ở mỗi vòng <em>t</em>), hãy kiểm tra tuần tự từ cấu trúc dữ liệu xuống các ngưỡng cảm biến <code>s_t</code> theo sơ đồ dưới đây:</p>
+
+    <div class="visual-box">
+      <div class="visual-title">VISUAL 3: Sơ đồ quyết định thực chiến — Từ Dấu hiệu Chẩn đoán đến Thuật toán Đề xuất</div>
+      <div class="visual-svg-wrap">
+        <svg viewBox="0 0 880 412" style="width:100%;height:auto;display:block;" role="img" aria-label="Sơ đồ quyết định chẩn đoán dữ liệu và chọn thuật toán">
+          <!-- Root Node -->
+          <rect x="260" y="8" width="360" height="36" rx="18" fill="#1E3A8A"/>
+          <text x="440" y="31" text-anchor="middle" font-size="11.8" font-weight="800" fill="#FFFFFF">BƯỚC 1: Kiểm tra Cấu trúc Bảng / Đồ thị / Dòng thời gian</text>
+
+          <!-- Root Branches -->
+          <path d="M 330 44 L 145 76" fill="none" stroke="#0284C7" stroke-width="2"/>
+          <path d="M 530 44 L 580 76" fill="none" stroke="#1E3A8A" stroke-width="2"/>
+
+          <!-- Left Box: Non-Standard / Structural FL -->
+          <rect x="12" y="76" width="268" height="74" rx="9" fill="#F0F9FF" stroke="#0284C7" stroke-width="1.6"/>
+          <text x="146" y="95" text-anchor="middle" font-size="10.6" font-weight="800" fill="#075985">Khác cấu trúc Horizontal FL tĩnh</text>
+          <text x="22" y="112" font-size="9.5" fill="#0F172A">• Cắt dọc cột (PSI) → <tspan font-weight="800" fill="#0369A1">SplitNN / FATE (Nhóm 9)</tspan></text>
+          <text x="22" y="127" font-size="9.5" fill="#0F172A">• Đứt cạnh / Kênh 0 → <tspan font-weight="800" fill="#0369A1">OpenFGL / FedMultimodal (12)</tspan></text>
+          <text x="22" y="142" font-size="9.5" fill="#0F172A">• Mở lớp mới theo t → <tspan font-weight="800" fill="#0369A1">FedWeIT / GLFC / FedDrift (8)</tspan></text>
+
+          <!-- Right Gate: Horizontal FL Runtime Sensors -->
+          <rect x="300" y="76" width="568" height="46" rx="9" fill="#EFF6FF" stroke="#1E3A8A" stroke-width="1.8"/>
+          <text x="584" y="96" text-anchor="middle" font-size="10.9" font-weight="800" fill="#1E3A8A">BƯỚC 2 (Horizontal FL): Quét trước 3 cổng bất thường ở Loss, Góc &amp; Đám mây (s_t)</text>
+          <text x="584" y="112" text-anchor="middle" font-size="9.4" fill="#475569">Ưu tiên xử lý nhiễu, quá khớp, xung đột góc và điểm bay lạc trước khi xét phân phối nhãn:</text>
+
+          <!-- Orthogonal Bus to Row 2 (3 Anomaly Gates) -->
+          <line x1="584" y1="122" x2="584" y2="156" stroke="#1E3A8A" stroke-width="1.8"/>
+          <line x1="150" y1="156" x2="732" y2="156" stroke="#94A3B8" stroke-width="1.8"/>
+          <line x1="150" y1="156" x2="150" y2="172" stroke="#DC2626" stroke-width="1.8"/>
+          <line x1="440" y1="156" x2="440" y2="172" stroke="#D97706" stroke-width="1.8"/>
+          <line x1="732" y1="156" x2="732" y2="172" stroke="#0D9488" stroke-width="1.8"/>
+
+          <!-- Gate A: Loss Anomalies -->
+          <rect x="12" y="172" width="276" height="82" rx="9" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.5"/>
+          <text x="150" y="190" text-anchor="middle" font-size="10.3" font-weight="800" fill="#991B1B">Cổng A — Bất thường Loss (T2)?</text>
+          <text x="22" y="208" font-size="9.4" fill="#1E293B">• <tspan font-weight="700">L2_var_ratio &gt; 3×</tspan> (Nhiễu nhãn S7)</text>
+          <text x="30" y="222" font-size="9.4" fill="#1E293B">→ Chọn <tspan font-weight="800" fill="#B91C1C">FedGBE</tspan> (+ FedA2W)</text>
+          <text x="22" y="238" font-size="9.4" fill="#1E293B">• <tspan font-weight="700">Loss_left_tail</tspan> sâu, min(L)≈0 → <tspan font-weight="800" fill="#B91C1C">FedA2W</tspan></text>
+
+          <!-- Gate B: Conflict & Magnitude -->
+          <rect x="302" y="172" width="276" height="82" rx="9" fill="#FFFBEB" stroke="#D97706" stroke-width="1.5"/>
+          <text x="440" y="190" text-anchor="middle" font-size="10.3" font-weight="800" fill="#92400E">Cổng B — Xung đột góc / Biên độ (T4)?</text>
+          <text x="312" y="208" font-size="9.4" fill="#1E293B">• <tspan font-weight="700">G_conflict_rate &gt; 0.3</tspan> (Concept / Cụm M3)</text>
+          <text x="320" y="222" font-size="9.4" fill="#1E293B">→ Chọn <tspan font-weight="800" fill="#B45309">FedMGDA+</tspan> (hoặc IFCA / CFL)</text>
+          <text x="312" y="238" font-size="9.4" fill="#1E293B">• <tspan font-weight="700">Mag_cv</tspan> cao (M1) → <tspan font-weight="800" fill="#B45309">FedMGDA+ / ShapFed / Prox</tspan></text>
+
+          <!-- Gate C: Feature Shift & Outliers -->
+          <rect x="592" y="172" width="276" height="82" rx="9" fill="#F0FDFA" stroke="#0D9488" stroke-width="1.5"/>
+          <text x="730" y="190" text-anchor="middle" font-size="10.3" font-weight="800" fill="#115E59">Cổng C — Lệch miền / Outlier (T5–T6)?</text>
+          <text x="602" y="208" font-size="9.4" fill="#1E293B">• <tspan font-weight="700">Cloud_outlier_l1</tspan> vọt cao hoặc</text>
+          <text x="602" y="222" font-size="9.4" fill="#1E293B">  (<tspan font-weight="700">H_std</tspan> thấp &amp; <tspan font-weight="700">Head_vs_Backbone</tspan> thấp)</text>
+          <text x="602" y="238" font-size="9.4" fill="#1E293B">→ Chọn <tspan font-weight="800" fill="#0F766E">RegSimAgg</tspan> (+ FedBN / MOON)</text>
+
+          <!-- Step 3 Bus: Clean Data -> Label/Quantity/Phase Regimes -->
+          <line x1="440" y1="254" x2="440" y2="278" stroke="#1E3A8A" stroke-width="1.8"/>
+          <text x="448" y="271" font-size="9.3" font-weight="800" fill="#1E3A8A">Nếu 3 cổng trên bình thường → BƯỚC 3: Chọn theo Nhãn, Cỡ mẫu &amp; Pha vòng lặp</text>
+          <line x1="114" y1="278" x2="768" y2="278" stroke="#94A3B8" stroke-width="1.8"/>
+          <line x1="114" y1="278" x2="114" y2="294" stroke="#2563EB" stroke-width="1.8"/>
+          <line x1="331" y1="278" x2="331" y2="294" stroke="#7C3AED" stroke-width="1.8"/>
+          <line x1="552" y1="278" x2="552" y2="294" stroke="#1E3A8A" stroke-width="1.8"/>
+          <line x1="768" y1="278" x2="768" y2="294" stroke="#475569" stroke-width="1.8"/>
+
+          <!-- Leaf 1: Rare Class -->
+          <rect x="12" y="294" width="204" height="106" rx="9" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.5"/>
+          <text x="114" y="313" text-anchor="middle" font-size="10.1" font-weight="800" fill="#1E40AF">Cô lập lớp hiếm (S4)</text>
+          <text x="20" y="330" font-size="9.2" fill="#475569">R_rare_max ≈ 1 &amp; H_min ≈ 0</text>
+          <text x="20" y="348" font-size="9.4" fill="#1E293B">• Có gửi nhãn → <tspan font-weight="800" fill="#1D4ED8">FedLA</tspan></text>
+          <text x="20" y="365" font-size="9.4" fill="#1E293B">• Ẩn nhãn (Cross-Silo):</text>
+          <text x="28" y="380" font-size="9.4" fill="#1E293B">→ <tspan font-weight="800" fill="#0369A1">ShapFed-WA</tspan> (CSSV)</text>
+
+          <!-- Leaf 2: Majority Skew & Coupled Quantity -->
+          <rect x="224" y="294" width="214" height="106" rx="9" fill="#F5F3FF" stroke="#7C3AED" stroke-width="1.5"/>
+          <text x="331" y="313" text-anchor="middle" font-size="10.1" font-weight="800" fill="#5B21B6">Đám đông lệch / Kép cỡ (S3, S5)</text>
+          <text x="232" y="330" font-size="9.2" fill="#475569">H_std cao hoặc N_gini &gt; 0.4</text>
+          <text x="232" y="348" font-size="9.4" fill="#1E293B">• Đám đông chung lớp → <tspan font-weight="800" fill="#6D28D9">FedImp</tspan></text>
+          <text x="232" y="365" font-size="9.4" fill="#1E293B">• Đích lệch / Kép cỡ mẫu:</text>
+          <text x="240" y="380" font-size="9.4" fill="#1E293B">→ <tspan font-weight="800" fill="#6D28D9">FedDisco</tspan>, <tspan font-weight="800" fill="#6D28D9">FedAAW</tspan></text>
+
+          <!-- Leaf 3: Severe Non-IID + Low Participation -->
+          <rect x="446" y="294" width="212" height="106" rx="9" fill="#EFF6FF" stroke="#1E3A8A" stroke-width="1.5"/>
+          <text x="552" y="313" text-anchor="middle" font-size="10.1" font-weight="800" fill="#1E3A8A">Non-IID nặng (S2, M4)</text>
+          <text x="454" y="330" font-size="9.2" fill="#475569">HD ≥ 0.5, LUD_t &amp; G_pre_cv cao</text>
+          <text x="454" y="348" font-size="9.4" fill="#1E293B">• k_r ≤ 0.1 (Stateful):</text>
+          <text x="462" y="363" font-size="9.4" fill="#1E293B">→ <tspan font-weight="800" fill="#1E3A8A">FedAWARE</tspan>, <tspan font-weight="800" fill="#1E3A8A">FedAAW</tspan></text>
+          <text x="454" y="380" font-size="9.4" fill="#1E293B">• Stateless (không lưu RAM) → <tspan font-weight="800" fill="#1E3A8A">FedAWA</tspan></text>
+
+          <!-- Leaf 4: IID / Early Exploration -->
+          <rect x="666" y="294" width="202" height="106" rx="9" fill="#F1F5F9" stroke="#475569" stroke-width="1.5"/>
+          <text x="767" y="313" text-anchor="middle" font-size="10.1" font-weight="800" fill="#334155">IID / Pha đầu sạch (S1)</text>
+          <text x="674" y="330" font-size="9.2" fill="#475569">HD ≈ 0 hoặc round_ratio t/T nhỏ</text>
+          <text x="674" y="348" font-size="9.4" fill="#1E293B">• Pha đầu khám phá:</text>
+          <text x="682" y="363" font-size="9.4" fill="#1E293B">→ <tspan font-weight="800" fill="#0F766E">FedCW (β &gt; 0)</tspan></text>
+          <text x="674" y="380" font-size="9.4" fill="#1E293B">• Hội tụ chuẩn / IID → <tspan font-weight="800" fill="#334155">FedAvg</tspan></text>
+        </svg>
+      </div>
+      <p class="visual-caption"><strong>Cách đọc hình này:</strong> Đi từ Bước 1 xuống Bước 2 để lọc các chế độ nhiễu/xung đột/lệch miền nguy hiểm trước; nếu dữ liệu sạch ở 3 cổng trên mới rẽ xuống Bước 3 để chọn thuật toán tối ưu theo cấu trúc nhãn, tỷ lệ tham gia và tiến độ vòng huấn luyện.</p>
+    </div>
+
+    <h3 class="sub-h3">Khi nào kích hoạt 4 thuật toán Dự phòng (Reserve) &amp; Lưu ý kỹ thuật bắt buộc</h3>
+    <div class="note-grid">
+      <div class="note-card">
+        <strong>4 thuật toán Dự phòng cho nhu cầu chuyên sâu:</strong>
+        <ul>
+          <li><strong><code>PMC-FL</code>:</strong> Khi muốn ghép cứng nhiều tiêu chí theo chuỗi tích ưu tiên (cỡ mẫu × cân bằng nhãn × khoảng cách <code>L2</code>).</li>
+          <li><strong><code>FedLaw</code>:</strong> Khi bài toán cần <em>Cơ chế khuyến khích &amp; Ổn định liên minh</em> (giữ chân tổ chức không rời liên minh).</li>
+          <li><strong><code>FedWAvg</code>:</strong> Khi huấn luyện đối kháng liên kết (<em>Adversarial Training</em>) trên kiến trúc <strong>Vision Transformer (ViT)</strong>.</li>
+          <li><strong><code>FedNolowe</code>:</strong> Khi cần baseline theo loss <em>không siêu tham số</em> siêu nhẹ cho thiết bị IoT cực yếu (dữ liệu không bị overfit 1 lớp).</li>
+        </ul>
+      </div>
+      <div class="note-card">
+        <strong>4 lưu ý sống còn khi cài đặt &amp; vận hành:</strong>
+        <ul>
+          <li><strong>Cẩn trọng Min-Norm khi client gần rỗng mẫu:</strong> Ở <code>α ≤ 0.01</code> kèm lệch cỡ mẫu cực đoan, client vài mẫu có <code>||m_i||_2</code> rất nhỏ dễ hút trọn trọng số <code>FedAWARE</code>; trên mạng có <code>BatchNorm</code> nên ưu tiên <code>FedA2W</code>, <code>FedAAW</code>, <code>FedLA</code> hoặc sàn <code>n_min</code>.</li>
+          <li><strong>Bộ đếm vòng thực tế (Stateful):</strong> Trong <code>FedAAW</code> và <code>FedAdp</code>, phải cập nhật trung bình tích lũy theo <em>số lần client thực sự tham gia</em> thay vì chỉ số <code>server_round</code>.</li>
+          <li><strong>Chuẩn hóa &amp; chống tràn số:</strong> Chuẩn hóa lại <code>∑ w_c = 1</code> cho <code>RegSimAgg</code> sau vòng 10; chuẩn hóa <code>d_k</code> trước hàm <code>exp(β·d_k)</code> ở <code>FedCW</code>; trừ <code>S_max</code> trong Softmax của <code>FedImp</code>.</li>
+          <li><strong>Tách hiệu ứng khi đối sánh:</strong> Đặt <code>moon_mu = 0</code> khi muốn đo riêng cơ chế gán trọng số của <code>FedDisco</code>.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- PHẦN 6 -->
+  <section id="phan-6">
+    <h2>Phần 6. Kết luận</h2>
+    <p><strong>3 nguyên tắc cốt lõi:</strong> (1) <strong>Chẩn đoán trước khi chọn thuật toán:</strong> Không tồn tại một thuật toán FL vạn năng — nhóm mạnh nhất trên lệch nhãn (<code>T1</code>) lại mù hoàn toàn trước lệch đặc trưng (<code>S6</code>) và nhiễu nhãn (<code>S7</code>). (2) <strong>Kết hợp Metadata với Cảm biến động <code>s_t</code>:</strong> Ngay cả khi client không được phép tiết lộ nhãn, cặp tỷ số <code>Head_vs_Backbone</code>, phương sai <code>L2_var_ratio</code>, đuôi trái <code>Loss_left_tail</code> và góc <code>G_conflict_rate</code> vẫn giúp server phân biệt rạch ròi Label Skew, Feature Skew, Label Noise, Concept Shift và Local Overfitting. (3) <strong>Thích nghi theo vòng <em>t</em>:</strong> Một hệ thống FL thực tế nên chuyển pha linh hoạt từ <em>Khám phá</em> ở đầu pha sạch (<code>FedCW</code>) sang <em>Đồng thuận / Lọc nhiễu / Stateful</em> ở giữa–cuối pha (<code>FedAWARE</code>, <code>FedAAW</code>, <code>RegSimAgg</code>, <code>FedA2W</code>, <code>FedGBE</code>).</p>
+
+    <h2>Nguồn</h2>
+    <ul class="sources-list">
+      <li><strong>Tài liệu 1:</strong> <em>Khảo Sát Data Partitioning trong Federated Learning</em> (Taxonomy 12 nhóm Non-IID, các thước đo <code>HD</code>, <code>EMD</code>, <code>CV</code>, NIID-Bench, FLamby, FeTS, FDS NeurIPS 2026).</li>
+      <li><strong>Tài liệu 2:</strong> <em>Phân loại &amp; Lựa chọn Thuật toán theo 6 Không gian Tín hiệu</em> (<code>final_algorithm_selection</code> — Bộ 12 cảm biến <code>s_t</code>, 12 kịch bản <code>S1–S7 / M1–M5</code>, Cây quyết định chuyển đổi động).</li>
+      <li><strong>Nhóm T1 (Nhãn &amp; Cỡ mẫu):</strong> <code>FedImp</code>, <code>FedDisco</code>, <code>FedLA</code> (đối chiếu <code>FedEntropy</code>, <code>FedEmerge</code>).</li>
+      <li><strong>Nhóm T2 &amp; T3 (Loss &amp; Pre-SGD):</strong> <code>FedGBE</code>, <code>FedA2W</code>, <code>FedNolowe</code>, <code>FedAAW</code>.</li>
+      <li><strong>Nhóm T4 (Độ dời &amp; Góc cập nhật):</strong> <code>FedAWARE</code>, <code>FedAWA</code> (CVPR 2025), <code>FedMGDA+</code>, <code>FedLaw</code>.</li>
+      <li><strong>Nhóm T5 &amp; T6 (Đám mây &amp; Lớp cuối):</strong> <code>RegSimAgg</code> (FeTS 2022), <code>FedCW</code>, <code>PMC-FL</code>, <code>ShapFed-WA</code> (IJCAI 2024), <code>FedWAvg</code>.</li>
+      <li><strong>Baselines &amp; Chuyên biệt:</strong> <code>FedAvg</code>, <code>FedAdp</code>, <code>FedProx</code>, <code>SCAFFOLD</code>, <code>MOON</code>, <code>FedBN</code>, <code>IFCA/CFL</code>, <code>FedWeIT/GLFC/FedDrift</code>, <code>VertiBench/FATE</code>, <code>OpenFGL/FedMultimodal</code>.</li>
+    </ul>
+  </section>
+
+</article>
+
+</body>
+</html>

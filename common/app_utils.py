@@ -7,6 +7,7 @@ from flwr.app import ArrayRecord, ConfigRecord, Context, Message, MetricRecord, 
 from flwr.serverapp import Grid
 
 from common.data import load_cifar10_centralized, load_cifar10_partition
+from common.dynamic_partition import load_dynamic_cifar10_partition
 from common.models import SimpleCNN, get_model_class
 from common.training import get_device, test_model, train_ce
 
@@ -22,6 +23,46 @@ def _resolve_model_cls(
     return get_model_class(str(model_name)) if model_name else fallback
 
 
+def _load_client_loaders(
+    msg: Message,
+    context: Context,
+    augment: bool,
+):
+    """Load either per-round dynamic or static CIFAR-10 loaders based on run_config."""
+    partition_id = context.node_config["partition-id"]
+    num_partitions = context.node_config["num-partitions"]
+    batch_size = context.run_config["batch-size"]
+    alpha = context.run_config.get("dataset-alpha", 0.5)
+    seed = context.run_config.get("seed", 42)
+    cifar_stats = bool(context.run_config.get("cifar-stats", augment))
+
+    if bool(context.run_config.get("dynamic-partition", False)):
+        server_round = int(msg.content["config"].get("server-round", 1))
+        schedule_mode = str(context.run_config.get("dynamic-schedule-mode", "random"))
+        trainloader, valloader, train_labels, _ = load_dynamic_cifar10_partition(
+            partition_id=partition_id,
+            num_partitions=num_partitions,
+            batch_size=batch_size,
+            server_round=server_round,
+            base_seed=seed,
+            schedule_mode=schedule_mode,
+            alpha=alpha,
+            augment=augment,
+            cifar_stats=cifar_stats,
+        )
+        return trainloader, valloader, train_labels
+
+    return load_cifar10_partition(
+        partition_id=partition_id,
+        num_partitions=num_partitions,
+        batch_size=batch_size,
+        alpha=alpha,
+        seed=seed,
+        augment=augment,
+        cifar_stats=cifar_stats,
+    )
+
+
 def standard_client_train(
     msg: Message,
     context: Context,
@@ -34,24 +75,9 @@ def standard_client_train(
     model.load_state_dict(msg.content["arrays"].to_torch_state_dict())
     device = get_device()
 
-    partition_id = context.node_config["partition-id"]
-    num_partitions = context.node_config["num-partitions"]
-    batch_size = context.run_config["batch-size"]
-    alpha = context.run_config.get("dataset-alpha", 0.5)
-    seed = context.run_config.get("seed", 42)
     augment = bool(context.run_config.get("data-augment", False))
-    cifar_stats = bool(context.run_config.get("cifar-stats", augment))
     weight_decay = float(context.run_config.get("weight-decay", 0.0))
-
-    trainloader, _, train_labels = load_cifar10_partition(
-        partition_id=partition_id,
-        num_partitions=num_partitions,
-        batch_size=batch_size,
-        alpha=alpha,
-        seed=seed,
-        augment=augment,
-        cifar_stats=cifar_stats,
-    )
+    trainloader, _, train_labels = _load_client_loaders(msg, context, augment=augment)
 
     extra_metrics = (
         signal_fn(model, trainloader, train_labels, context, device)
@@ -92,22 +118,7 @@ def standard_client_evaluate(
     model.load_state_dict(msg.content["arrays"].to_torch_state_dict())
     device = get_device()
 
-    partition_id = context.node_config["partition-id"]
-    num_partitions = context.node_config["num-partitions"]
-    batch_size = context.run_config["batch-size"]
-    alpha = context.run_config.get("dataset-alpha", 0.5)
-    seed = context.run_config.get("seed", 42)
-    augment = bool(context.run_config.get("data-augment", False))
-    cifar_stats = bool(context.run_config.get("cifar-stats", augment))
-    _, valloader, _ = load_cifar10_partition(
-        partition_id=partition_id,
-        num_partitions=num_partitions,
-        batch_size=batch_size,
-        alpha=alpha,
-        seed=seed,
-        augment=False,
-        cifar_stats=cifar_stats,
-    )
+    _, valloader, _ = _load_client_loaders(msg, context, augment=False)
 
     eval_loss, eval_acc = test_model(model, valloader, device)
     metrics = MetricRecord(

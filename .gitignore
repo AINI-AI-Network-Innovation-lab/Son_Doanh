@@ -18,7 +18,8 @@ myAlgo.md
 # Local paper PDFs (64MB)
 Algorithm/
 
-# Generated model checkpoints & outputs
+# Generated model checkpoints, caches & outputs
+data/
 final_model.pt
 *.pt
 *.pth

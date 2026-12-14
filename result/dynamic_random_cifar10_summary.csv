@@ -1,0 +1,8 @@
+rank,algorithm,group,final_acc,best_acc,final_loss,elapsed_sec
+1,FedLA,T1_Data_Label_Distribution,0.5312,0.5354,1.3003,93.71
+2,FedAvg,Baseline,0.5254,0.5304,1.3124,104.34
+3,FedImp,T1_Data_Label_Distribution,0.5086,0.5358,1.3628,93.05
+4,RegSimAgg,T5_Parameter_Cloud,0.2759,0.5033,2.2384,90.63
+5,FedAAW,T3_Pre_Update_Gradient,0.2152,0.4979,2.8582,124.74
+6,FedGBE,T2_Loss_Based,0.1901,0.48,3.414,109.77
+7,FedA2W,T2_Loss_Based,0.1881,0.4942,3.8362,91.54

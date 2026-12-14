@@ -1,0 +1,823 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Báo Cáo Phân Loại Các Phương Pháp Phân Chia Dữ Liệu Non-IID Trong Federated Learning</title>
+<style>
+  :root {
+    --bg: #F8FAFC;
+    --paper: #FFFFFF;
+    --ink: #1E293B;
+    --muted: #475569;
+    --faint: #64748B;
+    --line: #E2E8F0;
+    --primary: #1E3A8A;
+
+    /* Mã màu nhất quán theo loại Skew xuyên suốt báo cáo */
+    --c-iid: #475569;       --bg-iid: #F1F5F9;
+    --c-label: #2563EB;     --bg-label: #EFF6FF;
+    --c-qty: #7C3AED;       --bg-qty: #F5F3FF;
+    --c-feat: #0D9488;      --bg-feat: #F0FDFA;
+    --c-concept: #DC2626;   --bg-concept: #FEF2F2;
+    --c-organic: #D97706;   --bg-organic: #FFFBEB;
+    --c-struct: #0284C7;    --bg-struct: #F0F9FF;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  html { scroll-behavior: smooth; font-size: 14.8px; }
+  body {
+    margin: 0;
+    padding: 26px 14px 52px;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: 'Segoe UI Variable', 'SF Pro Text', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    line-height: 1.58;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .report-sheet {
+    max-width: 930px;
+    margin: 0 auto;
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 36px 44px;
+    box-shadow: 0 10px 30px -10px rgba(15, 23, 42, 0.08);
+  }
+
+  .report-header {
+    border-bottom: 2px solid var(--primary);
+    padding-bottom: 16px;
+    margin-bottom: 18px;
+  }
+  .kicker {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--c-label);
+    background: var(--bg-label);
+    padding: 3px 10px;
+    border-radius: 999px;
+    margin-bottom: 7px;
+  }
+  h1 {
+    margin: 0 0 6px;
+    font-size: clamp(22px, 2.7vw, 28px);
+    line-height: 1.22;
+    color: var(--primary);
+  }
+  .subtitle { margin: 0; font-size: 13.8px; color: var(--muted); }
+
+  .skew-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 12px 0 16px;
+    padding: 8px 11px;
+    background: #F8FAFC;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    align-items: center;
+    font-size: 11.6px;
+  }
+  .skew-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-weight: 700;
+    font-size: 11px;
+  }
+  .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+
+  .toc-box {
+    background: #F8FAFC;
+    border: 1px solid var(--line);
+    border-left: 4px solid var(--primary);
+    border-radius: 9px;
+    padding: 12px 16px;
+    margin-bottom: 22px;
+  }
+  .toc-title {
+    margin: 0 0 5px;
+    font-size: 12px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--primary);
+  }
+  .toc-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 3px 16px;
+    margin: 0;
+    padding-left: 18px;
+    font-size: 13px;
+  }
+  .toc-grid a { color: var(--c-label); text-decoration: none; font-weight: 600; }
+  .toc-grid a:hover { text-decoration: underline; }
+
+  h2 {
+    margin: 26px 0 10px;
+    padding-bottom: 5px;
+    border-bottom: 1.5px solid var(--line);
+    font-size: 18.8px;
+    color: var(--primary);
+  }
+  p { margin: 0 0 7px; }
+  ul, ol { margin: 2px 0 7px; padding-left: 19px; }
+  li { margin-bottom: 2.5px; }
+  code {
+    font-family: 'Cascadia Code', 'JetBrains Mono', Consolas, monospace;
+    font-size: 12px;
+    background: #F1F5F9;
+    color: #0F172A;
+    padding: 1px 5px;
+    border-radius: 4px;
+    border: 1px solid #E2E8F0;
+  }
+
+  .formula-line {
+    font-family: 'Cambria', Georgia, serif;
+    font-size: 13.8px;
+    background: #F8FAFC;
+    border-left: 3px solid var(--primary);
+    padding: 4px 10px;
+    margin: 4px 0 7px;
+    border-radius: 0 6px 6px 0;
+  }
+
+  .group-card {
+    border: 1px solid var(--line);
+    border-top-width: 4px;
+    border-radius: 10px;
+    padding: 12px 16px 10px;
+    margin-bottom: 12px;
+    background: #FFFFFF;
+  }
+  .group-card h3 {
+    margin: 0 0 6px;
+    font-size: 15.5px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .field-label { font-weight: 800; color: #0F172A; }
+  .two-col-list {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 9px;
+    margin: 4px 0 7px;
+  }
+  .mini-box {
+    background: #F8FAFC;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    padding: 7px 10px;
+    font-size: 13px;
+  }
+  .mini-box ul { margin: 2px 0 0; padding-left: 15px; }
+
+  .visual-box {
+    border: 1.5px solid #CBD5E1;
+    border-radius: 11px;
+    background: #FAFBFD;
+    padding: 12px 14px;
+    margin: 14px 0 20px;
+  }
+  .visual-title { font-size: 13.8px; font-weight: 800; color: var(--primary); margin: 0 0 7px; }
+  .visual-svg-wrap {
+    width: 100%;
+    overflow-x: auto;
+    background: #FFFFFF;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 7px;
+  }
+  .visual-caption {
+    margin: 7px 0 0;
+    font-size: 12.4px;
+    color: var(--muted);
+    background: #EFF6FF;
+    border-left: 3px solid var(--c-label);
+    padding: 5px 9px;
+    border-radius: 0 6px 6px 0;
+  }
+
+  .table-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    margin: 10px 0 16px;
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 12.8px; }
+  th {
+    background: #EFF6FF;
+    color: var(--primary);
+    font-weight: 800;
+    text-align: left;
+    padding: 7px 9px;
+    border-bottom: 1.5px solid #CBD5E1;
+  }
+  td { padding: 6.5px 9px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr:last-child td { border-bottom: none; }
+  tbody tr:hover { background: #F8FAFC; }
+
+  .tag {
+    display: inline-block;
+    padding: 1.5px 7px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .tag-low { background: #DCFCE7; color: #166534; }
+  .tag-med { background: #FEF3C7; color: #92400E; }
+  .tag-high { background: #FEE2E2; color: #991B1B; }
+  .tag-real-high { background: #DBEAFE; color: #1E40AF; }
+
+  .scenario-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin: 8px 0;
+  }
+  .scenario-card {
+    border: 1px solid var(--line);
+    border-left: 4px solid var(--primary);
+    border-radius: 8px;
+    padding: 8px 11px;
+    background: #F8FAFC;
+    font-size: 12.9px;
+  }
+  .scenario-card strong { color: var(--primary); }
+
+  .sources-list { font-size: 12.4px; color: var(--muted); columns: 2; column-gap: 20px; }
+  .sources-list li { break-inside: avoid; margin-bottom: 3.5px; }
+
+  @media screen and (max-width: 760px) {
+    body { padding: 10px 6px 28px; }
+    .report-sheet { padding: 16px 13px; }
+    .two-col-list, .scenario-grid { grid-template-columns: 1fr; }
+    .sources-list { columns: 1; }
+  }
+  @page { size: A4; margin: 11mm 12mm; }
+  @media print {
+    html { font-size: 11.2px; }
+    body { background: #FFFFFF; padding: 0; line-height: 1.42; }
+    .report-sheet { box-shadow: none; border: none; padding: 0; max-width: 100%; }
+    .two-col-list, .scenario-grid { grid-template-columns: 1fr 1fr; }
+    .group-card { padding: 7px 10px; margin-bottom: 7px; break-inside: avoid; }
+    .visual-box { padding: 8px 10px; margin: 8px 0 12px; break-inside: avoid; }
+    h2 { margin: 14px 0 6px; font-size: 14.5px; }
+  }
+</style>
+</head>
+<body>
+
+<article class="report-sheet">
+
+  <header class="report-header">
+    <span class="kicker">Báo cáo phân loại kỹ thuật · Đọc nhanh 10–15 phút</span>
+    <h1>Phân Loại Các Phương Pháp Phân Chia Dữ Liệu Non-IID Trong Federated Learning</h1>
+    <p class="subtitle">Cẩm nang hệ thống hóa 12 nhóm mô phỏng dữ liệu phân tán cho người mới vào Federated Learning (tổng hợp 100% từ tài liệu khảo sát).</p>
+  </header>
+
+  <div class="skew-legend">
+    <strong>Mã màu Skew:</strong>
+    <span class="skew-pill" style="background:var(--bg-iid);color:var(--c-iid);"><span class="dot" style="background:var(--c-iid);"></span>IID</span>
+    <span class="skew-pill" style="background:var(--bg-label);color:var(--c-label);"><span class="dot" style="background:var(--c-label);"></span>Label P(y)</span>
+    <span class="skew-pill" style="background:var(--bg-qty);color:var(--c-qty);"><span class="dot" style="background:var(--c-qty);"></span>Quantity |D_k|</span>
+    <span class="skew-pill" style="background:var(--bg-feat);color:var(--c-feat);"><span class="dot" style="background:var(--c-feat);"></span>Feature P(x)</span>
+    <span class="skew-pill" style="background:var(--bg-concept);color:var(--c-concept);"><span class="dot" style="background:var(--c-concept);"></span>Concept P(y|x)</span>
+    <span class="skew-pill" style="background:var(--bg-organic);color:var(--c-organic);"><span class="dot" style="background:var(--c-organic);"></span>Tự nhiên / Đa tầng / Động / OT</span>
+    <span class="skew-pill" style="background:var(--bg-struct);color:var(--c-struct);"><span class="dot" style="background:var(--c-struct);"></span>Cắt cột / Hạ tầng / Đồ thị &amp; Đa kênh</span>
+  </div>
+
+  <nav class="toc-box" aria-label="Mục lục">
+    <div class="toc-title">Mục Lục</div>
+    <ol class="toc-grid">
+      <li><a href="#phan-1">Phần 1. Bức tranh tổng quan</a></li>
+      <li><a href="#phan-2">Phần 2. Phân loại theo 12 nhóm</a></li>
+      <li><a href="#phan-3">Phần 3. Bảng so sánh tổng hợp</a></li>
+      <li><a href="#phan-4">Phần 4. Hướng dẫn chọn phương pháp</a></li>
+      <li><a href="#phan-5">Phần 5. Kết luận &amp; Nguồn</a></li>
+    </ol>
+  </nav>
+
+  <!-- PHẦN 1 -->
+  <section id="phan-1">
+    <h2>Phần 1. Bức tranh tổng quan</h2>
+
+    <p>Trong <strong>Federated Learning</strong> (FL — học liên kết), dữ liệu nằm riêng trên từng thiết bị hoặc bệnh viện nên luôn ở trạng thái <strong>Non-IID</strong> (không độc lập, không đồng phân phối). Vì nghiên cứu thường xuất phát từ tập chuẩn tập trung (như CIFAR-10), ta cần <strong>Data Partitioning</strong> (phân chia dữ liệu nhân tạo) để giả lập các kiểu lệch thực tế. Các đối sánh lớn (NIID-Bench, FLamby, FedArtML, FDS NeurIPS 2026) đều chỉ ra không thuật toán FL nào thắng trên mọi dạng Non-IID.</p>
+
+    <div class="formula-line"><em>P<sub>k</sub>(x, y) = P<sub>k</sub>(y)P<sub>k</sub>(x | y) = P<sub>k</sub>(x)P<sub>k</sub>(y | x)</em> — Phân phối tại client <em>k</em> tách thành tỷ lệ nhãn, đặc trưng đầu vào và quy tắc gán nhãn.</div>
+
+    <p>Bốn trục biến dạng cơ bản của <strong>Statistical Heterogeneity</strong> (bất đồng nhất thống kê) gồm: (1) <strong style="color:var(--c-label);">P<sub>k</sub>(y) — Label Skew</strong> (lệch tỷ lệ nhãn); (2) <strong style="color:var(--c-qty);">|D<sub>k</sub>| — Quantity Skew</strong> (lệch số lượng mẫu); (3) <strong style="color:var(--c-feat);">P<sub>k</sub>(x) — Feature Skew</strong> (lệch miền đặc trưng đầu vào); và (4) <strong style="color:var(--c-concept);">P<sub>k</sub>(y | x) — Concept Shift</strong> (cùng đầu vào nhưng khác nhãn đích).</p>
+
+    <div class="visual-box">
+      <div class="visual-title">VISUAL 1: Sơ đồ cây phân loại 12 nhóm phương pháp Data Partitioning theo loại Skew</div>
+      <div class="visual-svg-wrap">
+        <svg viewBox="0 0 880 415" style="width:100%;height:auto;display:block;" role="img" aria-label="Sơ đồ cây 12 nhóm phương pháp phân chia dữ liệu FL">
+          <rect x="10" y="176" width="142" height="62" rx="10" fill="#1E3A8A"/>
+          <text x="81" y="203" text-anchor="middle" font-size="11.8" font-weight="800" fill="#FFFFFF">Tập dữ liệu FL</text>
+          <text x="81" y="221" text-anchor="middle" font-size="10.5" fill="#BFDBFE">D → {D₁, …, D_K}</text>
+
+          <path d="M 152 194 C 182 194, 176 40, 204 40" fill="none" stroke="#475569" stroke-width="2"/>
+          <rect x="204" y="20" width="154" height="40" rx="8" fill="#F1F5F9" stroke="#475569" stroke-width="1.5"/>
+          <text x="281" y="44" text-anchor="middle" font-size="10.8" font-weight="800" fill="#475569">Đường cơ sở đồng nhất</text>
+          <line x1="358" y1="40" x2="390" y2="40" stroke="#475569" stroke-width="1.6"/>
+          <rect x="390" y="20" width="478" height="40" rx="8" fill="#F8FAFC" stroke="#94A3B8"/>
+          <text x="402" y="44" font-size="10.5" font-weight="700" fill="#334155">⚖️ Nhóm 1. IID Baseline (Balanced IID &amp; Unbalanced IID)</text>
+
+          <path d="M 152 203 C 184 203, 176 142, 204 142" fill="none" stroke="#2563EB" stroke-width="2"/>
+          <rect x="204" y="118" width="154" height="48" rx="8" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.5"/>
+          <text x="281" y="139" text-anchor="middle" font-size="10.8" font-weight="800" fill="#1E40AF">4 Trục Thống Kê Cốt Lõi</text>
+          <text x="281" y="155" text-anchor="middle" font-size="9.6" fill="#2563EB">(Cắt ngang dòng mẫu tĩnh)</text>
+
+          <path d="M 358 132 L 390 84" fill="none" stroke="#2563EB" stroke-width="1.6"/>
+          <rect x="390" y="68" width="478" height="29" rx="6" fill="#EFF6FF" stroke="#2563EB"/>
+          <text x="402" y="87" font-size="10.3" font-weight="700" fill="#1E40AF">🏷️ Nhóm 2. Label Distribution Skew — Lệch P_k(y) (Dirichlet, #C=k, Shards, Zipf, LT)</text>
+
+          <path d="M 358 138 L 390 119" fill="none" stroke="#7C3AED" stroke-width="1.6"/>
+          <rect x="390" y="104" width="478" height="29" rx="6" fill="#F5F3FF" stroke="#7C3AED"/>
+          <text x="402" y="123" font-size="10.3" font-weight="700" fill="#5B21B6">📊 Nhóm 3. Quantity Skew — Lệch cỡ mẫu |D_k| (Log-Normal, Min-Size-Dir, Power-Law)</text>
+
+          <path d="M 358 146 L 390 155" fill="none" stroke="#0D9488" stroke-width="1.6"/>
+          <rect x="390" y="140" width="478" height="29" rx="6" fill="#F0FDFA" stroke="#0D9488"/>
+          <text x="402" y="159" font-size="10.3" font-weight="700" fill="#115E59">🎨 Nhóm 4. Feature Distribution Skew — Lệch P_k(x) (Noise, Rotate, Multi-Domain, FDS)</text>
+
+          <path d="M 358 153 L 390 191" fill="none" stroke="#DC2626" stroke-width="1.6"/>
+          <rect x="390" y="176" width="478" height="29" rx="6" fill="#FEF2F2" stroke="#DC2626"/>
+          <text x="402" y="195" font-size="10.3" font-weight="700" fill="#991B1B">🔀 Nhóm 5. Concept Shift / Drift — Xung đột P_k(y|x) (Label Swap, Synthetic, FedNoisy)</text>
+
+          <path d="M 152 214 C 184 214, 176 268, 204 268" fill="none" stroke="#D97706" stroke-width="2"/>
+          <rect x="204" y="244" width="154" height="48" rx="8" fill="#FFFBEB" stroke="#D97706" stroke-width="1.5"/>
+          <text x="281" y="265" text-anchor="middle" font-size="10.8" font-weight="800" fill="#92400E">Tự Nhiên, Đa Tầng,</text>
+          <text x="281" y="281" text-anchor="middle" font-size="9.8" font-weight="700" fill="#B45309">Thời Gian &amp; Tối Ưu Mới</text>
+
+          <path d="M 358 256 L 390 227" fill="none" stroke="#D97706" stroke-width="1.6"/>
+          <rect x="390" y="212" width="478" height="29" rx="6" fill="#FFFBEB" stroke="#D97706"/>
+          <text x="402" y="231" font-size="10.3" font-weight="700" fill="#92400E">🌍 Nhóm 6. Natural / Realistic Partition (LEAF, FLAIR, S2 Grid, FLamby, FeTS)</text>
+
+          <path d="M 358 264 L 390 263" fill="none" stroke="#D97706" stroke-width="1.6"/>
+          <rect x="390" y="248" width="478" height="29" rx="6" fill="#FFFBEB" stroke="#D97706"/>
+          <text x="402" y="267" font-size="10.3" font-weight="700" fill="#92400E">🏛️ Nhóm 7. Hierarchical &amp; Client Clustering (Dirichlet 2 tầng, Siêu cụm SC-NIID)</text>
+
+          <path d="M 358 272 L 390 299" fill="none" stroke="#D97706" stroke-width="1.6"/>
+          <rect x="390" y="284" width="478" height="29" rx="6" fill="#FFFBEB" stroke="#D97706"/>
+          <text x="402" y="303" font-size="10.3" font-weight="700" fill="#92400E">⏱️ Nhóm 8. Temporal / Continual FL (FedWeIT, GLFC, FedDrift, Chu kỳ ngày-đêm)</text>
+
+          <path d="M 358 280 L 390 335" fill="none" stroke="#D97706" stroke-width="1.6"/>
+          <rect x="390" y="320" width="478" height="29" rx="6" fill="#FFFBEB" stroke="#D97706"/>
+          <text x="402" y="339" font-size="10.3" font-weight="700" fill="#92400E">🎯 Nhóm 10. Optimization / OT / Mixed-Skew (Hiệu chuẩn HD/EMD, Sinkhorn IPF)</text>
+
+          <path d="M 152 226 C 184 226, 176 378, 204 378" fill="none" stroke="#0284C7" stroke-width="2"/>
+          <rect x="204" y="354" width="154" height="48" rx="8" fill="#F0F9FF" stroke="#0284C7" stroke-width="1.5"/>
+          <text x="281" y="375" text-anchor="middle" font-size="10.8" font-weight="800" fill="#075985">Cắt Cột, Hạ Tầng &amp;</text>
+          <text x="281" y="391" text-anchor="middle" font-size="9.8" font-weight="700" fill="#0369A1">Cấu Trúc Đồ Thị / Đa Kênh</text>
+
+          <path d="M 358 368 L 390 366" fill="none" stroke="#0284C7" stroke-width="1.6"/>
+          <rect x="390" y="354" width="478" height="25" rx="6" fill="#F0F9FF" stroke="#0284C7"/>
+          <text x="402" y="370" font-size="10.3" font-weight="700" fill="#075985">🧱 Nhóm 9. Vertical FL &amp; FTL (Cắt dọc cột thuộc tính, VertiBench, giao mẫu hẹp)</text>
+
+          <path d="M 358 380 L 390 394" fill="none" stroke="#0284C7" stroke-width="1.6"/>
+          <rect x="390" y="382" width="234" height="26" rx="6" fill="#F0F9FF" stroke="#0284C7"/>
+          <text x="402" y="399" font-size="10.2" font-weight="700" fill="#075985">📡 Nhóm 11. Participation &amp; Infra</text>
+          <rect x="632" y="382" width="236" height="26" rx="6" fill="#F0F9FF" stroke="#0284C7"/>
+          <text x="644" y="399" font-size="10.2" font-weight="700" fill="#075985">🕸️ Nhóm 12. Graph &amp; Multimodal</text>
+        </svg>
+      </div>
+      <p class="visual-caption"><strong>Cách đọc hình này:</strong> Đọc từ trái sang phải để thấy cách 12 nhóm tách thành 4 nhánh màu: đường cơ sở IID (xám), 4 trục lệch thống kê đơn lẻ (xanh/tím/ngọc/đỏ), bối cảnh tự nhiên – đa tầng – động – tối ưu (cam), và cắt cột/hạ tầng/đồ thị/đa kênh (xanh dương).</p>
+    </div>
+  </section>
+
+  <!-- PHẦN 2 -->
+  <section id="phan-2">
+    <h2>Phần 2. Phân loại theo từng nhóm</h2>
+
+    <div class="group-card" style="border-top-color:var(--c-iid);">
+      <h3><span>⚖️ Nhóm 1: IID Baseline</span><span class="skew-pill" style="background:var(--bg-iid);color:var(--c-iid);">IID / Quantity thuần</span></h3>
+      <p><span class="field-label">Giải thích:</span> Trộn đều tập dữ liệu gốc rồi chia ngẫu nhiên để mọi client có tỷ lệ lớp giống hệt nhau. <em>Ví dụ:</em> Trộn đều thùng kẹo 10 vị rồi múc ra 5 túi — túi nào cũng đủ 10 vị (~10%/vị).</p>
+      <div class="formula-line"><em>P<sub>i</sub>(x, y) ≈ P<sub>j</sub>(x, y)</em> — Mọi client cùng lấy mẫu từ một phân phối xác suất chung.</div>
+      <p><span class="field-label">Các phương pháp tiêu biểu:</span><br>
+      • <strong>Balanced IID:</strong> Trộn đều <em>N</em> mẫu rồi cắt <em>K</em> phần bằng nhau.<br>
+      • <strong>Unbalanced IID (<code>iid-diff-quantity</code>):</strong> Rút cỡ mẫu lệch nhau trước, sau đó trộn đều và cắt tuần tự.</p>
+      <p><span class="field-label">Dùng Dirichlet không?</span> <strong>Một phần</strong> — Bản cân bằng không dùng, nhưng <code>Unbalanced IID</code> trong NIID-Bench dùng <code>Dir_K(β)</code> để rút cỡ mẫu.</p>
+      <div class="two-col-list">
+        <div class="mini-box"><span class="field-label">Ưu điểm:</span><ul><li>Tách chi phí huấn luyện nhiều bước cục bộ khỏi Non-IID.</li><li>Đo riêng trọng số cỡ mẫu (NIID-Bench <code>β=0.5</code>, 50 vòng: FedAvg giữ 72.0%, FedNova mặc định tụt còn 10.0%).</li></ul></div>
+        <div class="mini-box"><span class="field-label">Nhược điểm:</span><ul><li>Không đại diện cho dữ liệu thực địa.</li><li><code>IidPartitioner</code> (<code>flwr-datasets v0.6.1</code>) không tự trộn trước; quên <code>.shuffle()</code> dễ biến IID thành Non-IID cực đoan.</li></ul></div>
+      </div>
+      <p><span class="field-label">Khi nào nên dùng:</span> Luôn chạy đầu tiên làm mốc kiểm chuẩn (baseline) pipeline.<br>
+      <span class="field-label">Công cụ hỗ trợ:</span> <code>flwr-datasets</code>, <code>FedLab</code>, <code>NIID-Bench</code>.</p>
+    </div>
+
+    <div class="group-card" style="border-top-color:var(--c-label);">
+      <h3><span>🏷️ Nhóm 2: Label Distribution Skew</span><span class="skew-pill" style="background:var(--bg-label);color:var(--c-label);">Label Skew P(y)</span></h3>
+      <p><span class="field-label">Giải thích:</span> Đặc trưng từng lớp giống nhau ở mọi nơi, nhưng tỷ lệ lớp chênh lệch mạnh hoặc khuyết hẳn nhiều lớp (<strong>Missing Classes</strong>). <em>Ví dụ:</em> Điện thoại người ở phố toàn ảnh chó mèo, còn máy ảnh kiểm lâm toàn chim rừng.</p>
+      <div class="formula-line"><em>P<sub>i</sub>(y) ≠ P<sub>j</sub>(y)</em> với <em>P<sub>i</sub>(x | y) = P<sub>j</sub>(x | y)</em> — Tỷ lệ nhãn khác nhau nhưng hình thái mẫu trong mỗi nhãn không đổi.</div>
+      <p><span class="field-label">Các phương pháp tiêu biểu:</span><br>
+      • <strong>Class-wise Dirichlet:</strong> Rút <code>Dir_K(α·1_K)</code> chia từng lớp cho <em>K</em> clients (kèm lệch cỡ mẫu phụ sinh).<br>
+      • <strong>Client-wise / Inner Dirichlet:</strong> Khóa cỡ mẫu trước rồi rút tỷ lệ lớp <code>Dir_C(α·1_C)</code> hoặc <code>Dir_C(αp)</code>.<br>
+      • <strong>Fixed-Class (<code>#C = k</code>):</strong> Ép cứng mỗi client chỉ có <em>k</em> lớp, vắng mặt <em>C − k</em> lớp còn lại.<br>
+      • <strong>Shard-based:</strong> Sắp mẫu theo nhãn, cắt <em>S = K·s</em> mảnh bằng nhau rồi phát <em>s</em> mảnh/client.<br>
+      • <strong>Power-Law / Zipf:</strong> Hoán vị thứ hạng lớp mỗi client rồi chia tỷ lệ theo lũy thừa <em>r<sup>−s</sup></em>.<br>
+      • <strong>Global Long-Tailed + Dirichlet:</strong> Cắt đuôi dài kho tổng theo hệ số <code>IF ∈ {10, 50, 100}</code> rồi chia bằng Dirichlet.</p>
+      <p><span class="field-label">Dùng Dirichlet không?</span> <strong>Một phần</strong> — Ba cách (Class-wise, Client-wise, Long-Tailed) dùng Dirichlet; ba cách (<code>#C=k</code>, <code>Shards</code>, <code>Zipf</code>) không dùng.</p>
+      <div class="two-col-list">
+        <div class="mini-box"><span class="field-label">Ưu điểm:</span><ul><li>Chỉnh độ lệch gọn bằng một tham số (<code>α</code>, <code>k</code>, <code>s</code>).</li><li>Gây trôi dạt bộ phân loại mạnh (<code>#C=2</code> làm FedAvg giảm chính xác nặng hơn <code>Dir(0.5)</code>).</li></ul></div>
+        <div class="mini-box"><span class="field-label">Nhược điểm:</span><ul><li><code>Class-wise Dirichlet</code> trộn lẫn lệch cỡ mẫu và nhảy độ khó khi đổi số lớp <em>C</em>.</li><li><code>#C=k</code> và <code>Shards</code> cứng nhắc; chế độ <code>random</code> dễ sót lớp toàn cục khi <em>K</em> nhỏ.</li></ul></div>
+      </div>
+      <p><span class="field-label">Khi nào nên dùng:</span> Đo độ bền với lệch nhãn (<code>Inner Dirichlet</code>) hoặc khuyết lớp cực đoan (<code>#C=2</code>, <code>first-deterministic</code>).<br>
+      <span class="field-label">Công cụ hỗ trợ:</span> <code>flwr-datasets</code>, <code>FedLab</code>, <code>NIID-Bench</code>.</p>
+    </div>
+
+    <div class="group-card" style="border-top-color:var(--c-qty);">
+      <h3><span>📊 Nhóm 3: Quantity Skew</span><span class="skew-pill" style="background:var(--bg-qty);color:var(--c-qty);">Quantity Skew |D_k|</span></h3>
+      <p><span class="field-label">Giải thích:</span> Điều khiển riêng quy mô mẫu lớn nhỏ của từng client, làm số bước cập nhật SGD cục bộ mất đồng bộ (gây <em>objective inconsistency</em>). <em>Ví dụ:</em> Siêu thị lớn có 50.000 hóa đơn/tháng, tiệm nhỏ chỉ có 100 hóa đơn.</p>
+      <div class="formula-line"><em>|D<sub>i</sub>| ≠ |D<sub>j</sub>|</em> với <em>∑<sub>k</sub> |D<sub>k</sub>| = N</em> — Tổng số mẫu giữa các client chênh lệch theo hàm xác suất hoặc tất định.</div>
+      <p><span class="field-label">Các phương pháp tiêu biểu:</span><br>
+      • <strong>Log-Normal Split:</strong> Rút cỡ mẫu từ <code>Log-N(0, σ²)</code> tạo đuôi lệch phải mượt, luôn dương.<br>
+      • <strong>Dirichlet Quantity &amp; Min-Size-Dirichlet:</strong> Chia cỡ mẫu theo <code>Dir_K(β)</code> (bản Min-Size gán trước sàn <em>n<sub>min</sub></em>).<br>
+      • <strong>Power-Law / Zipf Split:</strong> Cấp mẫu theo lũy thừa <em>k<sup>−s</sup></em> tạo vài "siêu client" nắm phần lớn mẫu.<br>
+      • <strong>Deterministic ID-to-Size:</strong> Gán cỡ mẫu tất định theo ID client (<em>k</em>, <em>k²</em>, <em>exp(k)</em>).</p>
+      <p><span class="field-label">Dùng Dirichlet không?</span> <strong>Một phần</strong> — Chỉ nhánh <code>Dirichlet Quantity / Min-Size-Dirichlet</code> dùng <code>Dir_K(β)</code>; các nhánh khác không dùng.</p>
+      <div class="two-col-list">
+        <div class="mini-box"><span class="field-label">Ưu điểm:</span><ul><li><code>Log-Normal</code> hiếm khi ép client về 0 mẫu dù <em>K</em> lớn.</li><li><code>Power-Law</code> khớp sát mạng xã hội thật như Reddit, Sent140 (<code>std/mean</code> cao 1.65–1.98).</li></ul></div>
+        <div class="mini-box"><span class="field-label">Nhược điểm:</span><ul><li><code>Dirichlet Quantity</code> gốc dễ sinh client 0 mẫu; đặt ngưỡng <em>n<sub>min</sub></em> làm giới hạn trần độ lệch Hellinger.</li><li>Hàm tất định gắn cỡ theo ID nên phải lấy mẫu client ngẫu nhiên độc lập ID.</li></ul></div>
+      </div>
+      <p><span class="field-label">Khi nào nên dùng:</span> Khảo sát chênh lệch quy mô mẫu hoặc ghép với <code>Inner Dirichlet</code> để tách hai trục độc lập.<br>
+      <span class="field-label">Công cụ hỗ trợ:</span> <code>FedLab</code>, <code>FedArtML</code>, <code>flwr-datasets</code>.</p>
+    </div>
+
+    <div class="group-card" style="border-top-color:var(--c-feat);">
+      <h3><span>🎨 Nhóm 4: Feature Distribution Skew</span><span class="skew-pill" style="background:var(--bg-feat);color:var(--c-feat);">Feature Skew P(x)</span></h3>
+      <p><span class="field-label">Giải thích:</span> Tỷ lệ các lớp có thể cân bằng hoàn hảo, nhưng độ sáng, góc chụp hoặc miền biểu diễn đầu vào khác nhau (gây lệch tầng <strong>Batch Normalization</strong>). <em>Ví dụ:</em> Năm bệnh viện cùng tỷ lệ bệnh phổi nhưng dùng máy chụp X-quang khác hãng.</p>
+      <div class="formula-line"><em>P<sub>i</sub>(x) ≠ P<sub>j</sub>(x)</em> hoặc <em>P<sub>i</sub>(x | y) ≠ P<sub>j</sub>(x | y)</em> — Phân phối đặc trưng đầu vào biến thiên dù quy tắc nhãn giữ nguyên.</div>
+      <p><span class="field-label">Các phương pháp tiêu biểu:</span><br>
+      • <strong>Gaussian Noise:</strong> Cộng nhiễu chuẩn tăng dần theo chỉ số client <em>σ · (i / K)</em>.<br>
+      • <strong>Rotation / Augmentation:</strong> Xoay ảnh cục bộ theo <em>G</em> cụm góc (0°, 90°, 180°, 270°).<br>
+      • <strong>Multi-Domain Split:</strong> Gán mỗi miền ảnh thật (Digits-Five, PACS, DomainNet) cho từng silo/nhóm client.<br>
+      • <strong>FCUBE / Synthetic(0, β):</strong> Chia các góc phần tám 3D đối xứng tâm hoặc dịch tâm đặc trưng Gaussian.<br>
+      • <strong>Continuous &amp; Hist-Dirichlet:</strong> Cắt hoặc chia giỏ theo thuộc tính liên tục sẵn có mà giữ sạch dữ liệu gốc.<br>
+      • <strong>Label-Free Embedding (FDS, NeurIPS 2026):</strong> Phân cụm nhúng DINOv2+UMAP hoặc VLM+LLM rồi gán qua Dirichlet không cần nhãn.</p>
+      <p><span class="field-label">Dùng Dirichlet không?</span> <strong>Một phần</strong> — Cộng nhiễu, xoay ảnh và FCUBE không dùng; riêng <code>Hist-Dirichlet</code> và <code>FDS</code> dùng Dirichlet để phân bổ các giỏ/cụm đặc trưng.</p>
+      <div class="two-col-list">
+        <div class="mini-box"><span class="field-label">Ưu điểm:</span><ul><li><code>Hist-Dirichlet</code> trên ECG PhysioNet 2020 tạo độ lệch cao hơn 48% so với nhiễu Gaussian và chỉ lệch 2% F1 so với chia viện thật.</li><li><code>FDS</code> dùng được cho Segmentation/Detection/SSL; trên Tiny-ImageNet (<em>K=10</em>), Geometric FDS giảm 9.79 điểm % — nặng gấp &gt;3 lần <code>Label Dir(0.1)</code> (-3.07 điểm %).</li></ul></div>
+        <div class="mini-box"><span class="field-label">Nhược điểm:</span><ul><li>Nhiễu Gaussian làm bẩn ảnh; xoay 180° trên MNIST biến '6' thành '9' nhưng giữ nhãn '6' (trượt sang Concept Shift).</li><li>Tập đa miền có ít miền gốc (4–6 miền); <code>FDS</code> tốn chi phí tiền xử lý nhúng.</li></ul></div>
+      </div>
+      <p><span class="field-label">Khi nào nên dùng:</span> Kiểm tra tầng BatchNorm, tổng quát hóa đa miền hoặc tác vụ không có nhãn đơn cấp mẫu.<br>
+      <span class="field-label">Công cụ hỗ trợ:</span> <code>siomvas/FDS</code>, <code>flwr-datasets</code>, <code>FedArtML</code>.</p>
+    </div>
+
+    <div class="group-card" style="border-top-color:var(--c-concept);">
+      <h3><span>🔀 Nhóm 5: Concept Shift / Drift</span><span class="skew-pill" style="background:var(--bg-concept);color:var(--c-concept);">Concept Shift P(y|x)</span></h3>
+      <p><span class="field-label">Giải thích:</span> Cùng một đặc trưng đầu vào <em>x</em> nhưng các client lại gán nhãn <em>y</em> trái ngược hoặc nhiễu nhãn khác nhau, khiến một mô hình chung đơn lẻ không thể tối ưu cho tất cả. <em>Ví dụ:</em> Cùng món ăn cay, nhóm miền Trung gán nhãn "Ngon", nhóm không ăn cay gán nhãn "Không hợp".</p>
+      <div class="formula-line"><em>P<sub>i</sub>(y | x) ≠ P<sub>j</sub>(y | x)</em> với <em>P<sub>i</sub>(x) ≈ P<sub>j</sub>(x)</em> — Cùng phân bố đầu vào nhưng ánh xạ sang nhãn xung đột nhau.</div>
+      <p><span class="field-label">Các phương pháp tiêu biểu:</span><br>
+      • <strong>Cluster Label Swapping:</strong> Chia client thành <em>M</em> cụm rồi đảo nhãn một số cặp lớp trên từng cụm.<br>
+      • <strong>Parametric Boundary Shift (<code>Synthetic(α, β)</code>, α &gt; 0):</strong> Rút trọng số phân lớp tuyến tính riêng theo phương sai chuẩn <em>α</em>.<br>
+      • <strong>SFDL &amp; FedNoisy:</strong> Giữ đều cụm đặc trưng nhưng làm lệch nhãn theo Wasserstein, hoặc tiêm tỷ lệ lỗi nhãn <em>η<sub>k</sub></em> khác nhau.</p>
+      <p><span class="field-label">Dùng Dirichlet không?</span> <strong>Không</strong> — Dùng hoán vị nhãn, biến chuẩn Gaussian (<em>α</em> ở đây là phương sai Gaussian), khoảng cách Wasserstein và ma trận nhiễu.</p>
+      <div class="two-col-list">
+        <div class="mini-box"><span class="field-label">Ưu điểm:</span><ul><li>Bài test chuẩn cho <strong>Clustered FL</strong> và <strong>Personalized FL</strong>.</li><li><code>FedNoisy</code> tái hiện sát nhãn lỗi thực địa làm thất bại mẹo lọc loss nhỏ.</li></ul></div>
+        <div class="mini-box"><span class="field-label">Nhược điểm:</span><ul><li>Đảo nhãn cứng không hợp để chấm điểm Global FL đơn mô hình.</li><li><code>Synthetic(α, β)</code> chỉ có ranh giới tuyến tính (lưu ý <code>Synthetic(0,0)</code> vẫn rút mô hình riêng nên khác <code>Synthetic IID</code>).</li></ul></div>
+      </div>
+      <p><span class="field-label">Khi nào nên dùng:</span> Phát triển FL phân cụm, FL cá nhân hóa hoặc học chống nhiễu nhãn.<br>
+      <span class="field-label">Công cụ hỗ trợ:</span> <code>FedNoisy</code>, <code>LEAF / flwrlabs/synthetic</code>, <code>microsoft/FedDrift</code>.</p>
+    </div>
+
+    <div class="group-card" style="border-top-color:var(--c-organic);">
+      <h3><span>🌍 Nhóm 6: Natural / Realistic Partition</span><span class="skew-pill" style="background:var(--bg-organic);color:var(--c-organic);">Đa chiều nguồn thật</span></h3>
+      <p><span class="field-label">Giải thích:</span> Giữ nguyên mỗi người dùng, mỗi ô địa lý hoặc mỗi bệnh viện thật làm một client, bảo toàn tổ hợp lệch nhãn + đặc trưng + quy mô ngoài đời. <em>Ví dụ:</em> Gom chữ viết tay theo đúng tác giả, hoặc giữ hồ sơ bệnh án tại đúng bệnh viện thu thập.</p>
+      <div class="formula-line"><em>D<sub>k</sub> = {(x, y) ∈ D : entity_id(x) = k}</em> — Phân vùng trực tiếp theo khóa định danh thực thể vật lý.</div>
+      <p><span class="field-label">Các phương pháp tiêu biểu:</span><br>
+      • <strong>User/Author Keyed:</strong> Chia theo <code>user_id / annotator_id</code> (LEAF, FLAIR, Landmarks-160k, FedScale, FedLLM-Bench).<br>
+      • <strong>Geo-Spatial S2 Grid:</strong> Chia tư lưới GPS S2 theo <em>N<sub>max</sub></em> (iNaturalist-Geo từ 11 đến 3.606 clients) hoặc bẫy ảnh WILDS.<br>
+      • <strong>Multi-Hospital / Scanner Split:</strong> Chia theo bệnh viện/máy quét (FLamby, Camelyon17) hoặc tách thêm theo kích thước u (FeTS++ từ 23 lên 33 clients).</p>
+      <p><span class="field-label">Dùng Dirichlet không?</span> <strong>Không</strong> — Chia hoàn toàn theo khóa người dùng, lưới tọa độ GPS hoặc metadata bệnh viện thật.</p>
+      <div class="two-col-list">
+        <div class="mini-box"><span class="field-label">Ưu điểm:</span><ul><li>Độ tin cậy thực tiễn cao nhất cho triển khai sản phẩm và quyền riêng tư cấp người dùng.</li><li>Phản ánh đúng lệch quy mô thực (ở FLamby, bệnh viện số 1 chiếm 53.4% mẫu Fed-ISIC2019 và 55.0% mẫu Fed-IXI).</li></ul></div>
+        <div class="mini-box"><span class="field-label">Nhược điểm:</span><ul><li>Không cô lập riêng được từng chiều skew đơn lẻ (trừ lưới S2 chỉnh được <em>N<sub>max</sub></em>).</li><li>Ảnh y tế 3D rất nặng (50GB–850GB) kèm thủ tục bản quyền.</li></ul></div>
+      </div>
+      <p><span class="field-label">Khi nào nên dùng:</span> Bắt buộc làm bài kiểm định thực tế cuối cùng (FLamby/FeTS cho Cross-Silo; LEAF/FLAIR/FedScale cho Cross-Device).<br>
+      <span class="field-label">Công cụ hỗ trợ:</span> <code>FLamby</code>, <code>LEAF / flwr-datasets</code>, <code>WILDS / FedLLM-Bench</code>.</p>
+    </div>
+
+    <div class="group-card" style="border-top-color:var(--c-organic);">
+      <h3><span>🏛️ Nhóm 7: Hierarchical &amp; Client Clustering</span><span class="skew-pill" style="background:var(--bg-organic);color:var(--c-organic);">Lệch liên cụm &amp; nội cụm</span></h3>
+      <p><span class="field-label">Giải thích:</span> Đặt client vào cây đa tầng (Cloud → Trạm biên Edge → Thiết bị) hoặc tách các siêu cụm lớp xa nhau về hình học, tạo đồng thời độ lệch liên cụm và nội cụm. <em>Ví dụ:</em> Các Sở Giáo dục tỉnh mạnh môn khác nhau, và từng trường trong tỉnh lại chuyên một khối riêng.</p>
+      <div class="formula-line"><em>p<sup>(edge)</sup> ~ Dir<sub>M</sub>(α<sub>server</sub>), &nbsp; p<sup>(client|m)</sup> ~ Dir(α<sub>client</sub>)</em> — Phân bổ hai tầng nối tiếp từ tổng xuống trạm biên rồi xuống thiết bị.</div>
+      <p><span class="field-label">Các phương pháp tiêu biểu:</span><br>
+      • <strong>Two-Level Hierarchical Dirichlet:</strong> Chia về <em>M</em> trạm biên bằng <code>Dir(α_server)</code>, rồi chia cho máy con bằng <code>Dir(α_client)</code>.<br>
+      • <strong>Subspace-Angle Super-Cluster (SC-NIID):</strong> Dùng SVD đo góc không gian con gom siêu cụm lớp tách biệt (như Động vật vs. Phương tiện).</p>
+      <p><span class="field-label">Dùng Dirichlet không?</span> <strong>Một phần</strong> — Bản 2 tầng dùng hoàn toàn Dirichlet; còn <code>SC-NIID</code> tách siêu cụm bằng SVD trước rồi chia nội cụm bằng <code>Dir(β)</code> hoặc cố định số lớp.</p>
+      <div class="two-col-list">
+        <div class="mini-box"><span class="field-label">Ưu điểm:</span><ul><li>Bắt buộc cho <strong>Hierarchical FL</strong> (chia 1 tầng rồi gom ngẫu nhiên về trạm sẽ tự triệt tiêu lệch liên trạm).</li><li><code>SC-NIID</code> gây sụt giảm FedAvg nặng hơn rõ rệt so với Dirichlet phẳng.</li></ul></div>
+        <div class="mini-box"><span class="field-label">Nhược điểm:</span><ul><li>Khi cả hai <code>α ≤ 0.1</code>, nhân phương sai 2 tầng rất dễ sinh máy con rỗng mẫu.</li><li><code>SC-NIID</code> thiên về kịch bản đối kháng cực đoan hơn là tự nhiên.</li></ul></div>
+      </div>
+      <p><span class="field-label">Khi nào nên dùng:</span> Nghiên cứu FL điện toán biên 3 tầng hoặc thử thách giới hạn phân cụm.<br>
+      <span class="field-label">Công cụ hỗ trợ:</span> <code>MMorafah/FL-SC-NIID</code>, codebase <code>HierFAVG / Fed-BAC</code>, <code>flwr-datasets</code>.</p>
+    </div>
+
+    <div class="group-card" style="border-top-color:var(--c-organic);">
+      <h3><span>⏱️ Nhóm 8: Temporal / Online / Continual FL</span><span class="skew-pill" style="background:var(--bg-organic);color:var(--c-organic);">Biến động theo thời gian t</span></h3>
+      <p><span class="field-label">Giải thích:</span> Dữ liệu biến động theo vòng lặp <em>t</em>: lớp mới xuất hiện, khái niệm trôi dạt hoặc nhóm máy luân phiên theo giờ giấc, gây quên kiến thức cũ (<strong>Catastrophic Forgetting</strong>). <em>Ví dụ:</em> App bán lẻ học hàng mới theo mùa, còn điện thoại chỉ cắm sạc huấn luyện ban đêm theo múi giờ.</p>
+      <div class="formula-line"><em>P<sub>k</sub><sup>(t)</sup>(x, y) ≠ P<sub>k</sub><sup>(t+Δt)</sup>(x, y)</em> hoặc <em>q<sub>k</sub>(t)</em> tuần hoàn chu kỳ <em>T</em> — Phân phối dữ liệu hoặc tập máy trực tuyến đổi theo thời gian.</div>
+      <p><span class="field-label">Các phương pháp tiêu biểu:</span><br>
+      • <strong>Task-IL &amp; Class-IL (FedWeIT, GLFC):</strong> Mở lớp mới qua <em>T</em> pha rời nhau trên 3 nhóm client động (cũ, nền, mới).<br>
+      • <strong>Staggered Drift &amp; Round-wise Dir:</strong> Khái niệm mới lan lệch pha giữa các client (FedDrift, Flash) hoặc nạp mẫu mới theo <code>Dir_K(ψ)</code>.<br>
+      • <strong>Diurnal / Semi-Cyclic Shift:</strong> Luân phiên khối client ngày/đêm <code>A → B → A → B</code> hoặc hàm trộn tuần hoàn <em>q(t)</em>.</p>
+      <p><span class="field-label">Dùng Dirichlet không?</span> <strong>Một phần</strong> — <code>GLFC</code> và <code>Round-wise Dir</code> dùng Dirichlet trong từng pha/vòng, còn trôi dạt khái niệm và chu kỳ ngày–đêm dùng lịch thời gian.</p>
+      <div class="two-col-list">
+        <div class="mini-box"><span class="field-label">Ưu điểm:</span><ul><li>Lộ rõ sự sụp đổ của phân cụm tĩnh khi khái niệm dịch chuyển.</li><li>Tái tạo đúng sóng dao động loss hàng ngày trên hệ thống sản xuất Google.</li></ul></div>
+        <div class="mini-box"><span class="field-label">Nhược điểm:</span><ul><li>Nhiều thiết lập cơ bản vẫn giả định client chuyển pha đồng bộ.</li><li>Chu kỳ ngày–đêm cần hàng trăm đến hàng nghìn vòng lặp để đánh giá hội tụ.</li></ul></div>
+      </div>
+      <p><span class="field-label">Khi nào nên dùng:</span> Nghiên cứu học liên tục liên kết (FCL), luồng trực tuyến hoặc lập lịch theo múi giờ.<br>
+      <span class="field-label">Công cụ hỗ trợ:</span> <code>microsoft/FedDrift</code>, <code>wyjeong/FedWeIT</code>, <code>conditionWang/FCIL</code>.</p>
+    </div>
+
+    <div class="group-card" style="border-top-color:var(--c-struct);">
+      <h3><span>🧱 Nhóm 9: Vertical FL &amp; Federated Transfer Learning</span><span class="skew-pill" style="background:var(--bg-struct);color:var(--c-struct);">Cắt dọc cột thuộc tính ℱ_k</span></h3>
+      <p><span class="field-label">Giải thích:</span> Các tổ chức chung danh sách người dùng (khớp ID qua <em>PSI</em>) nhưng cắt dọc bảng dữ liệu theo cột thuộc tính; chỉ <strong>Active Party</strong> giữ cột nhãn. <em>Ví dụ:</em> Cùng một khách hàng, ngân hàng giữ cột thu nhập, còn sàn thương mại điện tử giữ cột lịch sử mua sắm.</p>
+      <div class="formula-line"><em>ℱ = ⋃<sub>k=1..M</sub> ℱ<sub>k</sub></em> (hoặc giao hẹp cả mẫu lẫn cột trong FTL) — Không gian thuộc tính bị cắt dọc cho <em>M</em> bên.</div>
+      <p><span class="field-label">Các phương pháp tiêu biểu:</span><br>
+      • <strong>Even &amp; Size-based Column Split:</strong> Tách riêng cột nhãn rồi cắt dọc đều hoặc theo tỷ lệ các cột đặc trưng.<br>
+      • <strong>Shapley-Importance &amp; Correlation Split (VertiBench):</strong> Chia cột theo độ lệch tầm quan trọng Shapley hoặc tương quan liên bên.<br>
+      • <strong>Partial Sample-Feature Overlap (FTL / Hybrid FL):</strong> Chỉ trùng một tập nhỏ người dùng và khác cả không gian cột.</p>
+      <p><span class="field-label">Dùng Dirichlet không?</span> <strong>Một phần</strong> — Cắt cột đều và FTL không dùng; riêng <code>ImportanceSplitter</code> của <code>VertiBench</code> dùng Dirichlet để chia tầm quan trọng Shapley.</p>
+      <div class="two-col-list">
+        <div class="mini-box"><span class="field-label">Ưu điểm:</span><ul><li>Chuẩn hóa hợp tác liên doanh nghiệp cùng khách hàng khác nghiệp vụ.</li><li><code>VertiBench</code> đo lường chặt chẽ sự lệch giá trị thông tin trong VFL.</li></ul></div>
+        <div class="mini-box"><span class="field-label">Nhược điểm:</span><ul><li>Cắt cột ngẫu nhiên san phẳng tầm quan trọng thông tin phi thực tế.</li><li>Tối ưu cột chậm khi số chiều <em>d</em> lớn; FTL thiếu thư viện benchmark chuẩn.</li></ul></div>
+      </div>
+      <p><span class="field-label">Khi nào nên dùng:</span> Nghiên cứu kiến trúc Vertical FL / SplitNN hoặc chuyển giao liên miền (FTL).<br>
+      <span class="field-label">Công cụ hỗ trợ:</span> <code>vertibench</code>, <code>flwr-datasets</code>, <code>FATE</code>.</p>
+    </div>
+
+    <div class="group-card" style="border-top-color:var(--c-organic);">
+      <h3><span>🎯 Nhóm 10: Optimization / OT / Mixed-Skew mới</span><span class="skew-pill" style="background:var(--bg-organic);color:var(--c-organic);">Hiệu chuẩn Metric &amp; Sinkhorn OT</span></h3>
+      <p><span class="field-label">Giải thích:</span> Thế hệ công cụ 2024–2026 dùng tối ưu hóa để ép phân vùng khớp đúng mốc khoảng cách chuẩn, hoặc cân bằng ma trận hai chiều để mọi client bằng cỡ mẫu nhau tuyệt đối. <em>Ví dụ:</em> Máy chia bài tự cân chỉnh sao cho ai cũng cầm đúng 13 lá nhưng độ lệch chất bài đạt chuẩn độ khó đặt trước.</p>
+      <div class="formula-line"><em>M<sub>s,k</sub> ← M<sub>s,k</sub>(N'/S)/∑<sub>j</sub>M<sub>s,j</sub></em> rồi chuẩn hóa cột <em>(N'/K)/∑<sub>i</sub>M<sub>i,k</sub></em> — Lặp Sinkhorn-Knopp cân bằng hàng và cột dưới 10 bước.</div>
+      <p><span class="field-label">Các phương pháp tiêu biểu:</span><br>
+      • <strong>Metric-Targeted Partitioning:</strong> Dò <code>α</code> khớp mốc <strong>Hellinger Distance</strong> (<code>HD ∈ [0, 1]</code>), <code>JSD</code> hoặc <code>EMD ∈ [0, 2]</code>.<br>
+      • <strong>Dirichlet-Sinkhorn (IPF / DSCA, 2026):</strong> Cân bằng ma trận song ngẫu nhiên dùng hết 100% mẫu với cỡ client bằng nhau chính xác.<br>
+      • <strong>Multi-Axis Mixed-Skew:</strong> Ghép hai tham số trực giao (<code>Log-N(0, σ²) × Client-wise Dir_C(α)</code>) hoặc tương quan giả <code>FedDiverse</code>.</p>
+      <p><span class="field-label">Dùng Dirichlet không?</span> <strong>Một phần</strong> — Hầu hết nâng cấp trên nền Dirichlet (hiệu chuẩn HD, Sinkhorn, Unbalanced Dirichlet), trừ nhánh tương quan giả <code>FedDiverse</code>.</p>
+      <div class="two-col-list">
+        <div class="mini-box"><span class="field-label">Ưu điểm:</span><ul><li><code>HD</code> không bão hòa sớm như <code>JSD</code>, giúp so sánh công bằng giữa các tập khác số lớp <em>C</em>.</li><li><code>Sinkhorn</code> xóa sạch lệch cỡ mẫu lẫn lỗi thứ tự lớp; <code>Mixed-Skew</code> giúp thí nghiệm nhân tố chuẩn.</li></ul></div>
+        <div class="mini-box"><span class="field-label">Nhược điểm:</span><ul><li>Tính <code>HD/JSD</code> trên đặc trưng nhiều chiều phụ thuộc độ chia giỏ.</li><li><code>Sinkhorn</code> mới ra năm 2026 nên chưa tích hợp sẵn vào Flower/FedLab (tự cài ~15 dòng NumPy).</li></ul></div>
+      </div>
+      <p><span class="field-label">Khi nào nên dùng:</span> So sánh xuyên dataset theo <code>HD</code>, cần lệch nhãn đẳng kích thước sạch, hoặc quét độc lập 2 trục nhãn – cỡ mẫu.<br>
+      <span class="field-label">Công cụ hỗ trợ:</span> <code>FedArtML</code>, <code>FedLab</code>, codebase <code>DSCA</code>.</p>
+    </div>
+
+    <div class="group-card" style="border-top-color:var(--c-struct);">
+      <h3><span>📡 Nhóm 11: Participation &amp; Hạ tầng liên kết</span><span class="skew-pill" style="background:var(--bg-struct);color:var(--c-struct);">Lệch phân phối hiệu dụng P̃^(t)</span></h3>
+      <p><span class="field-label">Giải thích:</span> Dữ liệu trên đĩa không đổi, nhưng việc chỉ gọi một phần nhỏ máy mỗi vòng và rớt các máy yếu (<strong>Stragglers</strong>) làm méo phân phối thực tế server nhận được. <em>Ví dụ:</em> Khảo sát toàn quốc nhưng chỉ thu phiếu qua mạng cáp quang khiến nhóm vùng sóng yếu bị bỏ sót có hệ thống.</p>
+      <div class="formula-line"><em>P̃<sup>(t)</sup>(x, y) = ∑<sub>k ∈ S<sub>t</sub></sub> w<sub>k</sub><sup>(t)</sup> P<sub>k</sub>(x, y)</em> — Phân phối hiệu dụng vòng <em>t</em> phụ thuộc tập máy <em>S<sub>t</sub></em> gửi cập nhật thành công.</div>
+      <p><span class="field-label">Các phương pháp tiêu biểu:</span><br>
+      • <strong>Partial Participation:</strong> Lấy mẫu tỷ lệ nhỏ <em>C ∈ (0, 1]</em> client/vòng làm giảm mạnh entropy nhãn mỗi vòng.<br>
+      • <strong>Straggler Simulation (FedProx):</strong> Ép 0%, 50%, 90% máy thành máy chậm chạy thiếu epoch hoặc bị loại bỏ.<br>
+      • <strong>Device/Network Trace Coupling (FedScale):</strong> Gắn client với tốc độ máy, băng thông MobiPerf và 180 triệu bản ghi sạc pin.</p>
+      <p><span class="field-label">Dùng Dirichlet không?</span> <strong>Không</strong> — Vận hành ở tầng chọn mẫu hệ thống và vết mạng/pin, không chia lại dữ liệu trên đĩa.</p>
+      <div class="two-col-list">
+        <div class="mini-box"><span class="field-label">Ưu điểm:</span><ul><li>Tái hiện tương quan thực tế giữa cấu hình máy với nhân khẩu học người dùng.</li><li>Kiểm tra sức chịu đựng khi nhiều máy rớt mạng hoặc cập nhật dở dang.</li></ul></div>
+        <div class="mini-box"><span class="field-label">Nhược điểm:</span><ul><li>Trộn yếu tố hạ tầng nên khó tách riêng độ lệch thống kê thuần túy.</li><li>Đòi hỏi dữ liệu vết (trace) phần cứng và bộ giả lập runtime.</li></ul></div>
+      </div>
+      <p><span class="field-label">Khi nào nên dùng:</span> Đánh giá Cross-Device FL quy mô lớn (<em>K ≥ 100</em>) tham gia một phần trong mạng di động yếu.<br>
+      <span class="field-label">Công cụ hỗ trợ:</span> <code>FedScale Runtime</code>, <code>Flower Baselines</code> (<code>fedprox</code>).</p>
+    </div>
+
+    <div class="group-card" style="border-top-color:var(--c-struct);">
+      <h3><span>🕸️ Nhóm 12: Graph &amp; Incomplete Multimodal FL</span><span class="skew-pill" style="background:var(--bg-struct);color:var(--c-struct);">Đứt cạnh E_cross &amp; Khuyết kênh M_k</span></h3>
+      <p><span class="field-label">Giải thích:</span> Áp dụng cho dữ liệu <strong>Đồ thị</strong> (cắt mạng lưới làm mất cạnh nối liên client, vi phạm tính độc lập mẫu) và <strong>Đa phương thức</strong> (mỗi máy bị thiếu một số kênh ảnh/âm thanh/cảm biến). <em>Ví dụ:</em> Cắt mạng xã hội theo tỉnh làm đứt kết nối bạn bè xuyên tỉnh; hoặc nhóm thiết bị y tế nơi đủ cảm biến, nơi hỏng mất kênh âm thanh.</p>
+      <div class="formula-line">Xóa cạnh liên client <em>E<sub>cross</sub></em> hoặc che kênh ở tỷ lệ <em>λ ∈ {10%, …, 50%}</em> — Đứt gãy lân cận đồ thị hoặc khuyết phương thức.</div>
+      <p><span class="field-label">Các phương pháp tiêu biểu:</span><br>
+      • <strong>Community / Topology Graph Split:</strong> Cắt đồ thị lớn bằng Louvain/Metis (Subgraph-FL) hoặc chia phân tử theo <code>Scaffold + Dirichlet</code> (Graph-FL).<br>
+      • <strong>Missing-Modality Masking:</strong> Chia mẫu đa phương thức về client rồi xóa kênh bằng tensor 0 theo tỷ lệ <em>λ</em>.</p>
+      <p><span class="field-label">Dùng Dirichlet không?</span> <strong>Một phần</strong> — Cắt cộng đồng Louvain/Metis không dùng, nhưng nhánh phân tử <code>Scaffold + Dirichlet</code> và bước chia mẫu ở <code>FedMultimodal</code> có dùng <code>Dir(α)</code>.</p>
+      <div class="two-col-list">
+        <div class="mini-box"><span class="field-label">Ưu điểm:</span><ul><li>Kiểm tra sự vi phạm tính độc lập mẫu, lệch độ đồng chất (<em>homophily</em>) và khung phân tử.</li><li>Bộc lộ cạnh tranh phương thức khi nhiều thiết bị chỉ còn đơn kênh.</li></ul></div>
+        <div class="mini-box"><span class="field-label">Nhược điểm:</span><ul><li>Chia nút đồ thị thuần bằng Dirichlet làm vỡ lân cận; còn Louvain/Metis khó chỉnh mịn độ lệch nhãn.</li><li>Đa số mới giả định mất kênh ngẫu nhiên đều thay vì phụ thuộc ngữ cảnh bệnh lý.</li></ul></div>
+      </div>
+      <p><span class="field-label">Khi nào nên dùng:</span> Bài toán mạng xã hội/phân tử thuốc (Graph FL) hoặc IoT/y tế đa cảm biến khuyết kênh.<br>
+      <span class="field-label">Công cụ hỗ trợ:</span> <code>OpenFGL</code>, <code>FederatedScope</code>, <code>FedMultimodal / Med-MMFL</code>.</p>
+    </div>
+  </section>
+
+  <!-- PHẦN 3 -->
+  <section id="phan-3">
+    <h2>Phần 3. Bảng so sánh tổng hợp</h2>
+    <p style="font-size:12.6px;color:var(--muted);"><em>Ghi chú:</em> Độ phức tạp cài đặt và độ thực tế được tổng hợp định tính từ nhận xét về thư viện, tiền xử lý và tính nhân tạo/hữu cơ trong tài liệu.</p>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Nhóm</th><th>Loại skew</th><th>Mức độ phức tạp cài đặt</th><th>Độ thực tế</th><th>Có Dirichlet?</th><th>Phù hợp khi...</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><strong>1. IID Baseline</strong></td><td>Không (IID) / Quantity thuần</td><td><span class="tag tag-low">Thấp</span></td><td><span class="tag tag-high">Thấp</span></td><td><strong>Một phần</strong></td><td>Làm mốc chuẩn kiểm tra lỗi pipeline cho mọi thí nghiệm FL.</td></tr>
+          <tr><td><strong>2. Label Distribution Skew</strong></td><td>Lệch nhãn <em>P<sub>k</sub>(y)</em> &amp; khuyết lớp</td><td><span class="tag tag-low">Thấp</span></td><td><span class="tag tag-med">TB</span></td><td><strong>Một phần</strong></td><td>Đo độ bền trước lệch tỷ lệ lớp hoặc khuyết lớp cực đoan (<code>#C=k</code>).</td></tr>
+          <tr><td><strong>3. Quantity Skew</strong></td><td>Lệch cỡ mẫu <em>|D<sub>k</sub>|</em></td><td><span class="tag tag-low">Thấp</span></td><td><span class="tag tag-med">TB</span></td><td><strong>Một phần</strong></td><td>Kiểm tra tác động chênh lệch số bước SGD cục bộ.</td></tr>
+          <tr><td><strong>4. Feature Distribution Skew</strong></td><td>Lệch đặc trưng <em>P<sub>k</sub>(x), P<sub>k</sub>(x|y)</em></td><td><span class="tag tag-med">TB</span></td><td><span class="tag tag-real-high">Cao</span></td><td><strong>Một phần</strong></td><td>Kiểm tra lệch BatchNorm, đa miền và tác vụ không nhãn (Seg/Det/SSL).</td></tr>
+          <tr><td><strong>5. Concept Shift / Drift</strong></td><td>Xung đột nhãn <em>P<sub>k</sub>(y|x)</em></td><td><span class="tag tag-med">TB</span></td><td><span class="tag tag-med">TB</span></td><td><strong>Không</strong></td><td>Đánh giá Clustered FL, Personalized FL và học với nhãn nhiễu.</td></tr>
+          <tr><td><strong>6. Natural / Realistic</strong></td><td>Đa chiều hữu cơ nguồn thật</td><td><span class="tag tag-med">TB</span></td><td><span class="tag tag-real-high">Cao</span></td><td><strong>Không</strong></td><td>Kiểm chứng thực địa Cross-Silo y tế (FLamby/FeTS) hoặc Cross-Device (LEAF).</td></tr>
+          <tr><td><strong>7. Hierarchical &amp; Clustering</strong></td><td>Lệch liên cụm &amp; nội cụm</td><td><span class="tag tag-med">TB</span></td><td><span class="tag tag-med">TB</span></td><td><strong>Một phần</strong></td><td>Mô phỏng mạng biên 3 tầng (Cloud–Edge–Device) hoặc siêu cụm khó.</td></tr>
+          <tr><td><strong>8. Temporal / Continual FL</strong></td><td>Biến động theo thời gian <em>t</em></td><td><span class="tag tag-high">Cao</span></td><td><span class="tag tag-real-high">Cao</span></td><td><strong>Một phần</strong></td><td>Học liên tục chống quên thảm khốc, luồng trực tuyến và chu kỳ ngày–đêm.</td></tr>
+          <tr><td><strong>9. Vertical FL &amp; FTL</strong></td><td>Cắt dọc cột thuộc tính <em>ℱ<sub>k</sub></em></td><td><span class="tag tag-high">Cao</span></td><td><span class="tag tag-real-high">Cao</span></td><td><strong>Một phần</strong></td><td>Liên minh dữ liệu khác cột nghiệp vụ trên cùng tập khách hàng (PSI).</td></tr>
+          <tr><td><strong>10. Optimization / OT / Mixed</strong></td><td>Hiệu chuẩn khoảng cách &amp; đẳng cỡ</td><td><span class="tag tag-med">TB</span></td><td><span class="tag tag-med">TB</span></td><td><strong>Một phần</strong></td><td>So sánh xuyên dataset theo <code>HD</code> hoặc cần lệch nhãn đẳng kích thước sạch.</td></tr>
+          <tr><td><strong>11. Participation &amp; Hạ tầng</strong></td><td>Lệch phân phối hiệu dụng <em>P̃<sup>(t)</sup></em></td><td><span class="tag tag-high">Cao</span></td><td><span class="tag tag-real-high">Cao</span></td><td><strong>Không</strong></td><td>Hệ thống di động lớn tham gia một phần và có máy chậm rớt mạng.</td></tr>
+          <tr><td><strong>12. Graph &amp; Multimodal FL</strong></td><td>Đứt cạnh đồ thị &amp; khuyết kênh</td><td><span class="tag tag-high">Cao</span></td><td><span class="tag tag-real-high">Cao</span></td><td><strong>Một phần</strong></td><td>Bài toán đồ thị cộng đồng/phân tử hoặc đa cảm biến thiếu phương thức.</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="visual-box">
+      <div class="visual-title">VISUAL 2: Heatmap đối chiếu "Độ dễ cài đặt" và "Độ thực tế" của 12 nhóm</div>
+      <div class="visual-svg-wrap">
+        <svg viewBox="0 0 860 320" style="width:100%;height:auto;display:block;" role="img" aria-label="Heatmap độ dễ cài đặt và độ thực tế của 12 nhóm">
+          <text x="16" y="22" font-size="11.5" font-weight="800" fill="#1E3A8A">Nhóm (1–6)</text>
+          <text x="251" y="22" text-anchor="middle" font-size="11" font-weight="800" fill="#1E3A8A">Độ dễ cài đặt</text>
+          <text x="353" y="22" text-anchor="middle" font-size="11" font-weight="800" fill="#1E3A8A">Độ thực tế</text>
+          <text x="450" y="22" font-size="11.5" font-weight="800" fill="#1E3A8A">Nhóm (7–12)</text>
+          <text x="689" y="22" text-anchor="middle" font-size="11" font-weight="800" fill="#1E3A8A">Độ dễ cài đặt</text>
+          <text x="791" y="22" text-anchor="middle" font-size="11" font-weight="800" fill="#1E3A8A">Độ thực tế</text>
+
+          <rect x="12" y="34" width="186" height="34" rx="6" fill="#F1F5F9"/><text x="22" y="55" font-size="11.1" font-weight="700" fill="#334155">1. IID Baseline</text>
+          <rect x="204" y="34" width="94" height="34" rx="6" fill="#16A34A"/><text x="251" y="55" text-anchor="middle" font-size="10.8" font-weight="800" fill="#FFFFFF">Cao (Rất dễ)</text>
+          <rect x="304" y="34" width="98" height="34" rx="6" fill="#E2E8F0"/><text x="353" y="55" text-anchor="middle" font-size="10.8" font-weight="800" fill="#475569">Thấp</text>
+
+          <rect x="12" y="74" width="186" height="34" rx="6" fill="#EFF6FF"/><text x="22" y="95" font-size="11.1" font-weight="700" fill="#1E40AF">2. Label Skew</text>
+          <rect x="204" y="74" width="94" height="34" rx="6" fill="#16A34A"/><text x="251" y="95" text-anchor="middle" font-size="10.8" font-weight="800" fill="#FFFFFF">Cao (Rất dễ)</text>
+          <rect x="304" y="74" width="98" height="34" rx="6" fill="#FCD34D"/><text x="353" y="95" text-anchor="middle" font-size="10.8" font-weight="800" fill="#78350F">Trung bình</text>
+
+          <rect x="12" y="114" width="186" height="34" rx="6" fill="#F5F3FF"/><text x="22" y="135" font-size="11.1" font-weight="700" fill="#5B21B6">3. Quantity Skew</text>
+          <rect x="204" y="114" width="94" height="34" rx="6" fill="#16A34A"/><text x="251" y="135" text-anchor="middle" font-size="10.8" font-weight="800" fill="#FFFFFF">Cao (Rất dễ)</text>
+          <rect x="304" y="114" width="98" height="34" rx="6" fill="#FCD34D"/><text x="353" y="135" text-anchor="middle" font-size="10.8" font-weight="800" fill="#78350F">Trung bình</text>
+
+          <rect x="12" y="154" width="186" height="34" rx="6" fill="#F0FDFA"/><text x="22" y="175" font-size="11.1" font-weight="700" fill="#115E59">4. Feature Skew</text>
+          <rect x="204" y="154" width="94" height="34" rx="6" fill="#FCD34D"/><text x="251" y="175" text-anchor="middle" font-size="10.8" font-weight="800" fill="#78350F">Trung bình</text>
+          <rect x="304" y="154" width="98" height="34" rx="6" fill="#2563EB"/><text x="353" y="175" text-anchor="middle" font-size="10.8" font-weight="800" fill="#FFFFFF">Cao (Multi/FDS)</text>
+
+          <rect x="12" y="194" width="186" height="34" rx="6" fill="#FEF2F2"/><text x="22" y="215" font-size="11.1" font-weight="700" fill="#991B1B">5. Concept Shift</text>
+          <rect x="204" y="194" width="94" height="34" rx="6" fill="#FCD34D"/><text x="251" y="215" text-anchor="middle" font-size="10.8" font-weight="800" fill="#78350F">Trung bình</text>
+          <rect x="304" y="194" width="98" height="34" rx="6" fill="#FCD34D"/><text x="353" y="215" text-anchor="middle" font-size="10.8" font-weight="800" fill="#78350F">Trung bình</text>
+
+          <rect x="12" y="234" width="186" height="34" rx="6" fill="#FFFBEB"/><text x="22" y="255" font-size="11.1" font-weight="700" fill="#92400E">6. Natural Partition</text>
+          <rect x="204" y="234" width="94" height="34" rx="6" fill="#FCD34D"/><text x="251" y="255" text-anchor="middle" font-size="10.8" font-weight="800" fill="#78350F">TB (Nặng GB)</text>
+          <rect x="304" y="234" width="98" height="34" rx="6" fill="#1E3A8A"/><text x="353" y="255" text-anchor="middle" font-size="10.8" font-weight="800" fill="#FFFFFF">Cao (Nguồn thật)</text>
+
+          <rect x="446" y="34" width="190" height="34" rx="6" fill="#FFFBEB"/><text x="456" y="55" font-size="11.1" font-weight="700" fill="#92400E">7. Hierarchical &amp; Cluster</text>
+          <rect x="642" y="34" width="94" height="34" rx="6" fill="#FCD34D"/><text x="689" y="55" text-anchor="middle" font-size="10.8" font-weight="800" fill="#78350F">Trung bình</text>
+          <rect x="742" y="34" width="98" height="34" rx="6" fill="#FCD34D"/><text x="791" y="55" text-anchor="middle" font-size="10.8" font-weight="800" fill="#78350F">Trung bình</text>
+
+          <rect x="446" y="74" width="190" height="34" rx="6" fill="#FFFBEB"/><text x="456" y="95" font-size="11.1" font-weight="700" fill="#92400E">8. Temporal / Continual</text>
+          <rect x="642" y="74" width="94" height="34" rx="6" fill="#F97316"/><text x="689" y="95" text-anchor="middle" font-size="10.8" font-weight="800" fill="#FFFFFF">Thấp (Phức tạp)</text>
+          <rect x="742" y="74" width="98" height="34" rx="6" fill="#2563EB"/><text x="791" y="95" text-anchor="middle" font-size="10.8" font-weight="800" fill="#FFFFFF">Cao</text>
+
+          <rect x="446" y="114" width="190" height="34" rx="6" fill="#F0F9FF"/><text x="456" y="135" font-size="11.1" font-weight="700" fill="#075985">9. Vertical FL &amp; FTL</text>
+          <rect x="642" y="114" width="94" height="34" rx="6" fill="#F97316"/><text x="689" y="135" text-anchor="middle" font-size="10.8" font-weight="800" fill="#FFFFFF">Thấp (PSI/Cột)</text>
+          <rect x="742" y="114" width="98" height="34" rx="6" fill="#2563EB"/><text x="791" y="135" text-anchor="middle" font-size="10.8" font-weight="800" fill="#FFFFFF">Cao</text>
+
+          <rect x="446" y="154" width="190" height="34" rx="6" fill="#FFFBEB"/><text x="456" y="175" font-size="11.1" font-weight="700" fill="#92400E">10. Optimization / OT</text>
+          <rect x="642" y="154" width="94" height="34" rx="6" fill="#FCD34D"/><text x="689" y="175" text-anchor="middle" font-size="10.8" font-weight="800" fill="#78350F">Trung bình</text>
+          <rect x="742" y="154" width="98" height="34" rx="6" fill="#FCD34D"/><text x="791" y="175" text-anchor="middle" font-size="10.8" font-weight="800" fill="#78350F">Trung bình</text>
+
+          <rect x="446" y="194" width="190" height="34" rx="6" fill="#F0F9FF"/><text x="456" y="215" font-size="11.1" font-weight="700" fill="#075985">11. Participation &amp; Infra</text>
+          <rect x="642" y="194" width="94" height="34" rx="6" fill="#F97316"/><text x="689" y="215" text-anchor="middle" font-size="10.8" font-weight="800" fill="#FFFFFF">Thấp (Cần trace)</text>
+          <rect x="742" y="194" width="98" height="34" rx="6" fill="#2563EB"/><text x="791" y="215" text-anchor="middle" font-size="10.8" font-weight="800" fill="#FFFFFF">Cao</text>
+
+          <rect x="446" y="234" width="190" height="34" rx="6" fill="#F0F9FF"/><text x="456" y="255" font-size="11.1" font-weight="700" fill="#075985">12. Graph &amp; Multimodal</text>
+          <rect x="642" y="234" width="94" height="34" rx="6" fill="#F97316"/><text x="689" y="255" text-anchor="middle" font-size="10.8" font-weight="800" fill="#FFFFFF">Thấp (Phức tạp)</text>
+          <rect x="742" y="234" width="98" height="34" rx="6" fill="#2563EB"/><text x="791" y="255" text-anchor="middle" font-size="10.8" font-weight="800" fill="#FFFFFF">Cao</text>
+
+          <text x="14" y="298" font-size="10.6" fill="#475569">Thang màu: &nbsp; 🟩 Xanh lá = Dễ cài sẵn &nbsp;|&nbsp; 🟨 Vàng = Trung bình &nbsp;|&nbsp; 🟧 Cam = Khó cài / Cần trace &nbsp;|&nbsp; 🟦 Xanh đậm = Sát thực tế cao</text>
+        </svg>
+      </div>
+      <p class="visual-caption"><strong>Cách đọc hình này:</strong> So sánh hai ô màu cạnh mỗi nhóm để thấy sự đánh đổi: Nhóm 1–3 dễ cài đặt nhất nhưng độ thực tế chỉ thấp–trung bình; các nhóm có cột phải xanh đậm sát thực địa hơn nhưng đòi hỏi chuẩn bị dữ liệu kỹ hơn.</p>
+    </div>
+  </section>
+
+  <!-- PHẦN 4 -->
+  <section id="phan-4">
+    <h2>Phần 4. Hướng dẫn chọn phương pháp</h2>
+
+    <div class="visual-box">
+      <div class="visual-title">VISUAL 3: Sơ đồ quyết định — "Bài toán của bạn là gì? → Nên dùng nhóm nào"</div>
+      <div class="visual-svg-wrap">
+        <svg viewBox="0 0 880 380" style="width:100%;height:auto;display:block;" role="img" aria-label="Flowchart hướng dẫn chọn phương pháp">
+          <rect x="285" y="10" width="310" height="38" rx="19" fill="#1E3A8A"/>
+          <text x="440" y="34" text-anchor="middle" font-size="12.2" font-weight="800" fill="#FFFFFF">Bài toán của bạn có đặc trưng gì?</text>
+
+          <path d="M 330 48 L 135 84" fill="none" stroke="#0284C7" stroke-width="2"/>
+          <path d="M 440 48 L 440 84" fill="none" stroke="#1E3A8A" stroke-width="2"/>
+          <path d="M 550 48 L 745 84" fill="none" stroke="#D97706" stroke-width="2"/>
+
+          <rect x="16" y="84" width="242" height="86" rx="10" fill="#F0F9FF" stroke="#0284C7" stroke-width="1.6"/>
+          <text x="137" y="104" text-anchor="middle" font-size="11.2" font-weight="800" fill="#075985">Khác cấu trúc bảng / Hạ tầng</text>
+          <text x="26" y="123" font-size="10.1" fill="#0F172A">• Vertical FL → <tspan font-weight="800" fill="#0369A1">Nhóm 9 (VertiBench)</tspan></text>
+          <text x="26" y="141" font-size="10.1" fill="#0F172A">• Rớt mạng/máy yếu → <tspan font-weight="800" fill="#0369A1">Nhóm 11 (FedScale)</tspan></text>
+          <text x="26" y="159" font-size="10.1" fill="#0F172A">• Đồ thị / Đa kênh → <tspan font-weight="800" fill="#0369A1">Nhóm 12 (OpenFGL/MMFL)</tspan></text>
+
+          <rect x="622" y="84" width="242" height="86" rx="10" fill="#FFFBEB" stroke="#D97706" stroke-width="1.6"/>
+          <text x="743" y="104" text-anchor="middle" font-size="11.2" font-weight="800" fill="#92400E">Triển khai thực tế / Đa tầng / Động</text>
+          <text x="632" y="123" font-size="10.1" fill="#0F172A">• Cross-silo y tế → <tspan font-weight="800" fill="#B45309">Nhóm 6 (FLamby/FeTS)</tspan></text>
+          <text x="632" y="141" font-size="10.1" fill="#0F172A">• Cross-device thật → <tspan font-weight="800" fill="#B45309">Nhóm 6 (LEAF/FLAIR)</tspan></text>
+          <text x="632" y="159" font-size="10.1" fill="#0F172A">• Biên 3 tầng / Động → <tspan font-weight="800" fill="#B45309">Nhóm 7 / Nhóm 8</tspan></text>
+
+          <rect x="295" y="84" width="290" height="52" rx="10" fill="#EFF6FF" stroke="#1E3A8A" stroke-width="1.8"/>
+          <text x="440" y="106" text-anchor="middle" font-size="11.4" font-weight="800" fill="#1E3A8A">Chia ngang có kiểm soát (Horizontal FL tĩnh)</text>
+          <text x="440" y="123" text-anchor="middle" font-size="10" fill="#475569">Chọn loại Skew cần cô lập:</text>
+
+          <!-- Clean Orthogonal Bus Routing (zero overlap with left/right boxes) -->
+          <line x1="440" y1="136" x2="440" y2="194" stroke="#1E3A8A" stroke-width="1.8"/>
+          <line x1="90" y1="194" x2="790" y2="194" stroke="#94A3B8" stroke-width="1.8"/>
+          <line x1="90" y1="194" x2="90" y2="220" stroke="#475569" stroke-width="1.8"/>
+          <line x1="262" y1="194" x2="262" y2="220" stroke="#2563EB" stroke-width="1.8"/>
+          <line x1="440" y1="194" x2="440" y2="220" stroke="#7C3AED" stroke-width="1.8"/>
+          <line x1="616" y1="194" x2="616" y2="220" stroke="#0D9488" stroke-width="1.8"/>
+          <line x1="790" y1="194" x2="790" y2="220" stroke="#DC2626" stroke-width="1.8"/>
+
+          <rect x="14" y="220" width="152" height="142" rx="9" fill="#F1F5F9" stroke="#475569" stroke-width="1.5"/>
+          <text x="90" y="240" text-anchor="middle" font-size="10.6" font-weight="800" fill="#334155">Mốc cơ sở</text>
+          <text x="22" y="262" font-size="9.6" fill="#1E293B">→ <tspan font-weight="800">Nhóm 1: Balanced IID</tspan></text>
+          <text x="22" y="282" font-size="9.3" fill="#475569">Nhớ gọi .shuffle() trước</text>
+          <text x="22" y="296" font-size="9.3" fill="#475569">khi chia mảnh dữ liệu!</text>
+
+          <rect x="174" y="220" width="176" height="142" rx="9" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.5"/>
+          <text x="262" y="240" text-anchor="middle" font-size="10.6" font-weight="800" fill="#1E40AF">Cần Label Skew P(y)</text>
+          <text x="182" y="261" font-size="9.4" fill="#1E293B">• Sạch cỡ: <tspan font-weight="800" fill="#1E40AF">Inner Dir / Sinkhorn</tspan></text>
+          <text x="182" y="282" font-size="9.4" fill="#1E293B">• Cực đoan: <tspan font-weight="800" fill="#1E40AF">#C = k (Nhóm 2.3)</tspan></text>
+          <text x="182" y="303" font-size="9.4" fill="#1E293B">• Đổi số lớp C: <tspan font-weight="800" fill="#1E40AF">Chuẩn HD (10.1)</tspan></text>
+          <text x="182" y="324" font-size="9.4" fill="#1E293B">• Đuôi dài: <tspan font-weight="800" fill="#1E40AF">Long-Tail + Dir (2.6)</tspan></text>
+
+          <rect x="358" y="220" width="164" height="142" rx="9" fill="#F5F3FF" stroke="#7C3AED" stroke-width="1.5"/>
+          <text x="440" y="240" text-anchor="middle" font-size="10.6" font-weight="800" fill="#5B21B6">Cần Quantity Skew</text>
+          <text x="366" y="262" font-size="9.4" fill="#1E293B">• Mượt: <tspan font-weight="800" fill="#5B21B6">Log-Normal (3.1)</tspan></text>
+          <text x="366" y="283" font-size="9.4" fill="#1E293B">• Đuôi nặng: <tspan font-weight="800" fill="#5B21B6">Power-Law (3.3)</tspan></text>
+          <text x="366" y="304" font-size="9.4" fill="#1E293B">• Kép 2 trục: <tspan font-weight="800" fill="#5B21B6">Mixed-Skew (10.3)</tspan></text>
+
+          <rect x="530" y="220" width="174" height="142" rx="9" fill="#F0FDFA" stroke="#0D9488" stroke-width="1.5"/>
+          <text x="617" y="240" text-anchor="middle" font-size="10.6" font-weight="800" fill="#115E59">Cần Feature Shift P(x)</text>
+          <text x="538" y="262" font-size="9.4" fill="#1E293B">• Đa miền: <tspan font-weight="800" fill="#115E59">Multi-Domain (4.3)</tspan></text>
+          <text x="538" y="283" font-size="9.4" fill="#1E293B">• Không nhãn/Seg: <tspan font-weight="800" fill="#115E59">FDS (4.6)</tspan></text>
+          <text x="538" y="304" font-size="9.4" fill="#1E293B">• Bảng/ECG: <tspan font-weight="800" fill="#115E59">Hist-Dir / Cont.</tspan></text>
+
+          <rect x="712" y="220" width="154" height="142" rx="9" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.5"/>
+          <text x="789" y="240" text-anchor="middle" font-size="10.6" font-weight="800" fill="#991B1B">Cần Concept Shift</text>
+          <text x="720" y="262" font-size="9.4" fill="#1E293B">• Tách cụm: <tspan font-weight="800" fill="#991B1B">Label Swap (5.1)</tspan></text>
+          <text x="720" y="283" font-size="9.4" fill="#1E293B">• Giải tích: <tspan font-weight="800" fill="#991B1B">Synthetic(α,β)</tspan></text>
+          <text x="720" y="304" font-size="9.4" fill="#1E293B">• Nhãn nhiễu: <tspan font-weight="800" fill="#991B1B">FedNoisy (5.3)</tspan></text>
+        </svg>
+      </div>
+      <p class="visual-caption"><strong>Cách đọc hình này:</strong> Xuất phát từ nút trên cùng và rẽ theo cấu trúc bài toán; màu hộp gợi ý khớp trực tiếp với mã màu của 12 nhóm trong toàn báo cáo.</p>
+    </div>
+
+    <p><strong>Bộ 6 kịch bản đánh giá chuẩn</strong> (chạy 3–5 seeds, báo cáo rõ công thức Dirichlet và <code>HD / EMD</code>; chọn mốc <code>HD = 0.50, 0.75</code> do hiệu ứng "Ngưỡng kép" trên CIFAR-10 gãy tại 0.50 và mất 22.9 điểm % ở <code>HD = 0.90</code>):</p>
+    <div class="scenario-grid">
+      <div class="scenario-card"><strong>Kịch bản 1 — Balanced IID:</strong><br><em>Mục đích:</em> Kiểm tra pipeline và tách chi phí cập nhật <em>E</em> bước cục bộ khỏi Non-IID.<br><em>Cấu hình:</em> Chia đều ngẫu nhiên trên cùng số client <em>K</em> và tỷ lệ tham gia.</div>
+      <div class="scenario-card"><strong>Kịch bản 2 — Lệch nhãn thuần túy:</strong><br><em>Mục đích:</em> Đo độ bền lệch nhãn tại hai ngưỡng gãy mà không lẫn lệch cỡ mẫu.<br><em>Cấu hình:</em> <code>InnerDirichlet</code> (cỡ bằng nhau) hoặc <code>Dirichlet-Sinkhorn</code> tại <code>HD ≈ 0.50</code> và <code>HD ≥ 0.75</code>.</div>
+      <div class="scenario-card"><strong>Kịch bản 3 — Khuyết lớp cực đoan (<code>#C = k</code>):</strong><br><em>Mục đích:</em> Kiểm định hiện tượng sụp đổ đầu phân loại khi vắng 80–90% lớp.<br><em>Cấu hình:</em> <code>PathologicalPartitioner</code> với <code>k = 2</code> (10 lớp) hoặc <code>k = 10</code> (100 lớp), <code>first-deterministic</code>.</div>
+      <div class="scenario-card"><strong>Kịch bản 4 — Lệch đặc trưng / Đa miền:</strong><br><em>Mục đích:</em> Kiểm tra tầng BatchNorm và tổng quát hóa biểu diễn.<br><em>Cấu hình:</em> Tập đa miền (Digits-Five, PACS, DomainNet) hoặc <code>Geometric FDS</code> (DINOv2 + UMAP).</div>
+      <div class="scenario-card"><strong>Kịch bản 5 — Tổ hợp kép + Tham gia một phần:</strong><br><em>Mục đích:</em> Kiểm tra lệch mục tiêu khi vừa lệch nhãn nặng vừa lệch số bước SGD.<br><em>Cấu hình:</em> <code>Log-N(0, 0.3²) × Dir(0.1)</code> với <code>K ≥ 100</code>, tham gia 10%/vòng (tùy chọn CIFAR-100-LT <code>IF=50</code>).</div>
+      <div class="scenario-card"><strong>Kịch bản 6 — Phân chia tự nhiên (Natural Split):</strong><br><em>Mục đích:</em> Xác nhận hiệu quả trên phân phối thực tế đúng miền ứng dụng.<br><em>Cấu hình:</em> FLamby / FeTS / Camelyon17 (Cross-Silo) hoặc LEAF / FLAIR / FedScale / FedLLM-Bench (Cross-Device).</div>
+    </div>
+  </section>
+
+  <!-- PHẦN 5 -->
+  <section id="phan-5">
+    <h2>Phần 5. Kết luận</h2>
+    <p><strong>3 bài học quan trọng nhất:</strong> (1) <code>Dir(α)</code> trên nhãn chỉ phản ánh một lát cắt hẹp; thứ hạng thuật toán đảo chiều theo loại skew (FedProx mạnh trên Label/Quantity Skew, trong khi SCAFFOLD, MOON, FedBN chiếm ưu thế trên Feature Skew). (2) Không coi mọi "chia bằng Dirichlet" là giống nhau: phải ghi rõ công thức (<code>Class-wise</code> hay <code>Client-wise</code>) và hiệu chuẩn theo <code>HD / EMD</code> khi đổi số lớp. (3) Luôn kết hợp kịch bản đơn trục có kiểm soát với ít nhất một bộ Natural Split.<br>
+    <strong>Khoảng trống nghiên cứu mở:</strong> (i) Thiếu thước đo tiền huấn luyện gắn trực tiếp độ khó tác vụ; (ii) Chưa thống nhất chuẩn chia cho Federated LLMs; (iii) Thiên lệch tập test cục bộ trong Personalized FL; (iv) Thiếu công cụ cho ảnh y tế 3D, video, LiDAR; (v) Thiếu gói chuẩn cho Hybrid FL và khuyết phương thức phụ thuộc ngữ cảnh (MNAR); (vi) Chưa mô phỏng vòng lặp phản hồi đóng khi mô hình tự làm dịch chuyển dữ liệu vòng sau.</p>
+
+    <h2>Nguồn</h2>
+    <ul class="sources-list">
+      <li><strong>McMahan et al. (2017)</strong> — <em>FedAvg</em> (IID &amp; Shards).</li>
+      <li><strong>Yurochkin et al. (2019)</strong> — <em>Class-wise Dirichlet</em>.</li>
+      <li><strong>Hsu et al. (2019, 2020)</strong> — <em>Prior-scaled Dirichlet</em>, EMD, <em>iNaturalist-Geo</em>.</li>
+      <li><strong>Caldas et al. (2019)</strong> — Benchmark <em>LEAF</em>.</li>
+      <li><strong>Eichner et al. (2019) &amp; FedTEM</strong> — <em>Diurnal / Semi-Cyclic Shift</em>.</li>
+      <li><strong>Li et al. (2020 — FedProx)</strong> — Stragglers, Power-Law &amp; <code>Synthetic(α, β)</code>.</li>
+      <li><strong>Sattler et al. (2020 — CFL) &amp; Ghosh et al. (2020 — IFCA)</strong> — Label Swapping &amp; Rotated Splits.</li>
+      <li><strong>Acar et al. (2021 — FedDyn) &amp; Zeng et al. (2023 — FedLab)</strong> — <em>Balanced Dirichlet</em> &amp; <em>Log-Normal</em>.</li>
+      <li><strong>Li et al. (2021 — FedBN) &amp; Kairouz et al. (2021)</strong> — <em>Multi-Domain FL</em> &amp; Taxonomy Non-IID.</li>
+      <li><strong>Li et al. (2022 — NIID-Bench)</strong> — Đối sánh Label, Feature, Quantity Skew.</li>
+      <li><strong>Shang et al. (2022 — CReFF) &amp; Dong et al. (2022 — GLFC)</strong> — Long-Tailed &amp; Continual FL.</li>
+      <li><strong>Ogier du Terrail et al. (2022 — FLamby), Pati et al. (FeTS++) &amp; Koh et al. (2021 — WILDS)</strong>.</li>
+      <li><strong>Lai et al. (2022 — FedScale), Song et al. (2022 — FLAIR) &amp; Ye et al. (2024 — FedLLM-Bench)</strong>.</li>
+      <li><strong>Vahidian et al. (2023 — SC-NIID), Jothimurugesan et al. (2023 — FedDrift), Feng et al. (2023 — FedMultimodal) &amp; Liang et al. (2023 — FedNoisy)</strong>.</li>
+      <li><strong>Wu et al. (2024 — VertiBench) &amp; Jimenez Gutierrez et al. (2024, 2025 — FedArtML)</strong>.</li>
+      <li><strong>Li et al. (2025 — OpenFGL), Flower Datasets (<code>flwr-datasets</code>), DSCA (2026) &amp; Siomos et al. (NeurIPS 2026 — FDS)</strong>.</li>
+    </ul>
+  </section>
+
+</article>
+
+</body>
+</html>
