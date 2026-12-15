@@ -1,12 +1,14 @@
-"""Preparation-phase runner with Google Drive fsync, intra-sample checkpoints, and live ETA."""
+"""Preparation-phase runner with multi-worker GPU saturation, bf16 AMP, and 2-tier Drive checkpoints."""
 
 from __future__ import annotations
 
 import json
 import logging
 import math
+import multiprocessing as mp
 import os
 import pathlib
+import queue
 import random
 import time
 from datetime import datetime, timezone
@@ -17,8 +19,9 @@ import torch
 from flwr.app import ArrayRecord, ConfigRecord, Message, MetricRecord, RecordDict
 from flwr.supercore.task_identity import TaskIdentity
 
+from common.dynamic_data import load_base_cifar10_train
 from common.models import get_model_class
-from common.training import compute_full_batch_grad_norm_sq, get_device, test_model, train_ce
+from common.training import get_device
 from llm_selector.algo_catalog import (
     ALGO_CATALOG,
     DEFAULT_10_SEEDS,
@@ -27,10 +30,15 @@ from llm_selector.algo_catalog import (
     get_algo_index_map,
     instantiate_strategy,
 )
+from llm_selector.fast_ops import (
+    fast_eval_accuracy,
+    fast_full_batch_grad_norm_sq,
+    fast_jsd_bound_disagreement,
+    fast_train_ce,
+)
 from llm_selector.signal_extractor import (
     ClientComboData,
     build_combo_client_data,
-    compute_jsd_bound_disagreement,
     compute_round1_extra_diagnostics,
     run_round1_and_extract_signals,
 )
@@ -46,6 +54,20 @@ class _PrepSimulationGrid:
 
     def get_node_ids(self) -> list[int]:
         return list(self._node_ids)
+
+
+def resolve_num_workers(requested: str | int | None = "auto") -> int:
+    """Choose optimal parallel GPU worker count based on VRAM and CPU cores."""
+    if requested is not None and str(requested).strip().lower() not in ("auto", "0", ""):
+        return max(1, int(requested))
+    if not torch.cuda.is_available():
+        return 1
+    vram_gb = torch.cuda.get_device_properties(0).total_memory / (1024.0 ** 3)
+    cpu_cores = os.cpu_count() or 2
+    # Each worker holds ~1.5-2.0 GB VRAM; use ~55% of VRAM and leave 2 CPU cores for OS/Drive I/O
+    by_vram = max(1, int(vram_gb * 0.55 // 1.9))
+    by_cpu = max(1, cpu_cores - 2)
+    return max(1, min(8, by_vram, by_cpu))
 
 
 def _set_seed(seed: int) -> None:
@@ -102,7 +124,7 @@ def _evaluate_on_all_clients(
         if c.num_val <= 0:
             accs.append(0.0)
             continue
-        _, acc_k = test_model(model, c.valloader, device)
+        acc_k = fast_eval_accuracy(model, c.valloader, device)
         accs.append(round(float(acc_k), 6))
     mean_acc = float(np.mean(accs)) if accs else 0.0
     return accs, round(mean_acc, 6)
@@ -188,16 +210,16 @@ def _run_single_algorithm(
                 elif entry.name == "FedLA":
                     extra["label_counts"] = list(c.label_counts)
                 elif entry.name == "FedGBE":
-                    extra["bound_disagreement"] = compute_jsd_bound_disagreement(
+                    extra["bound_disagreement"] = fast_jsd_bound_disagreement(
                         local_model, c.eval_trainloader, device
                     )
                 elif entry.name == "FedAAW":
-                    extra["grad_norm_sq"] = compute_full_batch_grad_norm_sq(
+                    extra["grad_norm_sq"] = fast_full_batch_grad_norm_sq(
                         local_model, c.eval_trainloader, device
                     )
 
                 torch.manual_seed(int(seed) * 10000 + srv_round * 100 + cid)
-                loss_k = train_ce(
+                loss_k = fast_train_ce(
                     model=local_model,
                     trainloader=c.trainloader,
                     epochs=local_epochs,
@@ -455,6 +477,74 @@ def generate_prep_sample(
     }
 
 
+def _gpu_worker_loop(
+    worker_id: int,
+    first_task: dict[str, Any] | None,
+    task_q: mp.Queue,
+    result_q: mp.Queue,
+    worker_ckpt_path: str,
+    cfg: dict[str, Any],
+) -> None:
+    """Persistent spawned GPU worker crunching `(combo, seed)` tasks concurrently."""
+    logging.getLogger("flwr").setLevel(logging.WARNING)
+    torch.set_num_threads(max(1, (os.cpu_count() or 4) // max(1, int(cfg["num_workers"]))))
+    p_ckpt = pathlib.Path(worker_ckpt_path)
+    p_meta = p_ckpt.with_suffix(".algos.json")
+
+    next_task = first_task
+    while True:
+        if next_task is not None:
+            task = next_task
+            next_task = None
+        else:
+            try:
+                task = task_q.get_nowait()
+            except queue.Empty:
+                break
+        if task is None:
+            break
+
+        try:
+            sample = generate_prep_sample(
+                combo_id=task["combo_id"],
+                partition_name=task["partition_name"],
+                transform_name=task["transform_name"],
+                seed=task["seed"],
+                model_name=cfg["model_name"],
+                num_partitions=cfg["num_partitions"],
+                max_rounds=cfg["max_rounds"],
+                patience=cfg["patience"],
+                local_epochs=cfg["local_epochs"],
+                batch_size=cfg["batch_size"],
+                base_lr=cfg["base_lr"],
+                min_lr=cfg["min_lr"],
+                lr_schedule=cfg["lr_schedule"],
+                weight_decay=cfg["weight_decay"],
+                alpha=cfg["alpha"],
+                augment=cfg["augment"],
+                fraction_train=cfg["fraction_train"],
+                subsample_ratio=cfg["subsample_ratio"],
+                partial_ckpt_path=p_ckpt,
+                sample_label=f"W{worker_id} #{task['task_num']}/{cfg['total_target']}",
+                verbose_algos=True,
+            )
+            if p_ckpt.exists():
+                p_ckpt.unlink()
+            if p_meta.exists():
+                p_meta.unlink()
+            result_q.put({"ok": True, "worker_id": worker_id, "sample": sample})
+        except Exception as exc:
+            result_q.put(
+                {
+                    "ok": False,
+                    "worker_id": worker_id,
+                    "sample_key": f"{task['partition_name']}__{task['transform_name']}__seed{task['seed']}",
+                    "error": repr(exc),
+                }
+            )
+            break
+
+
 def load_completed_keys(jsonl_path: pathlib.Path) -> set[str]:
     """Load `sample_key`s already written to `jsonl_path` for automatic resume."""
     if not jsonl_path.is_file():
@@ -496,8 +586,9 @@ def run_prep_grid(
     fraction_train: float = 1.0,
     subsample_ratio: float = 1.0,
     resume: bool = True,
+    num_workers: str | int | None = "auto",
 ) -> list[dict[str, Any]]:
-    """Run Preparation Phase with Drive-safe fsync JSONL, partial checkpoints, and live progress JSON."""
+    """Run Preparation Phase with single- or multi-worker GPU parallelism and Drive fsync."""
     all_combos = build_55_combos()
     if session_id is not None:
         if not (1 <= session_id <= 5):
@@ -520,28 +611,38 @@ def run_prep_grid(
     progress_json_path = ckpt_root / f"{stem}_progress.json"
 
     if not resume:
-        if partial_ckpt_path.exists():
-            partial_ckpt_path.unlink()
-        if partial_meta_path.exists():
-            partial_meta_path.unlink()
+        for old_p in ckpt_root.glob(f"{stem}*_partial*"):
+            old_p.unlink()
 
     completed = load_completed_keys(output_jsonl) if resume else set()
     total_target = len(combos) * len(seed_list)
-    already_in_grid = sum(
-        1
-        for c in combos
-        for sd in seed_list
-        if f"{c['partition_name']}__{c['transform_name']}__seed{sd}" in completed
-    )
+
+    pending_tasks: list[dict[str, Any]] = []
+    already_in_grid = 0
+    t_idx = 0
+    for c in combos:
+        for sd in seed_list:
+            t_idx += 1
+            s_key = f"{c['partition_name']}__{c['transform_name']}__seed{sd}"
+            if s_key in completed:
+                already_in_grid += 1
+            else:
+                pending_tasks.append(
+                    {
+                        "task_num": t_idx,
+                        "combo_id": c["combo_id"],
+                        "partition_name": c["partition_name"],
+                        "transform_name": c["transform_name"],
+                        "seed": sd,
+                    }
+                )
+
+    workers = min(resolve_num_workers(num_workers), max(1, len(pending_tasks)))
     print(
-        f"[CHECKPOINT] Completed in target grid: {already_in_grid}/{total_target} samples | "
-        f"partial_ckpt={'FOUND' if partial_ckpt_path.is_file() else 'NONE'} -> {ckpt_root}",
+        f"[CHECKPOINT] Completed: {already_in_grid}/{total_target} samples | "
+        f"pending={len(pending_tasks)} | parallel_gpu_workers={workers} -> {ckpt_root}",
         flush=True,
     )
-
-    written: list[dict[str, Any]] = []
-    recent_durations: list[float] = []
-    idx_counter = 0
 
     def _update_progress(
         done_count: int,
@@ -549,12 +650,13 @@ def run_prep_grid(
         status: str,
         algo_progress: str = "",
         last_winner: str = "",
+        avg_wall_sec: float = 0.0,
     ) -> None:
-        avg_sec = float(np.mean(recent_durations[-10:])) if recent_durations else 0.0
         rem = max(0, total_target - done_count)
-        eta_min = round((rem * avg_sec) / 60.0, 2) if avg_sec > 0 else None
+        eta_min = round((rem * avg_wall_sec) / 60.0, 2) if avg_wall_sec > 0 else None
         payload = {
             "session_id": session_id,
+            "parallel_workers": int(workers),
             "status": status,
             "completed_samples": int(done_count),
             "total_samples": int(total_target),
@@ -562,31 +664,41 @@ def run_prep_grid(
             "current_sample_key": current_key,
             "current_algo": algo_progress,
             "last_winner": last_winner,
-            "avg_sample_sec": round(avg_sec, 2) if avg_sec > 0 else None,
+            "effective_sec_per_sample": round(avg_wall_sec, 2) if avg_wall_sec > 0 else None,
             "eta_minutes": eta_min,
             "output_jsonl": str(output_jsonl),
             "updated_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         }
         _atomic_write_json(progress_json_path, payload)
 
-    done_so_far = already_in_grid
+    if not pending_tasks:
+        _update_progress(total_target, "ALL_DONE", "completed", "12/12")
+        return []
 
-    for combo in combos:
-        c_id = combo["combo_id"]
-        p_name = combo["partition_name"]
-        t_name = combo["transform_name"]
-        for sd in seed_list:
-            idx_counter += 1
+    # Warm CIFAR-10 binary cache once in parent before spawning workers
+    load_base_cifar10_train()
+
+    written: list[dict[str, Any]] = []
+    done_so_far = already_in_grid
+    t_grid_start = time.perf_counter()
+
+    if workers <= 1:
+        recent_durations: list[float] = []
+        for task in pending_tasks:
+            c_id = task["combo_id"]
+            p_name = task["partition_name"]
+            t_name = task["transform_name"]
+            sd = task["seed"]
             s_key = f"{p_name}__{t_name}__seed{sd}"
-            if s_key in completed:
-                continue
 
             def _on_algo(sample_key: str, algo_pos: int, algo_total: int, algo_name: str) -> None:
+                avg_s = float(np.mean(recent_durations[-10:])) if recent_durations else 0.0
                 _update_progress(
                     done_count=done_so_far,
                     current_key=sample_key,
                     status="running",
                     algo_progress=f"{algo_pos}/{algo_total} ({algo_name})",
+                    avg_wall_sec=avg_s,
                 )
 
             t_wall = time.perf_counter()
@@ -620,7 +732,6 @@ def run_prep_grid(
             if partial_meta_path.exists():
                 partial_meta_path.unlink()
 
-            completed.add(s_key)
             done_so_far += 1
             recent_durations.append(time.perf_counter() - t_wall)
             written.append(sample)
@@ -635,8 +746,8 @@ def run_prep_grid(
                 status="running" if done_so_far < total_target else "completed",
                 algo_progress="12/12 (saved)",
                 last_winner=winner_str,
+                avg_wall_sec=avg_sec,
             )
-
             best_acc = max(sample["A_mean"]) * 100.0
             print(
                 f"[{done_so_far:3d}/{total_target} | {pct:5.1f}% | ETA {eta_min:5.1f}m] "
@@ -644,6 +755,95 @@ def run_prep_grid(
                 f"winner={winner_str} (acc={best_acc:.2f}%) | {sample['elapsed_sec']:.1f}s",
                 flush=True,
             )
+    else:
+        ctx = mp.get_context("spawn")
+        task_q = ctx.Queue()
+        result_q = ctx.Queue()
+        first_tasks: list[dict[str, Any] | None] = [
+            pending_tasks[w] if w < len(pending_tasks) else None for w in range(workers)
+        ]
+        for task in pending_tasks[workers:]:
+            task_q.put(task)
+        for _ in range(workers):
+            task_q.put(None)
+
+        worker_cfg = {
+            "num_workers": workers,
+            "total_target": total_target,
+            "model_name": model_name,
+            "num_partitions": num_partitions,
+            "max_rounds": max_rounds,
+            "patience": patience,
+            "local_epochs": local_epochs,
+            "batch_size": batch_size,
+            "base_lr": base_lr,
+            "min_lr": min_lr,
+            "lr_schedule": lr_schedule,
+            "weight_decay": weight_decay,
+            "alpha": alpha,
+            "augment": augment,
+            "fraction_train": fraction_train,
+            "subsample_ratio": subsample_ratio,
+        }
+
+        procs: list[mp.Process] = []
+        for wid in range(workers):
+            # Worker 0 deterministically gets pending_tasks[0] and any pre-existing partial checkpoint
+            w_ckpt = partial_ckpt_path if (wid == 0 and partial_ckpt_path.is_file()) else (ckpt_root / f"{stem}_w{wid}_partial.pt")
+            p = ctx.Process(
+                target=_gpu_worker_loop,
+                args=(wid, first_tasks[wid], task_q, result_q, str(w_ckpt), worker_cfg),
+            )
+            p.start()
+            procs.append(p)
+
+        _update_progress(done_so_far, f"{workers} workers active", "running", f"parallel x{workers}")
+
+        expected_results = len(pending_tasks)
+        received = 0
+        error_msg: str | None = None
+        while received < expected_results:
+            msg = result_q.get()
+            if not msg.get("ok", False):
+                error_msg = f"Worker {msg.get('worker_id')} failed on {msg.get('sample_key')}: {msg.get('error')}"
+                break
+
+            sample = msg["sample"]
+            wid = msg["worker_id"]
+            _append_jsonl_fsync(output_jsonl, sample)
+            written.append(sample)
+            received += 1
+            done_so_far += 1
+
+            wall_elapsed = time.perf_counter() - t_grid_start
+            eff_sec_per_sample = wall_elapsed / max(1, received)
+            eta_min = ((total_target - done_so_far) * eff_sec_per_sample) / 60.0
+            pct = 100.0 * done_so_far / max(1, total_target)
+            winner_str = f"#{sample['best_algo_id']} {sample['best_algo_name']}"
+            _update_progress(
+                done_count=done_so_far,
+                current_key=sample["sample_key"],
+                status="running" if done_so_far < total_target else "completed",
+                algo_progress=f"parallel x{workers}",
+                last_winner=winner_str,
+                avg_wall_sec=eff_sec_per_sample,
+            )
+            best_acc = max(sample["A_mean"]) * 100.0
+            print(
+                f"[{done_so_far:3d}/{total_target} | {pct:5.1f}% | ETA {eta_min:5.1f}m | W{wid}] "
+                f"combo={sample['combo_id']:02d} ({sample['partition_name']} + {sample['transform_name']}, "
+                f"seed={sample['seed']}) | winner={winner_str} (acc={best_acc:.2f}%) | "
+                f"worker_time={sample['elapsed_sec']:.1f}s (eff={eff_sec_per_sample:.1f}s/sample)",
+                flush=True,
+            )
+
+        for p in procs:
+            if error_msg is not None and p.is_alive():
+                p.terminate()
+            p.join(timeout=10)
+
+        if error_msg is not None:
+            raise RuntimeError(error_msg)
 
     _update_progress(
         done_count=done_so_far,

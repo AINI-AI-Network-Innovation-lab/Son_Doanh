@@ -22,13 +22,16 @@ from common.dynamic_data import (
     validate_transform_output,
 )
 from common.training import (
-    compute_full_batch_grad_norm_sq,
     find_last_linear_weight_key,
     flatten_state_dict,
     state_dict_l1_distance,
     state_dict_l2_distance,
-    train_ce,
     weighted_state_dict_average,
+)
+from llm_selector.fast_ops import (
+    fast_full_batch_grad_norm_sq,
+    fast_jsd_bound_disagreement as compute_jsd_bound_disagreement,
+    fast_train_ce,
 )
 
 
@@ -60,7 +63,9 @@ class FastTensorLoader:
         self.shuffle = bool(shuffle)
         self.augment = bool(augment)
         self.dataset = _LenProxy(int(labels.size(0)))
-        self._gen = torch.Generator(device="cpu").manual_seed(int(seed))
+        gen_dev = "cuda" if images.is_cuda else "cpu"
+        self._gen = torch.Generator(device=gen_dev).manual_seed(int(seed))
+        self._cpu_gen = torch.Generator(device="cpu").manual_seed(int(seed) + 7919)
         if self.augment and norm_mean is not None and norm_std is not None:
             self._mean = torch.tensor(norm_mean, dtype=torch.float32, device=images.device).view(1, 3, 1, 1)
             self._std = torch.tensor(norm_std, dtype=torch.float32, device=images.device).view(1, 3, 1, 1)
@@ -76,12 +81,11 @@ class FastTensorLoader:
         n = len(self.dataset)
         if n == 0:
             return
-        if self.shuffle:
-            perm = torch.randperm(n, generator=self._gen)
-            if self.images.is_cuda:
-                perm = perm.to(self.images.device)
-        else:
-            perm = None
+        perm = (
+            torch.randperm(n, generator=self._gen, device=self.images.device)
+            if self.shuffle
+            else None
+        )
 
         for start in range(0, n, self.batch_size):
             end = min(start + self.batch_size, n)
@@ -94,15 +98,13 @@ class FastTensorLoader:
                 lbls = self.labels[start:end]
 
             if self.augment and self._mean is not None and self._std is not None:
-                bsz = imgs.size(0)
                 padded = F.pad(imgs, (4, 4, 4, 4), mode="constant", value=0.0)
-                top = int(torch.randint(0, 9, (1,), generator=self._gen).item())
-                left = int(torch.randint(0, 9, (1,), generator=self._gen).item())
+                top = int(torch.randint(0, 9, (1,), generator=self._cpu_gen).item())
+                left = int(torch.randint(0, 9, (1,), generator=self._cpu_gen).item())
                 cropped = padded[:, :, top : top + 32, left : left + 32]
-                if bool(torch.rand(1, generator=self._gen).item() < 0.5):
+                if bool(torch.rand(1, generator=self._cpu_gen).item() < 0.5):
                     cropped = torch.flip(cropped, dims=[3])
                 imgs = (cropped - self._mean) / self._std
-                _ = bsz
 
             yield {"img": imgs, "label": lbls}
 
@@ -383,12 +385,12 @@ def run_round1_and_extract_signals(
         work_model.load_state_dict(initial_sd)
 
         eta_k = compute_jsd_bound_disagreement(work_model, c.eval_trainloader, device)
-        grad_sq_k = compute_full_batch_grad_norm_sq(work_model, c.eval_trainloader, device)
+        grad_sq_k = fast_full_batch_grad_norm_sq(work_model, c.eval_trainloader, device)
         y4_gbe.append(float(eta_k))
         y6_aaw.append(float(grad_sq_k))
 
         torch.manual_seed(int(seed) * 1000 + c.cid)
-        loss_k = train_ce(
+        loss_k = fast_train_ce(
             model=work_model,
             trainloader=c.trainloader,
             epochs=local_epochs,

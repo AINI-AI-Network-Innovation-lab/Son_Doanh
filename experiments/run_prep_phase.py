@@ -17,9 +17,14 @@ import sys
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 VENV_SITE = REPO_ROOT / ".venv" / "Lib" / "site-packages"
+_extra_paths: list[str] = []
 for _p in (str(REPO_ROOT), str(VENV_SITE)):
-    if pathlib.Path(_p).exists() and _p not in sys.path:
-        sys.path.insert(0, _p)
+    if pathlib.Path(_p).exists():
+        _extra_paths.append(_p)
+        if _p not in sys.path:
+            sys.path.insert(0, _p)
+_cur_py_path = os.environ.get("PYTHONPATH", "")
+os.environ["PYTHONPATH"] = os.pathsep.join(_extra_paths + ([_cur_py_path] if _cur_py_path else []))
 
 if "--offline" in sys.argv:
     os.environ.setdefault("HF_DATASETS_OFFLINE", "1")
@@ -102,6 +107,12 @@ def parse_args() -> argparse.Namespace:
         help="Fraction of CIFAR-10 samples to use (<1.0 for fast CPU smoke tests, 1.0 for full runs)",
     )
     parser.add_argument(
+        "--workers",
+        type=str,
+        default="auto",
+        help="Parallel GPU workers sharing the GPU ('auto' picks 8 on A100-40GB, 4-6 on L4/G4, or pass integer)",
+    )
+    parser.add_argument(
         "--output",
         type=str,
         default=None,
@@ -159,8 +170,8 @@ def main() -> None:
     print(
         f"Prep Config: session={args.session_id} | combos=({args.combo_start}, {args.combo_end}) | "
         f"seeds={len(seeds)} | model={args.model} | max_rounds={args.max_rounds} | "
-        f"patience={args.patience} | epochs={args.local_epochs} | subsample={args.subsample_ratio} | "
-        f"out={out_path} | ckpt_dir={ckpt_dir}"
+        f"patience={args.patience} | epochs={args.local_epochs} | bs={args.batch_size} | "
+        f"workers={args.workers} | out={out_path} | ckpt_dir={ckpt_dir}"
     )
 
     run_prep_grid(
@@ -184,6 +195,7 @@ def main() -> None:
         augment=args.augment,
         subsample_ratio=args.subsample_ratio,
         resume=not args.no_resume,
+        num_workers=args.workers,
     )
     print(f"Finished Preparation run -> {out_path}")
 
