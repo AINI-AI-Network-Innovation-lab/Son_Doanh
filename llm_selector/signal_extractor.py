@@ -483,3 +483,36 @@ def run_round1_and_extract_signals(
         for row in raw_matrix
     ]
     return clean_matrix, round1_records
+
+
+def compute_round1_extra_diagnostics(
+    clients: list[ClientComboData],
+    initial_sd: dict[str, torch.Tensor],
+    round1_records: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Compute auxiliary Round-1 metadata (sample counts & pairwise gradient conflict stats)."""
+    sample_counts = [int(c.num_train) for c in clients]
+    k_clients = len(round1_records)
+    if k_clients < 2:
+        return {
+            "client_sample_counts": sample_counts,
+            "round1_conflict_rate": 0.0,
+            "round1_mean_cos": 1.0,
+        }
+
+    g_flat = flatten_state_dict(initial_sd)
+    deltas = torch.stack(
+        [g_flat - flatten_state_dict(r["state_dict"]) for r in round1_records], dim=0
+    )
+    norms = torch.norm(deltas, p=2, dim=1, keepdim=True).clamp(min=1e-12)
+    unit = deltas / norms
+    cos_mat = (unit @ unit.T).cpu().numpy()
+    tri_idx = np.triu_indices(k_clients, k=1)
+    pair_cos = cos_mat[tri_idx]
+    conflict_rate = float(np.mean(pair_cos < 0.0)) if pair_cos.size > 0 else 0.0
+    mean_cos = float(np.mean(pair_cos)) if pair_cos.size > 0 else 1.0
+    return {
+        "client_sample_counts": sample_counts,
+        "round1_conflict_rate": round(conflict_rate, 6),
+        "round1_mean_cos": round(mean_cos, 6),
+    }

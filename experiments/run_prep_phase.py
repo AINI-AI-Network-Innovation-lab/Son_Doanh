@@ -107,6 +107,12 @@ def parse_args() -> argparse.Namespace:
         default=None,
         help="Output .jsonl path (default: result/prep_sessions/session_<id>.jsonl)",
     )
+    parser.add_argument(
+        "--checkpoint-dir",
+        type=str,
+        default=None,
+        help="Directory for intra-sample .pt checkpoint and live _progress.json (default: <output_dir>/checkpoints)",
+    )
     parser.add_argument("--no-resume", action="store_true", help="Overwrite instead of resuming")
     parser.add_argument("--require-gpu", action="store_true", help="Fail immediately if CUDA unavailable")
     parser.add_argument("--offline", action="store_true", help="Use local HuggingFace dataset cache only")
@@ -146,6 +152,7 @@ def main() -> None:
     else:
         out_path = REPO_ROOT / "result" / "prep_sessions" / "prep_samples.jsonl"
 
+    ckpt_dir = pathlib.Path(args.checkpoint_dir) if args.checkpoint_dir else (out_path.parent / "checkpoints")
     if args.no_resume and out_path.exists():
         out_path.unlink()
 
@@ -153,11 +160,12 @@ def main() -> None:
         f"Prep Config: session={args.session_id} | combos=({args.combo_start}, {args.combo_end}) | "
         f"seeds={len(seeds)} | model={args.model} | max_rounds={args.max_rounds} | "
         f"patience={args.patience} | epochs={args.local_epochs} | subsample={args.subsample_ratio} | "
-        f"out={out_path}"
+        f"out={out_path} | ckpt_dir={ckpt_dir}"
     )
 
     run_prep_grid(
         output_jsonl=out_path,
+        checkpoint_dir=ckpt_dir,
         session_id=args.session_id,
         combo_start=args.combo_start,
         combo_end=args.combo_end,

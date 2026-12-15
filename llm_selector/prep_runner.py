@@ -1,16 +1,16 @@
-"""Preparation-phase runner: runs X1..X12 with 5-round early stopping to produce [Y | A]."""
+"""Preparation-phase runner with Google Drive fsync, intra-sample checkpoints, and live ETA."""
 
 from __future__ import annotations
 
 import json
 import logging
 import math
+import os
 import pathlib
 import random
 import time
+from datetime import datetime, timezone
 from typing import Any
-
-logging.getLogger("flwr").setLevel(logging.WARNING)
 
 import numpy as np
 import torch
@@ -31,8 +31,11 @@ from llm_selector.signal_extractor import (
     ClientComboData,
     build_combo_client_data,
     compute_jsd_bound_disagreement,
+    compute_round1_extra_diagnostics,
     run_round1_and_extract_signals,
 )
+
+logging.getLogger("flwr").setLevel(logging.WARNING)
 
 
 class _PrepSimulationGrid:
@@ -51,6 +54,28 @@ def _set_seed(seed: int) -> None:
     torch.manual_seed(seed)
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(seed)
+        torch.backends.cudnn.benchmark = True
+
+
+def _atomic_write_json(path: pathlib.Path, payload: dict[str, Any]) -> None:
+    """Write JSON status atomically and fsync so Google Drive flushes immediately."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_suffix(path.suffix + ".tmp")
+    data = json.dumps(payload, ensure_ascii=False, indent=2)
+    with tmp_path.open("w", encoding="utf-8") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp_path, path)
+
+
+def _append_jsonl_fsync(path: pathlib.Path, record: dict[str, Any]) -> None:
+    """Append one JSONL record and force OS/Drive flush immediately."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(record, ensure_ascii=False) + "\n")
+        f.flush()
+        os.fsync(f.fileno())
 
 
 def _round_lr(
@@ -238,15 +263,15 @@ def generate_prep_sample(
     fraction_train: float = 1.0,
     subsample_ratio: float = 1.0,
     algo_entries: list[AlgoEntry] | None = None,
+    partial_ckpt_path: pathlib.Path | None = None,
+    progress_callback: Any | None = None,
 ) -> dict[str, Any]:
-    """Generate one complete `[Y | A]` preparation sample for `(partition, transform, seed)`."""
+    """Generate one complete `[Y | A]` sample with optional intra-sample per-algorithm checkpoint."""
     t0 = time.perf_counter()
     entries = algo_entries if algo_entries is not None else ALGO_CATALOG
+    sample_key = f"{partition_name}__{transform_name}__seed{seed}"
     device = get_device()
     _set_seed(seed)
-
-    model_cls = get_model_class(model_name)
-    initial_sd = {k: v.detach().cpu().clone() for k, v in model_cls().state_dict().items()}
 
     clients = build_combo_client_data(
         partition_name=partition_name,
@@ -260,21 +285,71 @@ def generate_prep_sample(
         device=device,
     )
 
-    Y_full, round1_records = run_round1_and_extract_signals(
-        model_cls=model_cls,
-        initial_sd=initial_sd,
-        clients=clients,
-        local_epochs=local_epochs,
-        lr=base_lr,
-        weight_decay=weight_decay,
-        device=device,
-        seed=seed,
-    )
+    model_cls = get_model_class(model_name)
+    restored = None
+    if partial_ckpt_path is not None and partial_ckpt_path.is_file():
+        try:
+            cand = torch.load(partial_ckpt_path, map_location="cpu", weights_only=False)
+            if isinstance(cand, dict) and cand.get("sample_key") == sample_key and cand.get("model_name") == model_name:
+                restored = cand
+        except Exception:
+            restored = None
+
+    if restored is not None:
+        initial_sd = restored["initial_sd"]
+        Y_full = restored["Y_full"]
+        round1_records = restored["round1_records"]
+        extra_diag = restored["extra_diag"]
+        done_algos: dict[int, dict[str, Any]] = dict(restored.get("algo_results_by_id", {}))
+        elapsed_prev = float(restored.get("elapsed_sec", 0.0))
+        print(
+            f"  [RESUME PARTIAL] {sample_key}: restored Round 1 + {len(done_algos)}/{len(entries)} algorithms",
+            flush=True,
+        )
+    else:
+        _set_seed(seed)
+        initial_sd = {k: v.detach().cpu().clone() for k, v in model_cls().state_dict().items()}
+        Y_full, round1_records = run_round1_and_extract_signals(
+            model_cls=model_cls,
+            initial_sd=initial_sd,
+            clients=clients,
+            local_epochs=local_epochs,
+            lr=base_lr,
+            weight_decay=weight_decay,
+            device=device,
+            seed=seed,
+        )
+        extra_diag = compute_round1_extra_diagnostics(clients, initial_sd, round1_records)
+        done_algos = {}
+        elapsed_prev = 0.0
+        if partial_ckpt_path is not None:
+            partial_ckpt_path.parent.mkdir(parents=True, exist_ok=True)
+            torch.save(
+                {
+                    "sample_key": sample_key,
+                    "model_name": model_name,
+                    "initial_sd": initial_sd,
+                    "Y_full": Y_full,
+                    "round1_records": round1_records,
+                    "extra_diag": extra_diag,
+                    "algo_results_by_id": done_algos,
+                    "elapsed_sec": 0.0,
+                },
+                partial_ckpt_path,
+            )
+
     Y_selected = [Y_full[e.algo_id - 1] for e in entries]
     round1_by_cid = {r["cid"]: r for r in round1_records}
 
     algo_results: list[dict[str, Any]] = []
-    for entry in entries:
+    for pos, entry in enumerate(entries, start=1):
+        if entry.algo_id in done_algos:
+            algo_results.append(done_algos[entry.algo_id])
+            continue
+
+        if progress_callback is not None:
+            progress_callback(sample_key=sample_key, algo_pos=pos, algo_total=len(entries), algo_name=entry.name)
+
         res = _run_single_algorithm(
             entry=entry,
             model_cls=model_cls,
@@ -292,22 +367,37 @@ def generate_prep_sample(
             fraction_train=fraction_train,
             device=device,
         )
+        done_algos[entry.algo_id] = res
         algo_results.append(res)
+
+        if partial_ckpt_path is not None:
+            torch.save(
+                {
+                    "sample_key": sample_key,
+                    "model_name": model_name,
+                    "initial_sd": initial_sd,
+                    "Y_full": Y_full,
+                    "round1_records": round1_records,
+                    "extra_diag": extra_diag,
+                    "algo_results_by_id": done_algos,
+                    "elapsed_sec": elapsed_prev + (time.perf_counter() - t0),
+                },
+                partial_ckpt_path,
+            )
 
     a_mean = [r["mean_acc"] for r in algo_results]
     a_per_client = [r["client_accs"] for r in algo_results]
     best_pos = int(np.argmax(a_mean))
     best_entry = entries[best_pos]
 
-    # Per-client winner algorithm IDs (illustrating client 1 best != client 2 best)
     best_per_client_ids: list[int] = []
     for cid in range(num_partitions):
         col = [a_per_client[m][cid] for m in range(len(entries))]
         best_per_client_ids.append(int(entries[int(np.argmax(col))].algo_id))
 
-    elapsed = round(time.perf_counter() - t0, 2)
+    elapsed = round(elapsed_prev + (time.perf_counter() - t0), 2)
     return {
-        "sample_key": f"{partition_name}__{transform_name}__seed{seed}",
+        "sample_key": sample_key,
         "combo_id": int(combo_id),
         "partition_name": partition_name,
         "transform_name": transform_name,
@@ -325,6 +415,7 @@ def generate_prep_sample(
         "best_algo_per_client": best_per_client_ids,
         "stopped_rounds": [r["stopped_round"] for r in algo_results],
         "best_rounds": [r["best_round"] for r in algo_results],
+        **extra_diag,
         "elapsed_sec": elapsed,
     }
 
@@ -350,6 +441,7 @@ def load_completed_keys(jsonl_path: pathlib.Path) -> set[str]:
 
 def run_prep_grid(
     output_jsonl: pathlib.Path,
+    checkpoint_dir: pathlib.Path | None = None,
     session_id: int | None = None,
     combo_start: int | None = None,
     combo_end: int | None = None,
@@ -370,7 +462,7 @@ def run_prep_grid(
     subsample_ratio: float = 1.0,
     resume: bool = True,
 ) -> list[dict[str, Any]]:
-    """Run Preparation Phase over selected combos x seeds with incremental JSONL checkpointing."""
+    """Run Preparation Phase with Drive-safe fsync JSONL, partial checkpoints, and live progress JSON."""
     all_combos = build_55_combos()
     if session_id is not None:
         if not (1 <= session_id <= 5):
@@ -385,11 +477,60 @@ def run_prep_grid(
 
     seed_list = seeds if seeds is not None else list(DEFAULT_10_SEEDS)
     output_jsonl.parent.mkdir(parents=True, exist_ok=True)
-    completed = load_completed_keys(output_jsonl) if resume else set()
+    ckpt_root = checkpoint_dir if checkpoint_dir is not None else (output_jsonl.parent / "checkpoints")
+    ckpt_root.mkdir(parents=True, exist_ok=True)
+    stem = output_jsonl.stem
+    partial_ckpt_path = ckpt_root / f"{stem}_partial.pt"
+    progress_json_path = ckpt_root / f"{stem}_progress.json"
 
+    if not resume and partial_ckpt_path.exists():
+        partial_ckpt_path.unlink()
+
+    completed = load_completed_keys(output_jsonl) if resume else set()
     total_target = len(combos) * len(seed_list)
+    already_in_grid = sum(
+        1
+        for c in combos
+        for sd in seed_list
+        if f"{c['partition_name']}__{c['transform_name']}__seed{sd}" in completed
+    )
+    print(
+        f"[CHECKPOINT] Completed in target grid: {already_in_grid}/{total_target} samples | "
+        f"partial_ckpt={'FOUND' if partial_ckpt_path.is_file() else 'NONE'} -> {ckpt_root}",
+        flush=True,
+    )
+
     written: list[dict[str, Any]] = []
+    recent_durations: list[float] = []
     idx_counter = 0
+
+    def _update_progress(
+        done_count: int,
+        current_key: str,
+        status: str,
+        algo_progress: str = "",
+        last_winner: str = "",
+    ) -> None:
+        avg_sec = float(np.mean(recent_durations[-10:])) if recent_durations else 0.0
+        rem = max(0, total_target - done_count)
+        eta_min = round((rem * avg_sec) / 60.0, 2) if avg_sec > 0 else None
+        payload = {
+            "session_id": session_id,
+            "status": status,
+            "completed_samples": int(done_count),
+            "total_samples": int(total_target),
+            "percent": round(100.0 * done_count / max(1, total_target), 2),
+            "current_sample_key": current_key,
+            "current_algo": algo_progress,
+            "last_winner": last_winner,
+            "avg_sample_sec": round(avg_sec, 2) if avg_sec > 0 else None,
+            "eta_minutes": eta_min,
+            "output_jsonl": str(output_jsonl),
+            "updated_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        }
+        _atomic_write_json(progress_json_path, payload)
+
+    done_so_far = already_in_grid
 
     for combo in combos:
         c_id = combo["combo_id"]
@@ -399,9 +540,17 @@ def run_prep_grid(
             idx_counter += 1
             s_key = f"{p_name}__{t_name}__seed{sd}"
             if s_key in completed:
-                print(f"[SKIP {idx_counter}/{total_target}] {s_key} (already in {output_jsonl.name})")
                 continue
 
+            def _on_algo(sample_key: str, algo_pos: int, algo_total: int, algo_name: str) -> None:
+                _update_progress(
+                    done_count=done_so_far,
+                    current_key=sample_key,
+                    status="running",
+                    algo_progress=f"{algo_pos}/{algo_total} ({algo_name})",
+                )
+
+            t_wall = time.perf_counter()
             sample = generate_prep_sample(
                 combo_id=c_id,
                 partition_name=p_name,
@@ -421,16 +570,43 @@ def run_prep_grid(
                 augment=augment,
                 fraction_train=fraction_train,
                 subsample_ratio=subsample_ratio,
+                partial_ckpt_path=partial_ckpt_path,
+                progress_callback=_on_algo,
             )
-            with output_jsonl.open("a", encoding="utf-8") as f:
-                f.write(json.dumps(sample, ensure_ascii=False) + "\n")
 
+            _append_jsonl_fsync(output_jsonl, sample)
+            if partial_ckpt_path.exists():
+                partial_ckpt_path.unlink()
+
+            completed.add(s_key)
+            done_so_far += 1
+            recent_durations.append(time.perf_counter() - t_wall)
             written.append(sample)
+
+            avg_sec = float(np.mean(recent_durations[-10:]))
+            eta_min = ((total_target - done_so_far) * avg_sec) / 60.0
+            pct = 100.0 * done_so_far / max(1, total_target)
+            winner_str = f"#{sample['best_algo_id']} {sample['best_algo_name']}"
+            _update_progress(
+                done_count=done_so_far,
+                current_key=s_key,
+                status="running" if done_so_far < total_target else "completed",
+                algo_progress="12/12 (saved)",
+                last_winner=winner_str,
+            )
+
             best_acc = max(sample["A_mean"]) * 100.0
             print(
-                f"[{idx_counter}/{total_target}] combo={c_id:02d} ({p_name} + {t_name}, seed={sd}) | "
-                f"winner=#{sample['best_algo_id']} {sample['best_algo_name']} "
-                f"(mean_client_acc={best_acc:.2f}%) | {sample['elapsed_sec']:.1f}s"
+                f"[{done_so_far:3d}/{total_target} | {pct:5.1f}% | ETA {eta_min:5.1f}m] "
+                f"combo={c_id:02d} ({p_name} + {t_name}, seed={sd}) | "
+                f"winner={winner_str} (acc={best_acc:.2f}%) | {sample['elapsed_sec']:.1f}s",
+                flush=True,
             )
 
+    _update_progress(
+        done_count=done_so_far,
+        current_key="ALL_DONE",
+        status="completed",
+        algo_progress="12/12",
+    )
     return written
