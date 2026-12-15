@@ -21,12 +21,22 @@ FL/
 │   ├── results.json                     # Log chi tiết từng vòng của lần chạy Colab GPU
 │   └── summary_simplecnn_alpha0.5.csv   # Bảng tóm tắt lần chạy đối chứng (SimpleCNN, alpha = 0.5)
 ├── common/                              # Thư viện dùng chung cho các thuật toán
+│   ├── dynamic_data/                    # 11 hàm chia (partitioners) + 5 hàm biến đổi (transforms) + hợp đồng validate
 │   ├── models.py                        # Định nghĩa mạng: SimpleCNN, SplitLayerCNN, ResNet20, ResNet18CIFAR
-│   ├── data.py                          # Tải CIFAR-10, chia Dirichlet Non-IID, nạp sẵn tensor lên RAM
+│   ├── data.py                          # Tải CIFAR-10 tĩnh/động, chia Dirichlet Non-IID, nạp sẵn tensor lên RAM
 │   ├── training.py                      # Vòng lặp train/test, tách BatchNorm và tính khoảng cách state_dict
 │   ├── strategy_base.py                 # Lớp nền WeightedFedAvg và StatefulGlobalStrategy cho server
 │   └── app_utils.py                     # Hàm tạo nhanh ClientApp và ServerApp dùng chung
+├── llm_selector/                        # Bộ chuẩn bị mẫu [Y | A] (550 mẫu) và lắp prompt chọn thuật toán bằng LLM
+│   ├── algo_catalog.py                  # Danh mục đánh chỉ số 1..12 thuật toán chọn và lưới 55 combo
+│   ├── signal_extractor.py              # Trích xuất ma trận tín hiệu Y = [Y1..Y12] ở cuối vòng 1
+│   ├── prep_runner.py                   # Chạy 12 thuật toán với dừng sớm 5 vòng không tăng để lấy vector A
+│   ├── merger.py                        # Gộp và kiểm toán đủ 550 mẫu từ 5 session chạy song song
+│   └── prompt_builder.py                # Sinh System Prompt + Context JSON và kiểm tra JSON đầu ra của LLM
 ├── experiments/
+│   ├── run_prep_phase.py                # CLI chạy Pha chuẩn bị sinh mẫu [Y | A] (chia theo 5 session)
+│   ├── build_llm_prompt.py              # CLI gộp 550 mẫu và xuất prompt hoàn chỉnh cho Pha prompt
+│   ├── colab_sessions/                  # 5 notebook Colab chạy song song 55 combo (110 mẫu / session)
 │   ├── run_2tbedu15m_cifar10.py         # Script chạy benchmark nhiều thuật toán trên cùng phân hoạch CIFAR-10
 │   └── colab_2tbedu15m_cifar10.ipynb    # Notebook chạy benchmark trên GPU Google Colab
 └── algo/
@@ -75,6 +85,18 @@ python experiments/run_2tbedu15m_cifar10.py \
 ```
 
 Để chạy trên Google Colab GPU, mở trực tiếp file [experiments/colab_2tbedu15m_cifar10.ipynb](./experiments/colab_2tbedu15m_cifar10.ipynb).
+
+### Chạy Pha chuẩn bị `[Y | A]` (550 mẫu trên 5 session song song) và Pha prompt cho LLM
+
+```bash
+# Chạy 1 trong 5 session song song (mỗi session phụ trách 11 combo x 10 seed = 110 mẫu)
+python experiments/run_prep_phase.py --session-id 1 --require-gpu
+
+# Gộp kết quả từ 5 session thành dataset_550.jsonl và sinh System Prompt + Context JSON
+python experiments/build_llm_prompt.py --query-partition inner_dirichlet --query-transform identity
+```
+
+Để chạy song song trên 5 tab/tài khoản Google Colab GPU, mở 5 file notebook trong [experiments/colab_sessions/](./experiments/colab_sessions/).
 
 ### Chạy lẻ một ứng dụng thuật toán bằng Flower CLI
 
