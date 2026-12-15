@@ -319,14 +319,14 @@ def build_combo_client_data(
         eval_trainloader = FastTensorLoader(
             images=item["tr_norm"],
             labels=item["tr_lbl_t"],
-            batch_size=256,
+            batch_size=1024,
             shuffle=False,
             augment=False,
         )
         valloader = FastTensorLoader(
             images=item["val_norm"],
             labels=item["val_lbl_t"],
-            batch_size=256,
+            batch_size=1024,
             shuffle=False,
             augment=False,
         )
@@ -373,22 +373,23 @@ def run_round1_and_extract_signals(
     local_sds: list[dict[str, torch.Tensor]] = []
     round1_records: list[dict[str, Any]] = []
 
+    work_model = model_cls().to(device)
+
     for c in clients:
         y1_disco.append(c.discrepancy_l1)
         y2_imp.append(c.label_entropy)
         y3_la.append(c.label_share_score)
 
-        model = model_cls()
-        model.load_state_dict({k: v.clone() for k, v in initial_sd.items()})
+        work_model.load_state_dict(initial_sd)
 
-        eta_k = compute_jsd_bound_disagreement(model, c.eval_trainloader, device)
-        grad_sq_k = compute_full_batch_grad_norm_sq(model, c.eval_trainloader, device)
+        eta_k = compute_jsd_bound_disagreement(work_model, c.eval_trainloader, device)
+        grad_sq_k = compute_full_batch_grad_norm_sq(work_model, c.eval_trainloader, device)
         y4_gbe.append(float(eta_k))
         y6_aaw.append(float(grad_sq_k))
 
         torch.manual_seed(int(seed) * 1000 + c.cid)
         loss_k = train_ce(
-            model=model,
+            model=work_model,
             trainloader=c.trainloader,
             epochs=local_epochs,
             lr=lr,
@@ -397,7 +398,7 @@ def run_round1_and_extract_signals(
         )
         y5_a2w.append(float(loss_k))
 
-        sd_cpu = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
+        sd_cpu = {k: v.detach().cpu().clone() for k, v in work_model.state_dict().items()}
         local_sds.append(sd_cpu)
         round1_records.append(
             {

@@ -82,9 +82,9 @@ def parse_args() -> argparse.Namespace:
         default=5,
         help="Stop algorithm when mean client accuracy does not improve for N rounds (default: 5)",
     )
-    parser.add_argument("--local-epochs", type=int, default=2, help="Local SGD epochs per round")
-    parser.add_argument("--batch-size", type=int, default=64, help="Client mini-batch size")
-    parser.add_argument("--lr", type=float, default=0.03, help="Initial client learning rate")
+    parser.add_argument("--local-epochs", type=int, default=3, help="Local SGD epochs per round (default: 3)")
+    parser.add_argument("--batch-size", type=int, default=256, help="Client mini-batch size (default: 256 for GPU)")
+    parser.add_argument("--lr", type=float, default=0.05, help="Initial client learning rate (default: 0.05)")
     parser.add_argument("--min-lr", type=float, default=0.001, help="Minimum cosine learning rate")
     parser.add_argument(
         "--lr-schedule",
