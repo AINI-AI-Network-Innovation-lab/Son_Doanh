@@ -27,10 +27,11 @@ FL/
 │   ├── training.py                      # Vòng lặp train/test, tách BatchNorm và tính khoảng cách state_dict
 │   ├── strategy_base.py                 # Lớp nền WeightedFedAvg và StatefulGlobalStrategy cho server
 │   └── app_utils.py                     # Hàm tạo nhanh ClientApp và ServerApp dùng chung
-├── llm_selector/                        # Bộ chuẩn bị mẫu [Y | A] (550 mẫu) và lắp prompt chọn thuật toán bằng LLM
-│   ├── algo_catalog.py                  # Danh mục đánh chỉ số 1..12 thuật toán chọn và lưới 55 combo
-│   ├── signal_extractor.py              # Trích xuất ma trận tín hiệu Y = [Y1..Y12] ở cuối vòng 1
-│   ├── prep_runner.py                   # Chạy 12 thuật toán với dừng sớm 5 vòng không tăng để lấy vector A
+├── llm_selector/                        # Bộ chuẩn bị mẫu [Y | A] (550 mẫu) và lắp prompt chọn thuật toán T1-T2-T3 bằng LLM
+│   ├── algo_catalog.py                  # Danh mục đánh chỉ số 1..6 thuật toán T1-T2-T3 (tín hiệu chuẩn bài báo gốc) và lưới 55 combo
+│   ├── signal_extractor.py              # Trích xuất ma trận tín hiệu Y = [Y1..Y6] (6 x k) ở cuối vòng 1 đúng công thức gốc
+│   ├── fast_ops.py                      # Nhân huấn luyện/đánh giá CUDA bfloat16 không đồng bộ .item() từng batch
+│   ├── prep_runner.py                   # Chạy 6 thuật toán đa worker GPU với dừng sớm 5 vòng không tăng để lấy vector A
 │   ├── merger.py                        # Gộp và kiểm toán đủ 550 mẫu từ 5 session chạy song song
 │   └── prompt_builder.py                # Sinh System Prompt + Context JSON và kiểm tra JSON đầu ra của LLM
 ├── experiments/

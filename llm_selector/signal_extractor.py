@@ -1,4 +1,4 @@
-"""Fast tensor loaders and Round-1 signal matrix Y = [Y1..Y12] extractor."""
+"""Fast tensor loaders and Round-1 paper-exact client signal extractor for T1, T2, T3 (Y = [Y1..Y6])."""
 
 from __future__ import annotations
 
@@ -20,13 +20,6 @@ from common.dynamic_data import (
     load_base_cifar10_train,
     validate_partition_output,
     validate_transform_output,
-)
-from common.training import (
-    find_last_linear_weight_key,
-    flatten_state_dict,
-    state_dict_l1_distance,
-    state_dict_l2_distance,
-    weighted_state_dict_average,
 )
 from llm_selector.fast_ops import (
     fast_full_batch_grad_norm_sq,
@@ -111,7 +104,7 @@ class FastTensorLoader:
 
 @dataclass
 class ClientComboData:
-    """Pre-built train/val loaders and static label metrics for one client k."""
+    """Pre-built train/val loaders and verbatim T1 label signals for one client k."""
 
     cid: int
     trainloader: FastTensorLoader
@@ -125,87 +118,12 @@ class ClientComboData:
     label_share_score: float
 
 
-def compute_jsd_bound_disagreement(
-    model: torch.nn.Module,
-    loader: FastTensorLoader,
-    device: torch.device,
-    hellinger_eps: float = 0.2,
-    num_delta_points: int = 10,
-    bound_m: float = 1.0,
-) -> float:
-    """Compute FedGBE Hellinger bound disagreement eta_j on `model` over `loader`."""
-    model.to(device)
-    was_training = model.training
-    model.eval()
-    losses: list[np.ndarray] = []
-    log2 = math.log(2.0)
-
-    with torch.no_grad():
-        for batch in loader:
-            images = batch["img"].to(device)
-            labels = batch["label"].to(device)
-            outputs = model(images)
-            if isinstance(outputs, tuple):
-                outputs = outputs[0]
-            probs = F.softmax(outputs, dim=-1).clamp(min=1e-12, max=1.0)
-            one_hot = F.one_hot(labels, num_classes=probs.size(-1)).float()
-            mix = (0.5 * (probs + one_hot)).clamp(min=1e-12)
-
-            kl_p_m = torch.sum(probs * (torch.log(probs) - torch.log(mix)), dim=-1)
-            true_mix = mix.gather(dim=1, index=labels.unsqueeze(1)).squeeze(1)
-            kl_y_m = -torch.log(true_mix)
-            jsd = torch.clamp(0.5 * (kl_p_m + kl_y_m) / log2, min=0.0, max=1.0)
-            losses.append(jsd.cpu().numpy())
-
-    if was_training:
-        model.train()
-    if not losses:
-        return 0.0
-
-    arr = np.concatenate(losses).astype(np.float64)
-    l2 = np.clip(arr * arr, 0.0, bound_m * bound_m)
-    mu2 = float(np.mean(l2))
-    var2 = float(np.var(l2, ddof=1)) if arr.size > 1 else 0.0
-    if var2 <= 1e-12:
-        return 0.0
-
-    m2 = float(bound_m) ** 2
-    std2 = math.sqrt(var2)
-    deltas = np.linspace(0.0, float(hellinger_eps), max(1, int(num_delta_points)) + 1)[1:]
-    rho2_u_max = (
-        1.0 - (1.0 + ((m2 - mu2) / std2) ** 2) ** -0.5 if (m2 - mu2) > 1e-12 else 0.0
-    )
-    rho2_l_max = 1.0 - (1.0 + (mu2 / std2) ** 2) ** -0.5 if mu2 > 1e-12 else 0.0
-
-    eta = 0.0
-    for delta in deltas:
-        d2 = float(delta) ** 2
-        if (m2 - mu2) > 1e-12 and rho2_u_max > 0.0:
-            rho2_u = min(d2, rho2_u_max)
-            lam_u = math.sqrt(max(0.0, rho2_u * (2.0 - rho2_u) * (1.0 - rho2_u) ** 2))
-            delta_u = rho2_u * (2.0 - rho2_u) * ((m2 - mu2) - var2 / (m2 - mu2))
-            upper = mu2 + 2.0 * lam_u * std2 + delta_u
-        else:
-            upper = mu2
-
-        if mu2 > 1e-12 and rho2_l_max > 0.0:
-            rho2_l = min(d2, rho2_l_max)
-            lam_l = math.sqrt(max(0.0, rho2_l * (2.0 - rho2_l) * (1.0 - rho2_l) ** 2))
-            delta_l = rho2_l * (2.0 - rho2_l) * (mu2 - var2 / mu2)
-            lower = mu2 - 2.0 * lam_l * std2 - delta_l
-        else:
-            lower = mu2
-        eta += abs(upper - lower)
-
-    return float(eta)
-
-
 def build_combo_client_data(
     partition_name: str,
     transform_name: str,
     seed: int,
     num_partitions: int = 10,
-    batch_size: int = 64,
+    batch_size: int = 256,
     alpha: float = 0.3,
     test_size: float = 0.2,
     augment: bool = False,
@@ -297,6 +215,7 @@ def build_combo_client_data(
             }
         )
 
+    # FedLA Alg. 1 exact formula: W(c_i) = sum_{j: S(l_j) > 0} S(c_i, l_j) / S(l_j)
     counts_mat = np.vstack(count_rows)
     totals = counts_mat.sum(axis=0)
     present = totals > 0.0
@@ -358,13 +277,17 @@ def run_round1_and_extract_signals(
     weight_decay: float,
     device: torch.device,
     seed: int = 42,
-) -> tuple[list[list[float]], list[dict[str, Any]]]:
-    """Run Round 1 once across all `K` clients and extract `Y = [Y1, ..., Y12]` (12 x K).
+) -> tuple[list[list[float]], list[dict[str, Any]], dict[str, Any]]:
+    """Run Round 1 across all `K` clients and extract paper-exact `Y = [Y1..Y6]` (6 x K).
 
-    Returns:
-        `(Y_matrix, round1_client_records)` where `Y_matrix[m]` has length `K` for algorithm `m+1`.
+    Every row of `Y` is computed strictly per its original paper:
+      - Y1 (FedDisco) : L1 label distribution discrepancy d_k
+      - Y2 (FedImp)   : normalized Shannon label entropy S_k
+      - Y3 (FedLA)    : Alg. 1 label-share score W(c_k) from client label_counts S(c_k, l_j)
+      - Y4 (FedGBE)   : Hellinger generalization bound disagreement eta_k on global w_0
+      - Y5 (FedA2W)   : local training Cross-Entropy loss l_k
+      - Y6 (FedAAW)   : pre-SGD full-batch squared gradient norm ||grad F_k(w_0)||_2^2
     """
-    k_clients = len(clients)
     y1_disco: list[float] = []
     y2_imp: list[float] = []
     y3_la: list[float] = []
@@ -372,9 +295,7 @@ def run_round1_and_extract_signals(
     y5_a2w: list[float] = []
     y6_aaw: list[float] = []
 
-    local_sds: list[dict[str, torch.Tensor]] = []
     round1_records: list[dict[str, Any]] = []
-
     work_model = model_cls().to(device)
 
     for c in clients:
@@ -401,7 +322,6 @@ def run_round1_and_extract_signals(
         y5_a2w.append(float(loss_k))
 
         sd_cpu = {k: v.detach().cpu().clone() for k, v in work_model.state_dict().items()}
-        local_sds.append(sd_cpu)
         round1_records.append(
             {
                 "cid": c.cid,
@@ -418,55 +338,6 @@ def run_round1_and_extract_signals(
             }
         )
 
-    # Post-SGD geometric signals Y7..Y12 across all K clients
-    global_flat = flatten_state_dict(initial_sd)
-    local_flats = torch.stack([flatten_state_dict(sd) for sd in local_sds], dim=0)
-    pseudo_grads = global_flat.unsqueeze(0) - local_flats  # [K, P]
-    taus = local_flats - global_flat.unsqueeze(0)  # [K, P]
-
-    # Y7 (FedAWARE): L2 norm of pseudo-gradient ||w_0 - w_k||_2
-    grad_norms = torch.norm(pseudo_grads, p=2, dim=1)
-    y7_aware = [float(x) for x in grad_norms.tolist()]
-
-    # Y8 (FedAWA): L2 distance ||tau_k - tau_g||_2
-    counts_t = torch.tensor([float(c.num_train) for c in clients], dtype=torch.float32)
-    lam0 = counts_t / counts_t.sum().clamp(min=1e-12)
-    tau_g = torch.sum(lam0.unsqueeze(1) * taus, dim=0)
-    tau_dists = torch.norm(taus - tau_g.unsqueeze(0), p=2, dim=1)
-    y8_awa = [float(x) for x in tau_dists.tolist()]
-
-    # Y9 (FedMGDA+): Cosine alignment of unit pseudo-gradient with mean unit direction
-    unit_grads = pseudo_grads / grad_norms.unsqueeze(1).clamp(min=1e-12)
-    mean_unit = unit_grads.mean(dim=0, keepdim=True)
-    if float(torch.norm(mean_unit, p=2).item()) >= 1e-12:
-        cos_align = F.cosine_similarity(unit_grads, mean_unit.expand_as(unit_grads), dim=1)
-        y9_mgda = [float(x) for x in cos_align.tolist()]
-    else:
-        y9_mgda = [0.0] * k_clients
-
-    # Y10 (RegSimAgg): L1 distance to unweighted cloud centroid p_hat
-    p_hat = weighted_state_dict_average(local_sds, [1.0] * k_clients)
-    y10_regsim = [float(state_dict_l1_distance(sd, p_hat)) for sd in local_sds]
-
-    # Y11 (FedCW): L2 divergence on full state_dict from initial global model
-    y11_fedcw = [float(state_dict_l2_distance(initial_sd, sd)) for sd in local_sds]
-
-    # Y12 (ShapFed-WA): Last-layer class-wise cosine similarity CSSV gamma_k in [0, 1]
-    head_key = find_last_linear_weight_key(initial_sd)
-    w_glob_head = initial_sd[head_key].detach().float().cpu()
-    client_heads = [sd[head_key].detach().float().cpu() - w_glob_head for sd in local_sds]
-    head_mean = torch.stack(client_heads, dim=0).mean(dim=0)
-    head_mean_norms = torch.norm(head_mean, p=2, dim=1)
-    y12_shap: list[float] = []
-    for head_i in client_heads:
-        hi_norms = torch.norm(head_i, p=2, dim=1)
-        valid_mask = (hi_norms >= 1e-12) & (head_mean_norms >= 1e-12)
-        cssv = np.zeros(head_mean.shape[0], dtype=np.float64)
-        if torch.any(valid_mask):
-            cos_vals = F.cosine_similarity(head_i[valid_mask], head_mean[valid_mask], dim=1)
-            cssv[valid_mask.numpy()] = cos_vals.numpy().astype(np.float64)
-        y12_shap.append(float(np.mean(0.5 * (1.0 + cssv))))
-
     raw_matrix = [
         y1_disco,
         y2_imp,
@@ -474,48 +345,13 @@ def run_round1_and_extract_signals(
         y4_gbe,
         y5_a2w,
         y6_aaw,
-        y7_aware,
-        y8_awa,
-        y9_mgda,
-        y10_regsim,
-        y11_fedcw,
-        y12_shap,
     ]
     clean_matrix = [
         [round(float(v) if math.isfinite(float(v)) else 0.0, 6) for v in row]
         for row in raw_matrix
     ]
-    return clean_matrix, round1_records
-
-
-def compute_round1_extra_diagnostics(
-    clients: list[ClientComboData],
-    initial_sd: dict[str, torch.Tensor],
-    round1_records: list[dict[str, Any]],
-) -> dict[str, Any]:
-    """Compute auxiliary Round-1 metadata (sample counts & pairwise gradient conflict stats)."""
-    sample_counts = [int(c.num_train) for c in clients]
-    k_clients = len(round1_records)
-    if k_clients < 2:
-        return {
-            "client_sample_counts": sample_counts,
-            "round1_conflict_rate": 0.0,
-            "round1_mean_cos": 1.0,
-        }
-
-    g_flat = flatten_state_dict(initial_sd)
-    deltas = torch.stack(
-        [g_flat - flatten_state_dict(r["state_dict"]) for r in round1_records], dim=0
-    )
-    norms = torch.norm(deltas, p=2, dim=1, keepdim=True).clamp(min=1e-12)
-    unit = deltas / norms
-    cos_mat = (unit @ unit.T).cpu().numpy()
-    tri_idx = np.triu_indices(k_clients, k=1)
-    pair_cos = cos_mat[tri_idx]
-    conflict_rate = float(np.mean(pair_cos < 0.0)) if pair_cos.size > 0 else 0.0
-    mean_cos = float(np.mean(pair_cos)) if pair_cos.size > 0 else 1.0
-    return {
-        "client_sample_counts": sample_counts,
-        "round1_conflict_rate": round(conflict_rate, 6),
-        "round1_mean_cos": round(mean_cos, 6),
+    client_reported_meta = {
+        "client_num_examples": [int(c.num_train) for c in clients],
+        "client_label_counts": [list(c.label_counts) for c in clients],
     }
+    return clean_matrix, round1_records, client_reported_meta

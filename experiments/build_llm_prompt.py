@@ -118,9 +118,14 @@ def main() -> None:
         examples = []
         print("Warning: no [Y|A] JSONL files found yet; building prompt template with 0 examples.")
 
+    client_n = None
     if args.query_json:
         q_obj = json.loads(pathlib.Path(args.query_json).read_text(encoding="utf-8"))
-        query_Y = q_obj["Y"] if isinstance(q_obj, dict) and "Y" in q_obj else q_obj
+        if isinstance(q_obj, dict):
+            query_Y = q_obj["Y"]
+            client_n = q_obj.get("client_num_examples")
+        else:
+            query_Y = q_obj
     else:
         device = get_device()
         model_cls = get_model_class(args.model)
@@ -134,7 +139,7 @@ def main() -> None:
             subsample_ratio=args.subsample_ratio,
             device=device,
         )
-        query_Y, _ = run_round1_and_extract_signals(
+        query_Y, _, client_meta = run_round1_and_extract_signals(
             model_cls=model_cls,
             initial_sd=init_sd,
             clients=clients,
@@ -144,8 +149,11 @@ def main() -> None:
             device=device,
             seed=args.query_seed,
         )
+        client_n = client_meta["client_num_examples"]
 
-    bundle = build_prompt_bundle(examples_samples=examples, query_Y=query_Y)
+    bundle = build_prompt_bundle(
+        examples_samples=examples, query_Y=query_Y, client_num_examples=client_n
+    )
     out_dir = pathlib.Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "system_prompt.txt").write_text(bundle["system_prompt"], encoding="utf-8")

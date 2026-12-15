@@ -39,8 +39,7 @@ from llm_selector.fast_ops import (
 from llm_selector.signal_extractor import (
     ClientComboData,
     build_combo_client_data,
-    compute_round1_extra_diagnostics,
-    run_round1_and_extract_signals,
+     run_round1_and_extract_signals,
 )
 
 logging.getLogger("flwr").setLevel(logging.WARNING)
@@ -327,11 +326,11 @@ def generate_prep_sample(
         except Exception:
             restored = None
 
-    if restored is not None:
+    if restored is not None and len(restored.get("Y_full", [])) == len(ALGO_CATALOG):
         initial_sd = restored["initial_sd"]
         Y_full = restored["Y_full"]
         round1_records = restored["round1_records"]
-        extra_diag = restored["extra_diag"]
+        client_meta = restored["client_meta"]
         done_algos: dict[int, dict[str, Any]] = dict(restored.get("algo_results_by_id", {}))
         elapsed_prev = float(restored.get("elapsed_sec", 0.0))
         if partial_meta_path is not None and partial_meta_path.is_file():
@@ -351,7 +350,7 @@ def generate_prep_sample(
         t_r1 = time.perf_counter()
         _set_seed(seed)
         initial_sd = {k: v.detach().cpu().clone() for k, v in model_cls().state_dict().items()}
-        Y_full, round1_records = run_round1_and_extract_signals(
+        Y_full, round1_records, client_meta = run_round1_and_extract_signals(
             model_cls=model_cls,
             initial_sd=initial_sd,
             clients=clients,
@@ -361,14 +360,13 @@ def generate_prep_sample(
             device=device,
             seed=seed,
         )
-        extra_diag = compute_round1_extra_diagnostics(clients, initial_sd, round1_records)
         done_algos = {}
         elapsed_prev = 0.0
         if verbose_algos:
             prefix = f"[{sample_label}] " if sample_label else ""
             print(
-                f"  {prefix}Round 1 & matrix Y (12x{num_partitions}) extracted in "
-                f"{time.perf_counter() - t_r1:.1f}s (conflict_rate={extra_diag['round1_conflict_rate']:.2f})",
+                f"  {prefix}Round 1 & matrix Y ({len(entries)}x{num_partitions}) extracted in "
+                f"{time.perf_counter() - t_r1:.1f}s",
                 flush=True,
             )
         if partial_ckpt_path is not None:
@@ -380,7 +378,7 @@ def generate_prep_sample(
                     "initial_sd": initial_sd,
                     "Y_full": Y_full,
                     "round1_records": round1_records,
-                    "extra_diag": extra_diag,
+                    "client_meta": client_meta,
                     "algo_results_by_id": {},
                     "elapsed_sec": 0.0,
                 },
@@ -472,7 +470,7 @@ def generate_prep_sample(
         "best_algo_per_client": best_per_client_ids,
         "stopped_rounds": [r["stopped_round"] for r in algo_results],
         "best_rounds": [r["best_round"] for r in algo_results],
-        **extra_diag,
+        **client_meta,
         "elapsed_sec": elapsed,
     }
 
@@ -545,10 +543,11 @@ def _gpu_worker_loop(
             break
 
 
-def load_completed_keys(jsonl_path: pathlib.Path) -> set[str]:
-    """Load `sample_key`s already written to `jsonl_path` for automatic resume."""
+def load_completed_keys(jsonl_path: pathlib.Path, expected_num_algos: int | None = None) -> set[str]:
+    """Load `sample_key`s already written to `jsonl_path` matching `expected_num_algos`."""
     if not jsonl_path.is_file():
         return set()
+    exp_len = expected_num_algos if expected_num_algos is not None else len(ALGO_CATALOG)
     done: set[str] = set()
     with jsonl_path.open("r", encoding="utf-8") as f:
         for line in f:
@@ -557,7 +556,7 @@ def load_completed_keys(jsonl_path: pathlib.Path) -> set[str]:
                 continue
             try:
                 obj = json.loads(line)
-                if "sample_key" in obj:
+                if "sample_key" in obj and len(obj.get("A_mean", [])) == exp_len:
                     done.add(str(obj["sample_key"]))
             except json.JSONDecodeError:
                 continue
@@ -672,7 +671,7 @@ def run_prep_grid(
         _atomic_write_json(progress_json_path, payload)
 
     if not pending_tasks:
-        _update_progress(total_target, "ALL_DONE", "completed", "12/12")
+        _update_progress(total_target, "ALL_DONE", "completed", f"{len(ALGO_CATALOG)}/{len(ALGO_CATALOG)}")
         return []
 
     # Warm CIFAR-10 binary cache once in parent before spawning workers
@@ -744,7 +743,7 @@ def run_prep_grid(
                 done_count=done_so_far,
                 current_key=s_key,
                 status="running" if done_so_far < total_target else "completed",
-                algo_progress="12/12 (saved)",
+                algo_progress=f"{len(ALGO_CATALOG)}/{len(ALGO_CATALOG)} (saved)",
                 last_winner=winner_str,
                 avg_wall_sec=avg_sec,
             )
@@ -849,6 +848,6 @@ def run_prep_grid(
         done_count=done_so_far,
         current_key="ALL_DONE",
         status="completed",
-        algo_progress="12/12",
+        algo_progress=f"{len(ALGO_CATALOG)}/{len(ALGO_CATALOG)}",
     )
     return written
