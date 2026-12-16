@@ -34,7 +34,7 @@ import torch
 
 from common.models import MODEL_REGISTRY
 from llm_selector.algo_catalog import DEFAULT_10_SEEDS, build_55_combos
-from llm_selector.prep_runner import run_prep_grid
+from llm_selector.prep_runner import maybe_enable_cuda_mps, run_prep_grid
 
 
 def parse_args() -> argparse.Namespace:
@@ -110,7 +110,12 @@ def parse_args() -> argparse.Namespace:
         "--workers",
         type=str,
         default="auto",
-        help="Parallel GPU workers sharing the GPU ('auto' picks 8 on A100-40GB, 4-6 on L4/G4, or pass integer)",
+        help="Parallel GPU workers sharing the GPU ('auto' aligns with physical CPU cores & VRAM, or pass integer)",
+    )
+    parser.add_argument(
+        "--no-mps",
+        action="store_true",
+        help="Disable automatic NVIDIA CUDA Multi-Process Service (MPS) startup on Linux",
     )
     parser.add_argument(
         "--output",
@@ -140,6 +145,9 @@ def main() -> None:
                 f"{c['partition_name']:<22s} + {c['transform_name']}"
             )
         return
+
+    if not args.no_mps and str(args.workers).strip() != "1":
+        maybe_enable_cuda_mps()
 
     cuda_ok = torch.cuda.is_available()
     dev_name = torch.cuda.get_device_name(0) if cuda_ok else "CPU"

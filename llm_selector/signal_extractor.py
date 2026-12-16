@@ -74,21 +74,18 @@ class FastTensorLoader:
         n = len(self.dataset)
         if n == 0:
             return
-        perm = (
-            torch.randperm(n, generator=self._gen, device=self.images.device)
-            if self.shuffle
-            else None
-        )
+        if self.shuffle:
+            perm = torch.randperm(n, generator=self._gen, device=self.images.device)
+            epoch_imgs = self.images.index_select(0, perm)
+            epoch_lbls = self.labels.index_select(0, perm)
+        else:
+            epoch_imgs = self.images
+            epoch_lbls = self.labels
 
         for start in range(0, n, self.batch_size):
             end = min(start + self.batch_size, n)
-            if perm is not None:
-                idx = perm[start:end]
-                imgs = self.images[idx]
-                lbls = self.labels[idx]
-            else:
-                imgs = self.images[start:end]
-                lbls = self.labels[start:end]
+            imgs = epoch_imgs[start:end]
+            lbls = epoch_lbls[start:end]
 
             if self.augment and self._mean is not None and self._std is not None:
                 padded = F.pad(imgs, (4, 4, 4, 4), mode="constant", value=0.0)

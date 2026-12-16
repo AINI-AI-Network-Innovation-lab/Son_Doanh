@@ -12,6 +12,8 @@ FL/
 ├── requirements.txt                     # Danh sách thư viện Python cần cài đặt
 ├── final-algorithm.html                 # Tài liệu phân loại 12 thuật toán và 12 kịch bản
 ├── docs/                                # Tài liệu kỹ thuật và kế hoạch thực nghiệm
+│   ├── llm_prep_implementation.md       # Phương pháp cài đặt pha chuẩn bị 550 mẫu [Y | A] và tối ưu Vòng 1 / GPU
+│   ├── dynamic_round_partitioning_plan.md # Thiết kế 11 hàm chia và 5 hàm biến đổi dữ liệu theo hợp đồng thống nhất
 │   ├── hyperparams&config.md            # Cấu trúc mạng ResNet18CIFAR và thông số các thuật toán
 │   ├── experiment_plan.md               # Kế hoạch thử nghiệm kịch bản và tương quan dữ liệu - tín hiệu
 │   └── FL_Problems.md                   # Ghi chú trực quan về mặt loss dưới dữ liệu Non-IID
@@ -116,6 +118,8 @@ flwr run algo/T1_Data_Label_Distribution/FedImp
 
 ## 4. Tài liệu và kết quả trong repo
 
+- Phương pháp cài đặt pha chuẩn bị `[Y | A]`, cơ chế gộp Vòng 1 và đa worker GPU: [docs/llm_prep_implementation.md](./docs/llm_prep_implementation.md)
+- Thiết kế chia và biến đổi dữ liệu động (`11` partitioners + `5` transforms): [docs/dynamic_round_partitioning_plan.md](./docs/dynamic_round_partitioning_plan.md)
 - Thông số mạng `ResNet18CIFAR` và cấu hình thuật toán: [docs/hyperparams&config.md](./docs/hyperparams&config.md)
 - Kế hoạch thử nghiệm 12 kịch bản và đo tương quan tín hiệu: [docs/experiment_plan.md](./docs/experiment_plan.md)
 - Ghi chú trực quan về mặt loss dưới dữ liệu Non-IID: [docs/FL_Problems.md](./docs/FL_Problems.md)

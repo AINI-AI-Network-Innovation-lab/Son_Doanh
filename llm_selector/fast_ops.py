@@ -27,12 +27,18 @@ def fast_train_ce(
     weight_decay: float = 5e-4,
     use_amp: bool = True,
 ) -> float:
-    """Train `model` with zero per-batch `.item()` CUDA synchronization stalls."""
-    criterion = nn.CrossEntropyLoss()
+    """Train `model` with multi-tensor `foreach` SGD and zero per-batch `.item()` stalls."""
+    first_param = next(model.parameters(), None)
+    if first_param is not None and first_param.device != device:
+        model.to(device)
+    use_foreach = device.type == "cuda"
     optimizer = torch.optim.SGD(
-        model.parameters(), lr=lr, momentum=momentum, weight_decay=weight_decay
+        model.parameters(),
+        lr=lr,
+        momentum=momentum,
+        weight_decay=weight_decay,
+        foreach=use_foreach,
     )
-    model.to(device)
     model.train()
 
     running_loss = torch.zeros((), dtype=torch.float32, device=device)
@@ -51,7 +57,7 @@ def fast_train_ce(
                 outputs = model(images)
                 if isinstance(outputs, tuple):
                     outputs = outputs[0]
-                loss = criterion(outputs, labels)
+                loss = F.cross_entropy(outputs, labels)
             loss.backward()
             optimizer.step()
             running_loss += loss.detach().float()
@@ -69,7 +75,9 @@ def fast_eval_accuracy(
     use_amp: bool = True,
 ) -> float:
     """Compute accuracy on `valloader` with a single device-to-host sync at the end."""
-    model.to(device)
+    first_param = next(model.parameters(), None)
+    if first_param is not None and first_param.device != device:
+        model.to(device)
     model.eval()
     correct = torch.zeros((), dtype=torch.int64, device=device)
     total = 0
@@ -92,6 +100,57 @@ def fast_eval_accuracy(
     if total == 0:
         return 0.0
     return float(correct.item()) / float(total)
+
+
+def fast_eval_packed_clients(
+    model: nn.Module,
+    packed_images: torch.Tensor,
+    packed_labels: torch.Tensor,
+    client_slices: list[tuple[int, int]],
+    device: torch.device,
+    batch_size: int = 2048,
+    use_amp: bool = True,
+) -> tuple[list[float], float]:
+    """Evaluate `model` across all clients in one large-batch forward pass and one GPU sync."""
+    n_total = int(packed_labels.size(0))
+    if n_total == 0:
+        zeros = [0.0 for _ in client_slices]
+        return zeros, 0.0
+
+    first_param = next(model.parameters(), None)
+    if first_param is not None and first_param.device != device:
+        model.to(device)
+    model.eval()
+    ctx = _amp_ctx(device, enabled=use_amp)
+    matches = torch.empty(n_total, dtype=torch.bool, device=device)
+
+    with torch.no_grad():
+        for start in range(0, n_total, batch_size):
+            end = min(start + batch_size, n_total)
+            imgs = packed_images[start:end]
+            lbls = packed_labels[start:end]
+            if imgs.device != device:
+                imgs = imgs.to(device, non_blocking=True)
+                lbls = lbls.to(device, non_blocking=True)
+            with ctx:
+                outputs = model(imgs)
+                if isinstance(outputs, tuple):
+                    outputs = outputs[0]
+            matches[start:end] = outputs.argmax(dim=1) == lbls
+
+    num_clients = len(client_slices)
+    correct_vec = torch.zeros(num_clients, dtype=torch.int64, device=device)
+    for cid, (s, e) in enumerate(client_slices):
+        if e > s:
+            correct_vec[cid] = matches[s:e].sum()
+
+    correct_cpu = correct_vec.cpu().tolist()
+    accs: list[float] = []
+    for cid, (s, e) in enumerate(client_slices):
+        cnt = e - s
+        accs.append(round(float(correct_cpu[cid]) / float(cnt), 6) if cnt > 0 else 0.0)
+    mean_acc = float(np.mean(accs)) if accs else 0.0
+    return accs, round(mean_acc, 6)
 
 
 def fast_full_batch_grad_norm_sq(

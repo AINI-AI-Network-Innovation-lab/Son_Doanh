@@ -10,6 +10,9 @@ import os
 import pathlib
 import queue
 import random
+import shutil
+import subprocess
+import sys
 import time
 from datetime import datetime, timezone
 from typing import Any
@@ -32,6 +35,7 @@ from llm_selector.algo_catalog import (
 )
 from llm_selector.fast_ops import (
     fast_eval_accuracy,
+    fast_eval_packed_clients,
     fast_full_batch_grad_norm_sq,
     fast_jsd_bound_disagreement,
     fast_train_ce,
@@ -55,18 +59,79 @@ class _PrepSimulationGrid:
         return list(self._node_ids)
 
 
+def maybe_enable_cuda_mps(pipe_dir: str = "/tmp/nvidia-mps", log_dir: str = "/tmp/nvidia-log") -> bool:
+    """Start NVIDIA CUDA Multi-Process Service (MPS) on Linux if supported, with health probe & safe fallback."""
+    if not sys.platform.startswith("linux"):
+        return False
+    mps_bin = shutil.which("nvidia-cuda-mps-control")
+    if not mps_bin:
+        return False
+
+    try:
+        os.makedirs(pipe_dir, exist_ok=True)
+        os.makedirs(log_dir, exist_ok=True)
+        mps_env = os.environ.copy()
+        mps_env["CUDA_MPS_PIPE_DIRECTORY"] = pipe_dir
+        mps_env["CUDA_MPS_LOG_DIRECTORY"] = log_dir
+
+        ctrl_sock = pathlib.Path(pipe_dir) / "control"
+        if not ctrl_sock.exists():
+            start_proc = subprocess.run(
+                [mps_bin, "-d"],
+                env=mps_env,
+                capture_output=True,
+                timeout=5,
+                check=False,
+            )
+            if start_proc.returncode != 0 and not ctrl_sock.exists():
+                return False
+
+        probe = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                (
+                    "import torch; "
+                    "assert torch.cuda.is_available(); "
+                    "x = torch.ones(8, device='cuda'); "
+                    "torch.cuda.synchronize(); "
+                    "assert int(x.sum().item()) == 8"
+                ),
+            ],
+            env=mps_env,
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+        if probe.returncode == 0:
+            os.environ["CUDA_MPS_PIPE_DIRECTORY"] = pipe_dir
+            os.environ["CUDA_MPS_LOG_DIRECTORY"] = log_dir
+            print(f"[CUDA MPS] Enabled hardware multi-process SM sharing ({pipe_dir})", flush=True)
+            return True
+
+        subprocess.run([mps_bin], input=b"quit\n", env=mps_env, capture_output=True, timeout=3, check=False)
+    except Exception:
+        pass
+
+    os.environ.pop("CUDA_MPS_PIPE_DIRECTORY", None)
+    os.environ.pop("CUDA_MPS_LOG_DIRECTORY", None)
+    print("[CUDA MPS] Unavailable in this container; continuing with standard CUDA.", flush=True)
+    return False
+
+
 def resolve_num_workers(requested: str | int | None = "auto") -> int:
-    """Choose optimal parallel GPU worker count based on VRAM and CPU cores."""
+    """Choose optimal parallel GPU worker count aligned to physical CPU cores and VRAM."""
     if requested is not None and str(requested).strip().lower() not in ("auto", "0", ""):
         return max(1, int(requested))
     if not torch.cuda.is_available():
         return 1
     vram_gb = torch.cuda.get_device_properties(0).total_memory / (1024.0 ** 3)
     cpu_cores = os.cpu_count() or 2
-    # Each worker holds ~1.5-2.0 GB VRAM; use ~55% of VRAM and leave 2 CPU cores for OS/Drive I/O
-    by_vram = max(1, int(vram_gb * 0.55 // 1.9))
-    by_cpu = max(1, cpu_cores - 2)
-    return max(1, min(8, by_vram, by_cpu))
+    # Align with physical cores (cpu_cores // 2) to eliminate hyperthread dispatch contention;
+    # on 2-vCPU Colab T4 instances (15 GB VRAM), allow 2 workers to overlap CPU & GPU streams.
+    phys_cores = max(2 if (cpu_cores >= 2 and vram_gb >= 14.0) else 1, cpu_cores // 2)
+    by_vram = max(1, int(vram_gb * 0.55 // 1.6))
+    return max(1, min(6, by_vram, phys_cores))
 
 
 def _set_seed(seed: int) -> None:
@@ -112,21 +177,57 @@ def _round_lr(
     return min_lr + 0.5 * (base_lr - min_lr) * (1.0 + math.cos(math.pi * progress))
 
 
-def _evaluate_on_all_clients(
-    model: torch.nn.Module,
+def _pack_validation_set(
     clients: list[ClientComboData],
     device: torch.device,
-) -> tuple[list[float], float]:
-    """Evaluate `model` on each client's local validation split -> `(client_accs, mean_acc)`."""
-    accs: list[float] = []
+) -> tuple[torch.Tensor, torch.Tensor, list[tuple[int, int]]]:
+    """Concatenate all clients' validation splits once into a contiguous tensor for fused evaluation."""
+    img_parts: list[torch.Tensor] = []
+    lbl_parts: list[torch.Tensor] = []
+    slices: list[tuple[int, int]] = []
+    cursor = 0
     for c in clients:
-        if c.num_val <= 0:
-            accs.append(0.0)
+        cnt = int(c.num_val)
+        if cnt <= 0:
+            slices.append((cursor, cursor))
             continue
-        acc_k = fast_eval_accuracy(model, c.valloader, device)
-        accs.append(round(float(acc_k), 6))
-    mean_acc = float(np.mean(accs)) if accs else 0.0
-    return accs, round(mean_acc, 6)
+        img_parts.append(c.valloader.images)
+        lbl_parts.append(c.valloader.labels)
+        slices.append((cursor, cursor + cnt))
+        cursor += cnt
+    if not img_parts:
+        empty_x = torch.empty((0, 3, 32, 32), dtype=torch.float32, device=device)
+        empty_y = torch.empty((0,), dtype=torch.long, device=device)
+        return empty_x, empty_y, slices
+    return torch.cat(img_parts, dim=0), torch.cat(lbl_parts, dim=0), slices
+
+
+def _bind_live_tensors(
+    model: torch.nn.Module,
+) -> tuple[list[str], list[torch.Tensor], list[str], list[torch.Tensor]]:
+    """Return ordered live parameter/buffer references split into floating and non-floating lists."""
+    live: dict[str, torch.Tensor] = {}
+    for k, p in model.named_parameters():
+        live[k] = p.data
+    for k, b in model.named_buffers():
+        live[k] = b
+    float_keys = [k for k, t in live.items() if t.is_floating_point()]
+    float_tensors = [live[k] for k in float_keys]
+    int_keys = [k for k, t in live.items() if not t.is_floating_point()]
+    int_tensors = [live[k] for k in int_keys]
+    return float_keys, float_tensors, int_keys, int_tensors
+
+
+def _copy_state_lists(
+    dst_floats: list[torch.Tensor],
+    src_floats: list[torch.Tensor],
+    dst_ints: list[torch.Tensor],
+    src_ints: list[torch.Tensor],
+) -> None:
+    if dst_floats:
+        torch._foreach_copy_(dst_floats, src_floats)
+    for d_t, s_t in zip(dst_ints, src_ints):
+        d_t.copy_(s_t)
 
 
 def _make_reply(
@@ -147,10 +248,17 @@ def _make_reply(
 
 def _run_single_algorithm(
     entry: AlgoEntry,
-    model_cls: type[torch.nn.Module],
-    initial_sd: dict[str, torch.Tensor],
+    local_model: torch.nn.Module,
+    eval_model: torch.nn.Module,
+    initial_floats: list[torch.Tensor],
+    initial_ints: list[torch.Tensor],
     clients: list[ClientComboData],
-    round1_by_cid: dict[int, dict[str, Any]],
+    r1_floats_by_cid: dict[int, list[torch.Tensor]],
+    r1_ints_by_cid: dict[int, list[torch.Tensor]],
+    r1_metrics_by_cid: dict[int, dict[str, Any]],
+    packed_val: tuple[torch.Tensor, torch.Tensor, list[tuple[int, int]]],
+    slot_floats_pool: list[list[torch.Tensor]],
+    acc_floats_buf: list[torch.Tensor],
     seed: int,
     max_rounds: int,
     patience: int,
@@ -162,23 +270,28 @@ def _run_single_algorithm(
     fraction_train: float,
     device: torch.device,
 ) -> dict[str, Any]:
-    """Run algorithm `entry` reusing Round 1, then continuing until `patience` non-improving rounds."""
-    grid = _PrepSimulationGrid(len(clients))
+    """Run algorithm `entry` 100% on GPU using exact strategy basis weights and `_foreach` ops."""
+    num_clients = len(clients)
+    grid = _PrepSimulationGrid(num_clients)
     strategy, _ = instantiate_strategy(
         entry, seed=seed, fraction_train=fraction_train, fraction_evaluate=1.0
     )
 
     TaskIdentity.run_id = 1
     TaskIdentity.task_id = 1
-    cur_arrays = ArrayRecord({k: v.clone() for k, v in initial_sd.items()})
-    local_model = model_cls().to(device)
-    eval_model = model_cls().to(device)
+    _, local_floats, _, local_ints = _bind_live_tensors(local_model)
+    _, eval_floats, _, eval_ints = _bind_live_tensors(eval_model)
+
+    cur_floats = [t.clone() for t in initial_floats]
+    cur_ints = [t.clone() for t in initial_ints]
+    probe_arrays = ArrayRecord({"_basis": torch.zeros(1, dtype=torch.float32)})
+    packed_val_imgs, packed_val_lbls, val_slices = packed_val
 
     best_mean_acc = -1.0
-    best_client_accs: list[float] = [0.0] * len(clients)
+    best_client_accs: list[float] = [0.0] * num_clients
     best_round = 1
     no_improve = 0
-    final_client_accs: list[float] = [0.0] * len(clients)
+    final_client_accs: list[float] = [0.0] * num_clients
     final_mean_acc = 0.0
     stopped_round = max_rounds
 
@@ -186,20 +299,26 @@ def _run_single_algorithm(
         cur_lr = _round_lr(srv_round, max_rounds, base_lr=base_lr, min_lr=min_lr, schedule=lr_schedule)
         TaskIdentity.node_id = 0
         cfg = ConfigRecord({"lr": cur_lr, "server-round": srv_round})
-        req_msgs = list(strategy.configure_train(srv_round, cur_arrays, cfg, grid))
+        req_msgs = list(strategy.configure_train(srv_round, probe_arrays, cfg, grid))
+        m_replies = len(req_msgs)
+        basis_eye = torch.eye(m_replies, dtype=torch.float32)
 
         replies: list[Message] = []
+        round_client_floats: list[list[torch.Tensor]] = []
+        first_client_ints: list[torch.Tensor] = cur_ints
+
         if srv_round == 1:
-            for req in req_msgs:
+            for idx, req in enumerate(req_msgs):
                 cid = int(req.metadata.dst_node_id)
-                r1 = round1_by_cid[cid]
-                replies.append(_make_reply(req, cid, r1["state_dict"], r1["metrics"]))
+                round_client_floats.append(r1_floats_by_cid[cid])
+                if idx == 0:
+                    first_client_ints = r1_ints_by_cid[cid]
+                replies.append(_make_reply(req, cid, {"_basis": basis_eye[idx]}, r1_metrics_by_cid[cid]))
         else:
-            global_sd = cur_arrays.to_torch_state_dict()
-            for req in req_msgs:
+            for idx, req in enumerate(req_msgs):
                 cid = int(req.metadata.dst_node_id)
                 c = clients[cid]
-                local_model.load_state_dict(global_sd)
+                _copy_state_lists(local_floats, cur_floats, local_ints, cur_ints)
 
                 extra: dict[str, Any] = {}
                 if entry.name == "FedDisco":
@@ -226,22 +345,43 @@ def _run_single_algorithm(
                     device=device,
                     weight_decay=weight_decay,
                 )
-                sd_cpu = {k: v.detach().cpu().clone() for k, v in local_model.state_dict().items()}
+                slot_f = slot_floats_pool[idx]
+                if slot_f:
+                    torch._foreach_copy_(slot_f, local_floats)
+                round_client_floats.append(slot_f)
+                if idx == 0:
+                    first_client_ints = [t.detach().clone() for t in local_ints]
+
                 metrics = {
                     "train_loss": float(loss_k),
                     "num-examples": int(c.num_train),
                     **extra,
                 }
-                replies.append(_make_reply(req, cid, sd_cpu, metrics))
+                replies.append(_make_reply(req, cid, {"_basis": basis_eye[idx]}, metrics))
 
         TaskIdentity.node_id = 0
         agg_arrays, _ = strategy.aggregate_train(srv_round, replies)
         if agg_arrays is None:
             raise RuntimeError(f"{entry.name} returned None ArrayRecord at round {srv_round}")
-        cur_arrays = agg_arrays
+        agg_weights = agg_arrays.to_torch_state_dict()["_basis"].tolist()
 
-        eval_model.load_state_dict(cur_arrays.to_torch_state_dict())
-        client_accs, mean_acc = _evaluate_on_all_clients(eval_model, clients, device)
+        if acc_floats_buf:
+            torch._foreach_zero_(acc_floats_buf)
+            for w_i, c_floats in zip(agg_weights, round_client_floats):
+                w_f = float(w_i)
+                if w_f != 0.0:
+                    src_f32 = [t if t.dtype == torch.float32 else t.float() for t in c_floats]
+                    torch._foreach_add_(acc_floats_buf, src_f32, alpha=w_f)
+            cur_floats = [
+                acc_t.clone() if ref_t.dtype == torch.float32 else acc_t.to(ref_t.dtype)
+                for acc_t, ref_t in zip(acc_floats_buf, cur_floats)
+            ]
+        cur_ints = [t.clone() for t in first_client_ints]
+
+        _copy_state_lists(eval_floats, cur_floats, eval_ints, cur_ints)
+        client_accs, mean_acc = fast_eval_packed_clients(
+            eval_model, packed_val_imgs, packed_val_lbls, val_slices, device
+        )
         final_client_accs = client_accs
         final_mean_acc = mean_acc
         stopped_round = srv_round
@@ -388,7 +528,27 @@ def generate_prep_sample(
                 partial_meta_path.unlink()
 
     Y_selected = [Y_full[e.algo_id - 1] for e in entries]
-    round1_by_cid = {r["cid"]: r for r in round1_records}
+
+    local_model = model_cls().to(device)
+    eval_model = model_cls().to(device)
+    float_keys, local_floats, int_keys, _ = _bind_live_tensors(local_model)
+
+    initial_floats = [initial_sd[k].to(device=device) for k in float_keys]
+    initial_ints = [initial_sd[k].to(device=device) for k in int_keys]
+    r1_floats_by_cid = {
+        int(r["cid"]): [r["state_dict"][k].to(device=device) for k in float_keys]
+        for r in round1_records
+    }
+    r1_ints_by_cid = {
+        int(r["cid"]): [r["state_dict"][k].to(device=device) for k in int_keys]
+        for r in round1_records
+    }
+    r1_metrics_by_cid = {int(r["cid"]): r["metrics"] for r in round1_records}
+    packed_val = _pack_validation_set(clients, device)
+    slot_floats_pool = [
+        [torch.empty_like(t) for t in local_floats] for _ in range(num_partitions)
+    ]
+    acc_floats_buf = [torch.zeros_like(t, dtype=torch.float32) for t in local_floats]
 
     algo_results: list[dict[str, Any]] = []
     for pos, entry in enumerate(entries, start=1):
@@ -402,10 +562,17 @@ def generate_prep_sample(
         t_alg = time.perf_counter()
         res = _run_single_algorithm(
             entry=entry,
-            model_cls=model_cls,
-            initial_sd=initial_sd,
+            local_model=local_model,
+            eval_model=eval_model,
+            initial_floats=initial_floats,
+            initial_ints=initial_ints,
             clients=clients,
-            round1_by_cid=round1_by_cid,
+            r1_floats_by_cid=r1_floats_by_cid,
+            r1_ints_by_cid=r1_ints_by_cid,
+            r1_metrics_by_cid=r1_metrics_by_cid,
+            packed_val=packed_val,
+            slot_floats_pool=slot_floats_pool,
+            acc_floats_buf=acc_floats_buf,
             seed=seed,
             max_rounds=max_rounds,
             patience=patience,
@@ -485,7 +652,10 @@ def _gpu_worker_loop(
 ) -> None:
     """Persistent spawned GPU worker crunching `(combo, seed)` tasks concurrently."""
     logging.getLogger("flwr").setLevel(logging.WARNING)
-    torch.set_num_threads(max(1, (os.cpu_count() or 4) // max(1, int(cfg["num_workers"]))))
+    if torch.cuda.is_available() and int(cfg["num_workers"]) > 1:
+        torch.set_num_threads(1)
+    else:
+        torch.set_num_threads(max(1, (os.cpu_count() or 4) // max(1, int(cfg["num_workers"]))))
     p_ckpt = pathlib.Path(worker_ckpt_path)
     p_meta = p_ckpt.with_suffix(".algos.json")
 
