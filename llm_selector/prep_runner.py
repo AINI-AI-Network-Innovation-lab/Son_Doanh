@@ -49,6 +49,10 @@ from llm_selector.signal_extractor import (
 logging.getLogger("flwr").setLevel(logging.WARNING)
 
 
+class _GracefulDeadlineStop(Exception):
+    """Raised between algorithms when `deadline_epoch` is reached so checkpoints remain intact."""
+
+
 class _PrepSimulationGrid:
     """In-process Flower Grid stub for synchronous strategy execution."""
 
@@ -504,6 +508,7 @@ def generate_prep_sample(
     progress_callback: Any | None = None,
     sample_label: str = "",
     verbose_algos: bool = True,
+    deadline_epoch: float | None = None,
 ) -> dict[str, Any]:
     """Generate one complete `[Y | A]` sample with fast 2-file partial checkpoint and per-algo logging."""
     t0 = time.perf_counter()
@@ -627,6 +632,11 @@ def generate_prep_sample(
         if entry.algo_id in done_algos:
             algo_results.append(done_algos[entry.algo_id])
             continue
+
+        if deadline_epoch is not None and time.time() >= deadline_epoch:
+            raise _GracefulDeadlineStop(
+                f"Reached max-runtime deadline at {sample_key} ({len(done_algos)}/{len(entries)} algos saved)"
+            )
 
         if progress_callback is not None:
             progress_callback(sample_key=sample_key, algo_pos=pos, algo_total=len(entries), algo_name=entry.name)
@@ -785,62 +795,72 @@ def _gpu_worker_loop(
     else:
         torch.set_num_threads(max(1, (os.cpu_count() or 4) // max(1, int(cfg["num_workers"]))))
     ckpt_root = pathlib.Path(ckpt_root_str)
+    deadline_epoch = cfg.get("deadline_epoch")
 
-    next_task = first_task
-    while True:
-        if next_task is not None:
-            task = next_task
-            next_task = None
-        else:
-            try:
-                task = task_q.get_nowait()
-            except queue.Empty:
+    try:
+        next_task = first_task
+        while True:
+            if deadline_epoch is not None and time.time() >= float(deadline_epoch):
                 break
-        if task is None:
-            break
+            if next_task is not None:
+                task = next_task
+                next_task = None
+            else:
+                try:
+                    task = task_q.get_nowait()
+                except queue.Empty:
+                    break
+            if task is None:
+                break
 
-        s_key = f"{task['partition_name']}__{task['transform_name']}__seed{task['seed']}"
-        p_ckpt = ckpt_root / f"{stem}_partial__{s_key}.pt"
-        p_meta = p_ckpt.with_suffix(".algos.json")
-        gpu_tag = f"@GPU{cfg.get('assigned_gpu', 0)}" if int(cfg.get("num_gpus", 1)) >= 2 else ""
+            s_key = f"{task['partition_name']}__{task['transform_name']}__seed{task['seed']}"
+            p_ckpt = ckpt_root / f"{stem}_partial__{s_key}.pt"
+            p_meta = p_ckpt.with_suffix(".algos.json")
+            gpu_tag = f"@GPU{cfg.get('assigned_gpu', 0)}" if int(cfg.get("num_gpus", 1)) >= 2 else ""
 
-        try:
-            sample = generate_prep_sample(
-                combo_id=task["combo_id"],
-                partition_name=task["partition_name"],
-                transform_name=task["transform_name"],
-                seed=task["seed"],
-                model_name=cfg["model_name"],
-                num_partitions=cfg["num_partitions"],
-                max_rounds=cfg["max_rounds"],
-                patience=cfg["patience"],
-                local_epochs=cfg["local_epochs"],
-                batch_size=cfg["batch_size"],
-                base_lr=cfg["base_lr"],
-                min_lr=cfg["min_lr"],
-                lr_schedule=cfg["lr_schedule"],
-                weight_decay=cfg["weight_decay"],
-                alpha=cfg["alpha"],
-                augment=cfg["augment"],
-                fraction_train=cfg["fraction_train"],
-                subsample_ratio=cfg["subsample_ratio"],
-                partial_ckpt_path=p_ckpt,
-                sample_label=f"W{worker_id}{gpu_tag} #{task['task_num']}/{cfg['total_target']}",
-                verbose_algos=True,
-            )
-            p_ckpt.unlink(missing_ok=True)
-            p_meta.unlink(missing_ok=True)
-            result_q.put({"ok": True, "worker_id": worker_id, "sample": sample})
-        except Exception as exc:
-            result_q.put(
-                {
-                    "ok": False,
-                    "worker_id": worker_id,
-                    "sample_key": s_key,
-                    "error": repr(exc),
-                }
-            )
-            break
+            try:
+                sample = generate_prep_sample(
+                    combo_id=task["combo_id"],
+                    partition_name=task["partition_name"],
+                    transform_name=task["transform_name"],
+                    seed=task["seed"],
+                    model_name=cfg["model_name"],
+                    num_partitions=cfg["num_partitions"],
+                    max_rounds=cfg["max_rounds"],
+                    patience=cfg["patience"],
+                    local_epochs=cfg["local_epochs"],
+                    batch_size=cfg["batch_size"],
+                    base_lr=cfg["base_lr"],
+                    min_lr=cfg["min_lr"],
+                    lr_schedule=cfg["lr_schedule"],
+                    weight_decay=cfg["weight_decay"],
+                    alpha=cfg["alpha"],
+                    augment=cfg["augment"],
+                    fraction_train=cfg["fraction_train"],
+                    subsample_ratio=cfg["subsample_ratio"],
+                    partial_ckpt_path=p_ckpt,
+                    sample_label=f"W{worker_id}{gpu_tag} #{task['task_num']}/{cfg['total_target']}",
+                    verbose_algos=True,
+                    deadline_epoch=deadline_epoch,
+                )
+                p_ckpt.unlink(missing_ok=True)
+                p_meta.unlink(missing_ok=True)
+                result_q.put({"ok": True, "worker_id": worker_id, "sample": sample})
+            except _GracefulDeadlineStop as stop_exc:
+                print(f"  [W{worker_id}{gpu_tag} PAUSE] {stop_exc}", flush=True)
+                break
+            except Exception as exc:
+                result_q.put(
+                    {
+                        "ok": False,
+                        "worker_id": worker_id,
+                        "sample_key": s_key,
+                        "error": repr(exc),
+                    }
+                )
+                break
+    finally:
+        result_q.put({"worker_done": True, "worker_id": worker_id})
 
 
 def load_completed_keys(jsonl_path: pathlib.Path, expected_num_algos: int | None = None) -> set[str]:
@@ -886,6 +906,7 @@ def run_prep_grid(
     subsample_ratio: float = 1.0,
     resume: bool = True,
     num_workers: str | int | None = "auto",
+    max_runtime_minutes: float | None = None,
 ) -> list[dict[str, Any]]:
     """Run Preparation Phase with single- or multi-worker GPU parallelism and Drive fsync."""
     all_combos = build_55_combos()
@@ -993,10 +1014,17 @@ def run_prep_grid(
     written: list[dict[str, Any]] = []
     done_so_far = already_in_grid
     t_grid_start = time.perf_counter()
+    deadline_epoch = (
+        time.time() + float(max_runtime_minutes) * 60.0
+        if (max_runtime_minutes is not None and float(max_runtime_minutes) > 0)
+        else None
+    )
 
     if workers <= 1:
         recent_durations: list[float] = []
         for task in pending_tasks:
+            if deadline_epoch is not None and time.time() >= deadline_epoch:
+                break
             c_id = task["combo_id"]
             p_name = task["partition_name"]
             t_name = task["transform_name"]
@@ -1016,29 +1044,34 @@ def run_prep_grid(
                 )
 
             t_wall = time.perf_counter()
-            sample = generate_prep_sample(
-                combo_id=c_id,
-                partition_name=p_name,
-                transform_name=t_name,
-                seed=sd,
-                model_name=model_name,
-                num_partitions=num_partitions,
-                max_rounds=max_rounds,
-                patience=patience,
-                local_epochs=local_epochs,
-                batch_size=batch_size,
-                base_lr=base_lr,
-                min_lr=min_lr,
-                lr_schedule=lr_schedule,
-                weight_decay=weight_decay,
-                alpha=alpha,
-                augment=augment,
-                fraction_train=fraction_train,
-                subsample_ratio=subsample_ratio,
-                partial_ckpt_path=task_ckpt_path,
-                progress_callback=_on_algo,
-                sample_label=f"Sample {done_so_far + 1}/{total_target}",
-            )
+            try:
+                sample = generate_prep_sample(
+                    combo_id=c_id,
+                    partition_name=p_name,
+                    transform_name=t_name,
+                    seed=sd,
+                    model_name=model_name,
+                    num_partitions=num_partitions,
+                    max_rounds=max_rounds,
+                    patience=patience,
+                    local_epochs=local_epochs,
+                    batch_size=batch_size,
+                    base_lr=base_lr,
+                    min_lr=min_lr,
+                    lr_schedule=lr_schedule,
+                    weight_decay=weight_decay,
+                    alpha=alpha,
+                    augment=augment,
+                    fraction_train=fraction_train,
+                    subsample_ratio=subsample_ratio,
+                    partial_ckpt_path=task_ckpt_path,
+                    progress_callback=_on_algo,
+                    sample_label=f"Sample {done_so_far + 1}/{total_target}",
+                    deadline_epoch=deadline_epoch,
+                )
+            except _GracefulDeadlineStop as stop_exc:
+                print(f"  [PAUSE] {stop_exc}", flush=True)
+                break
 
             _append_jsonl_fsync(output_jsonl, sample)
             task_ckpt_path.unlink(missing_ok=True)
@@ -1096,6 +1129,7 @@ def run_prep_grid(
             "augment": augment,
             "fraction_train": fraction_train,
             "subsample_ratio": subsample_ratio,
+            "deadline_epoch": deadline_epoch,
         }
 
         n_gpus = torch.cuda.device_count() if torch.cuda.is_available() else 0
@@ -1144,11 +1178,14 @@ def run_prep_grid(
 
         _update_progress(done_so_far, f"{workers} workers active", "running", f"parallel x{workers}")
 
-        expected_results = len(pending_tasks)
         received = 0
+        finished_workers = 0
         error_msg: str | None = None
-        while received < expected_results:
+        while finished_workers < workers:
             msg = result_q.get()
+            if msg.get("worker_done", False):
+                finished_workers += 1
+                continue
             if not msg.get("ok", False):
                 error_msg = f"Worker {msg.get('worker_id')} failed on {msg.get('sample_key')}: {msg.get('error')}"
                 break
@@ -1190,10 +1227,16 @@ def run_prep_grid(
         if error_msg is not None:
             raise RuntimeError(error_msg)
 
+    final_status = "completed" if done_so_far >= total_target else "paused_checkpoint"
     _update_progress(
         done_count=done_so_far,
-        current_key="ALL_DONE",
-        status="completed",
-        algo_progress=f"{len(ALGO_CATALOG)}/{len(ALGO_CATALOG)}",
+        current_key="ALL_DONE" if done_so_far >= total_target else "PAUSED_SAFE",
+        status=final_status,
+        algo_progress=f"{done_so_far}/{total_target}",
     )
+    if done_so_far < total_target:
+        print(
+            f"[SAFE CHECKPOINT PAUSE] Saved {done_so_far}/{total_target} samples + partial checkpoints in {ckpt_root}",
+            flush=True,
+        )
     return written

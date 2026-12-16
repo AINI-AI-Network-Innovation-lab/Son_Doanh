@@ -118,6 +118,12 @@ def parse_args() -> argparse.Namespace:
         help="Disable automatic NVIDIA CUDA Multi-Process Service (MPS) startup on Linux",
     )
     parser.add_argument(
+        "--max-runtime-minutes",
+        type=float,
+        default=None,
+        help="Gracefully stop & flush all checkpoints after N minutes (e.g., 660 for Kaggle 12h sessions)",
+    )
+    parser.add_argument(
         "--output",
         type=str,
         default=None,
@@ -210,6 +216,7 @@ def main() -> None:
         subsample_ratio=args.subsample_ratio,
         resume=not args.no_resume,
         num_workers=args.workers,
+        max_runtime_minutes=args.max_runtime_minutes,
     )
     print(f"Finished Preparation run -> {out_path}")
 
