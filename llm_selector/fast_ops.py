@@ -11,9 +11,22 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 
+def _resolve_amp_dtype(device: torch.device, enabled: bool = True) -> tuple[torch.dtype | None, bool]:
+    """Select hardware Tensor Core dtype: `bfloat16` on Ampere+ (sm_80+), `float16`+GradScaler on Turing/Volta (T4/V100)."""
+    if not enabled or device.type != "cuda":
+        return None, False
+    major, _ = torch.cuda.get_device_capability(device)
+    if major >= 8:
+        return torch.bfloat16, False
+    if major == 7:
+        return torch.float16, True
+    return None, False
+
+
 def _amp_ctx(device: torch.device, enabled: bool = True):
-    if enabled and device.type == "cuda" and torch.cuda.is_bf16_supported():
-        return torch.amp.autocast("cuda", dtype=torch.bfloat16)
+    amp_dtype, _ = _resolve_amp_dtype(device, enabled=enabled)
+    if amp_dtype is not None:
+        return torch.amp.autocast("cuda", dtype=amp_dtype)
     return nullcontext()
 
 
@@ -27,7 +40,7 @@ def fast_train_ce(
     weight_decay: float = 5e-4,
     use_amp: bool = True,
 ) -> float:
-    """Train `model` with multi-tensor `foreach` SGD and zero per-batch `.item()` stalls."""
+    """Train `model` with multi-tensor `foreach` SGD, Ampere bf16 / T4 fp16 AMP, and zero per-batch `.item()` stalls."""
     first_param = next(model.parameters(), None)
     if first_param is not None and first_param.device != device:
         model.to(device)
@@ -43,7 +56,9 @@ def fast_train_ce(
 
     running_loss = torch.zeros((), dtype=torch.float32, device=device)
     steps = 0
-    ctx = _amp_ctx(device, enabled=use_amp)
+    amp_dtype, need_scaler = _resolve_amp_dtype(device, enabled=use_amp)
+    ctx = torch.amp.autocast("cuda", dtype=amp_dtype) if amp_dtype is not None else nullcontext()
+    scaler = torch.amp.GradScaler("cuda") if need_scaler else None
 
     for _ in range(epochs):
         for batch in trainloader:
@@ -58,8 +73,13 @@ def fast_train_ce(
                 if isinstance(outputs, tuple):
                     outputs = outputs[0]
                 loss = F.cross_entropy(outputs, labels)
-            loss.backward()
-            optimizer.step()
+            if scaler is not None:
+                scaler.scale(loss).backward()
+                scaler.step(optimizer)
+                scaler.update()
+            else:
+                loss.backward()
+                optimizer.step()
             running_loss += loss.detach().float()
             steps += 1
 

@@ -59,79 +59,151 @@ class _PrepSimulationGrid:
         return list(self._node_ids)
 
 
+def _detect_physical_gpu_count() -> int:
+    """Detect visible GPU count without initializing a CUDA primary context in the parent process."""
+    vis = os.environ.get("CUDA_VISIBLE_DEVICES")
+    if vis is not None:
+        tokens = [t.strip() for t in vis.split(",") if t.strip() and t.strip() != "-1"]
+        return len(tokens)
+    smi = shutil.which("nvidia-smi")
+    if smi:
+        try:
+            out = subprocess.run(
+                [smi, "--query-gpu=index", "--format=csv,noheader"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            )
+            if out.returncode == 0:
+                lines = [ln.strip() for ln in out.stdout.splitlines() if ln.strip()]
+                if lines:
+                    return len(lines)
+        except Exception:
+            pass
+    return torch.cuda.device_count() if torch.cuda.is_available() else 0
+
+
+def _start_single_mps_daemon(
+    mps_bin: str,
+    pipe_dir: str,
+    log_dir: str,
+    cuda_visible_devices: str | None = None,
+) -> bool:
+    os.makedirs(pipe_dir, exist_ok=True)
+    os.makedirs(log_dir, exist_ok=True)
+    mps_env = os.environ.copy()
+    if cuda_visible_devices is not None:
+        mps_env["CUDA_VISIBLE_DEVICES"] = cuda_visible_devices
+    mps_env["CUDA_MPS_PIPE_DIRECTORY"] = pipe_dir
+    mps_env["CUDA_MPS_LOG_DIRECTORY"] = log_dir
+
+    ctrl_sock = pathlib.Path(pipe_dir) / "control"
+    if not ctrl_sock.exists():
+        start_proc = subprocess.run(
+            [mps_bin, "-d"],
+            env=mps_env,
+            capture_output=True,
+            timeout=5,
+            check=False,
+        )
+        if start_proc.returncode != 0 and not ctrl_sock.exists():
+            return False
+
+    probe = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import torch; "
+                "assert torch.cuda.is_available(); "
+                "x = torch.ones(8, device='cuda'); "
+                "torch.cuda.synchronize(); "
+                "assert int(x.sum().item()) == 8"
+            ),
+        ],
+        env=mps_env,
+        capture_output=True,
+        timeout=10,
+        check=False,
+    )
+    if probe.returncode == 0:
+        return True
+    subprocess.run([mps_bin], input=b"quit\n", env=mps_env, capture_output=True, timeout=3, check=False)
+    return False
+
+
 def maybe_enable_cuda_mps(pipe_dir: str = "/tmp/nvidia-mps", log_dir: str = "/tmp/nvidia-log") -> bool:
-    """Start NVIDIA CUDA Multi-Process Service (MPS) on Linux if supported, with health probe & safe fallback."""
+    """Start NVIDIA CUDA MPS on Linux (single daemon for 1 GPU, or per-GPU daemons for T4x2 multi-GPU)."""
     if not sys.platform.startswith("linux"):
         return False
     mps_bin = shutil.which("nvidia-cuda-mps-control")
     if not mps_bin:
         return False
 
+    n_gpus = _detect_physical_gpu_count()
+    if n_gpus <= 0:
+        return False
+
     try:
-        os.makedirs(pipe_dir, exist_ok=True)
-        os.makedirs(log_dir, exist_ok=True)
-        mps_env = os.environ.copy()
-        mps_env["CUDA_MPS_PIPE_DIRECTORY"] = pipe_dir
-        mps_env["CUDA_MPS_LOG_DIRECTORY"] = log_dir
-
-        ctrl_sock = pathlib.Path(pipe_dir) / "control"
-        if not ctrl_sock.exists():
-            start_proc = subprocess.run(
-                [mps_bin, "-d"],
-                env=mps_env,
-                capture_output=True,
-                timeout=5,
-                check=False,
-            )
-            if start_proc.returncode != 0 and not ctrl_sock.exists():
-                return False
-
-        probe = subprocess.run(
-            [
-                sys.executable,
-                "-c",
-                (
-                    "import torch; "
-                    "assert torch.cuda.is_available(); "
-                    "x = torch.ones(8, device='cuda'); "
-                    "torch.cuda.synchronize(); "
-                    "assert int(x.sum().item()) == 8"
-                ),
-            ],
-            env=mps_env,
-            capture_output=True,
-            timeout=10,
-            check=False,
-        )
-        if probe.returncode == 0:
-            os.environ["CUDA_MPS_PIPE_DIRECTORY"] = pipe_dir
-            os.environ["CUDA_MPS_LOG_DIRECTORY"] = log_dir
-            print(f"[CUDA MPS] Enabled hardware multi-process SM sharing ({pipe_dir})", flush=True)
-            return True
-
-        subprocess.run([mps_bin], input=b"quit\n", env=mps_env, capture_output=True, timeout=3, check=False)
+        if n_gpus == 1:
+            if _start_single_mps_daemon(mps_bin, pipe_dir, log_dir):
+                os.environ["CUDA_MPS_PIPE_DIRECTORY"] = pipe_dir
+                os.environ["CUDA_MPS_LOG_DIRECTORY"] = log_dir
+                print(f"[CUDA MPS] Enabled hardware multi-process SM sharing ({pipe_dir})", flush=True)
+                return True
+        else:
+            pipes: list[str] = []
+            all_ok = True
+            for gid in range(n_gpus):
+                p_dir = f"{pipe_dir}-gpu{gid}"
+                l_dir = f"{log_dir}-gpu{gid}"
+                if _start_single_mps_daemon(mps_bin, p_dir, l_dir, cuda_visible_devices=str(gid)):
+                    pipes.append(p_dir)
+                else:
+                    all_ok = False
+                    break
+            if all_ok and len(pipes) == n_gpus:
+                os.environ["FL_MULTI_GPU_MPS_PIPES"] = ",".join(pipes)
+                print(
+                    f"[CUDA MPS] Enabled {n_gpus} per-GPU MPS daemons ({', '.join(pipes)})",
+                    flush=True,
+                )
+                return True
+            for gid, p_dir in enumerate(pipes):
+                cleanup_env = os.environ.copy()
+                cleanup_env["CUDA_MPS_PIPE_DIRECTORY"] = p_dir
+                cleanup_env["CUDA_VISIBLE_DEVICES"] = str(gid)
+                subprocess.run([mps_bin], input=b"quit\n", env=cleanup_env, capture_output=True, timeout=3, check=False)
     except Exception:
         pass
 
     os.environ.pop("CUDA_MPS_PIPE_DIRECTORY", None)
     os.environ.pop("CUDA_MPS_LOG_DIRECTORY", None)
+    os.environ.pop("FL_MULTI_GPU_MPS_PIPES", None)
     print("[CUDA MPS] Unavailable in this container; continuing with standard CUDA.", flush=True)
     return False
 
 
 def resolve_num_workers(requested: str | int | None = "auto") -> int:
-    """Choose optimal parallel GPU worker count aligned to physical CPU cores and VRAM."""
+    """Choose optimal parallel GPU worker count across 1 or multiple GPUs (e.g., Kaggle T4x2)."""
     if requested is not None and str(requested).strip().lower() not in ("auto", "0", ""):
         return max(1, int(requested))
     if not torch.cuda.is_available():
         return 1
+    n_gpus = max(1, torch.cuda.device_count())
     vram_gb = torch.cuda.get_device_properties(0).total_memory / (1024.0 ** 3)
     cpu_cores = os.cpu_count() or 2
-    # Align with physical cores (cpu_cores // 2) to eliminate hyperthread dispatch contention;
-    # on 2-vCPU Colab T4 instances (15 GB VRAM), allow 2 workers to overlap CPU & GPU streams.
+    per_gpu_vram = max(1, int(vram_gb * 0.55 // 1.6))
+
+    if n_gpus >= 2:
+        # Multi-GPU (e.g., Kaggle T4 x 2 with 4 vCPUs & 2x16GB VRAM -> 4 workers: 2 per T4 GPU)
+        by_cpu = max(n_gpus, cpu_cores)
+        return max(n_gpus, min(4 * n_gpus, n_gpus * per_gpu_vram, by_cpu))
+
+    # Single-GPU: align with physical cores (cpu_cores // 2); allow 2 workers on 2-vCPU Colab T4
     phys_cores = max(2 if (cpu_cores >= 2 and vram_gb >= 14.0) else 1, cpu_cores // 2)
-    by_vram = max(1, int(vram_gb * 0.55 // 1.6))
-    return max(1, min(6, by_vram, phys_cores))
+    return max(1, min(6, per_gpu_vram, phys_cores))
 
 
 def _set_seed(seed: int) -> None:
@@ -730,6 +802,7 @@ def _gpu_worker_loop(
         s_key = f"{task['partition_name']}__{task['transform_name']}__seed{task['seed']}"
         p_ckpt = ckpt_root / f"{stem}_partial__{s_key}.pt"
         p_meta = p_ckpt.with_suffix(".algos.json")
+        gpu_tag = f"@GPU{cfg.get('assigned_gpu', 0)}" if int(cfg.get("num_gpus", 1)) >= 2 else ""
 
         try:
             sample = generate_prep_sample(
@@ -752,7 +825,7 @@ def _gpu_worker_loop(
                 fraction_train=cfg["fraction_train"],
                 subsample_ratio=cfg["subsample_ratio"],
                 partial_ckpt_path=p_ckpt,
-                sample_label=f"W{worker_id} #{task['task_num']}/{cfg['total_target']}",
+                sample_label=f"W{worker_id}{gpu_tag} #{task['task_num']}/{cfg['total_target']}",
                 verbose_algos=True,
             )
             p_ckpt.unlink(missing_ok=True)
@@ -1025,14 +1098,49 @@ def run_prep_grid(
             "subsample_ratio": subsample_ratio,
         }
 
+        n_gpus = torch.cuda.device_count() if torch.cuda.is_available() else 0
+        multi_mps_pipes = [
+            p.strip()
+            for p in os.environ.get("FL_MULTI_GPU_MPS_PIPES", "").split(",")
+            if p.strip()
+        ]
+        orig_vis = os.environ.get("CUDA_VISIBLE_DEVICES")
+        gpu_tokens = (
+            [t.strip() for t in orig_vis.split(",") if t.strip()]
+            if orig_vis
+            else [str(i) for i in range(max(1, n_gpus))]
+        )
+        orig_mps_pipe = os.environ.get("CUDA_MPS_PIPE_DIRECTORY")
+
         procs: list[mp.Process] = []
-        for wid in range(workers):
-            p = ctx.Process(
-                target=_gpu_worker_loop,
-                args=(wid, first_tasks[wid], task_q, result_q, str(ckpt_root), stem, worker_cfg),
-            )
-            p.start()
-            procs.append(p)
+        try:
+            for wid in range(workers):
+                assigned_gpu = (wid % n_gpus) if n_gpus >= 2 else 0
+                if n_gpus >= 2:
+                    os.environ["CUDA_VISIBLE_DEVICES"] = gpu_tokens[assigned_gpu]
+                    if len(multi_mps_pipes) == n_gpus:
+                        os.environ["CUDA_MPS_PIPE_DIRECTORY"] = multi_mps_pipes[assigned_gpu]
+                    else:
+                        os.environ.pop("CUDA_MPS_PIPE_DIRECTORY", None)
+
+                w_cfg = dict(worker_cfg)
+                w_cfg["assigned_gpu"] = assigned_gpu
+                w_cfg["num_gpus"] = max(1, n_gpus)
+                p = ctx.Process(
+                    target=_gpu_worker_loop,
+                    args=(wid, first_tasks[wid], task_q, result_q, str(ckpt_root), stem, w_cfg),
+                )
+                p.start()
+                procs.append(p)
+        finally:
+            if orig_vis is None:
+                os.environ.pop("CUDA_VISIBLE_DEVICES", None)
+            else:
+                os.environ["CUDA_VISIBLE_DEVICES"] = orig_vis
+            if orig_mps_pipe is None:
+                os.environ.pop("CUDA_MPS_PIPE_DIRECTORY", None)
+            else:
+                os.environ["CUDA_MPS_PIPE_DIRECTORY"] = orig_mps_pipe
 
         _update_progress(done_so_far, f"{workers} workers active", "running", f"parallel x{workers}")
 

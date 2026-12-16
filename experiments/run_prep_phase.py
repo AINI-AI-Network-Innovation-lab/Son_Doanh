@@ -150,7 +150,13 @@ def main() -> None:
         maybe_enable_cuda_mps()
 
     cuda_ok = torch.cuda.is_available()
-    dev_name = torch.cuda.get_device_name(0) if cuda_ok else "CPU"
+    n_gpus = torch.cuda.device_count() if cuda_ok else 0
+    if cuda_ok and n_gpus > 1:
+        dev_name = f"{n_gpus} x {torch.cuda.get_device_name(0)}"
+    elif cuda_ok:
+        dev_name = torch.cuda.get_device_name(0)
+    else:
+        dev_name = "CPU"
     print(f"PyTorch: {torch.__version__} | CUDA: {cuda_ok} | Device: {dev_name}")
     if args.require_gpu and not cuda_ok:
         raise RuntimeError("CUDA GPU required (--require-gpu), but CUDA is not available.")
