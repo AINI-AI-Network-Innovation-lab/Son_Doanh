@@ -642,12 +642,68 @@ def generate_prep_sample(
     }
 
 
+def _migrate_and_index_partials(
+    ckpt_root: pathlib.Path,
+    stem: str,
+    completed_keys: set[str],
+) -> dict[str, int]:
+    """Migrate legacy `{stem}_w*_partial.pt` files to `{stem}_partial__{sample_key}.pt` and count done algos."""
+    key_prefix = f"{stem}_partial__"
+    partial_algo_counts: dict[str, int] = {}
+
+    for pt_file in list(ckpt_root.glob(f"{stem}*_partial*.pt")):
+        meta_file = pt_file.with_suffix(".algos.json")
+        s_key: str | None = None
+        n_done = 0
+
+        if pt_file.stem.startswith(key_prefix):
+            s_key = pt_file.stem[len(key_prefix) :]
+
+        if meta_file.is_file():
+            try:
+                m_obj = json.loads(meta_file.read_text(encoding="utf-8"))
+                if not s_key:
+                    s_key = m_obj.get("sample_key")
+                n_done = len(m_obj.get("algo_results_by_id", {}))
+            except Exception:
+                pass
+
+        if not s_key:
+            try:
+                cand = torch.load(pt_file, map_location="cpu", weights_only=False)
+                if isinstance(cand, dict):
+                    s_key = cand.get("sample_key")
+                    n_done = max(n_done, len(cand.get("algo_results_by_id", {})))
+            except Exception:
+                s_key = None
+
+        if not s_key:
+            continue
+
+        if s_key in completed_keys:
+            pt_file.unlink(missing_ok=True)
+            meta_file.unlink(missing_ok=True)
+            continue
+
+        canonical_pt = ckpt_root / f"{key_prefix}{s_key}.pt"
+        canonical_meta = canonical_pt.with_suffix(".algos.json")
+        if pt_file.resolve() != canonical_pt.resolve():
+            os.replace(pt_file, canonical_pt)
+            if meta_file.is_file():
+                os.replace(meta_file, canonical_meta)
+
+        partial_algo_counts[s_key] = n_done
+
+    return partial_algo_counts
+
+
 def _gpu_worker_loop(
     worker_id: int,
     first_task: dict[str, Any] | None,
     task_q: mp.Queue,
     result_q: mp.Queue,
-    worker_ckpt_path: str,
+    ckpt_root_str: str,
+    stem: str,
     cfg: dict[str, Any],
 ) -> None:
     """Persistent spawned GPU worker crunching `(combo, seed)` tasks concurrently."""
@@ -656,8 +712,7 @@ def _gpu_worker_loop(
         torch.set_num_threads(1)
     else:
         torch.set_num_threads(max(1, (os.cpu_count() or 4) // max(1, int(cfg["num_workers"]))))
-    p_ckpt = pathlib.Path(worker_ckpt_path)
-    p_meta = p_ckpt.with_suffix(".algos.json")
+    ckpt_root = pathlib.Path(ckpt_root_str)
 
     next_task = first_task
     while True:
@@ -671,6 +726,10 @@ def _gpu_worker_loop(
                 break
         if task is None:
             break
+
+        s_key = f"{task['partition_name']}__{task['transform_name']}__seed{task['seed']}"
+        p_ckpt = ckpt_root / f"{stem}_partial__{s_key}.pt"
+        p_meta = p_ckpt.with_suffix(".algos.json")
 
         try:
             sample = generate_prep_sample(
@@ -696,17 +755,15 @@ def _gpu_worker_loop(
                 sample_label=f"W{worker_id} #{task['task_num']}/{cfg['total_target']}",
                 verbose_algos=True,
             )
-            if p_ckpt.exists():
-                p_ckpt.unlink()
-            if p_meta.exists():
-                p_meta.unlink()
+            p_ckpt.unlink(missing_ok=True)
+            p_meta.unlink(missing_ok=True)
             result_q.put({"ok": True, "worker_id": worker_id, "sample": sample})
         except Exception as exc:
             result_q.put(
                 {
                     "ok": False,
                     "worker_id": worker_id,
-                    "sample_key": f"{task['partition_name']}__{task['transform_name']}__seed{task['seed']}",
+                    "sample_key": s_key,
                     "error": repr(exc),
                 }
             )
@@ -784,6 +841,7 @@ def run_prep_grid(
             old_p.unlink()
 
     completed = load_completed_keys(output_jsonl) if resume else set()
+    partial_counts = _migrate_and_index_partials(ckpt_root, stem, completed) if resume else {}
     total_target = len(combos) * len(seed_list)
 
     pending_tasks: list[dict[str, Any]] = []
@@ -799,6 +857,7 @@ def run_prep_grid(
                 pending_tasks.append(
                     {
                         "task_num": t_idx,
+                        "sample_key": s_key,
                         "combo_id": c["combo_id"],
                         "partition_name": c["partition_name"],
                         "transform_name": c["transform_name"],
@@ -806,10 +865,21 @@ def run_prep_grid(
                     }
                 )
 
+    if partial_counts:
+        # Finish partially completed samples first (most algorithms done -> earliest) so zero work is lost
+        pending_tasks.sort(
+            key=lambda t: (
+                0 if t["sample_key"] in partial_counts else 1,
+                -partial_counts.get(t["sample_key"], 0),
+                t["task_num"],
+            )
+        )
+
     workers = min(resolve_num_workers(num_workers), max(1, len(pending_tasks)))
     print(
         f"[CHECKPOINT] Completed: {already_in_grid}/{total_target} samples | "
-        f"pending={len(pending_tasks)} | parallel_gpu_workers={workers} -> {ckpt_root}",
+        f"in_flight_partials={len(partial_counts)} | pending={len(pending_tasks)} | "
+        f"parallel_gpu_workers={workers} -> {ckpt_root}",
         flush=True,
     )
 
@@ -859,6 +929,8 @@ def run_prep_grid(
             t_name = task["transform_name"]
             sd = task["seed"]
             s_key = f"{p_name}__{t_name}__seed{sd}"
+            task_ckpt_path = ckpt_root / f"{stem}_partial__{s_key}.pt"
+            task_meta_path = task_ckpt_path.with_suffix(".algos.json")
 
             def _on_algo(sample_key: str, algo_pos: int, algo_total: int, algo_name: str) -> None:
                 avg_s = float(np.mean(recent_durations[-10:])) if recent_durations else 0.0
@@ -890,16 +962,14 @@ def run_prep_grid(
                 augment=augment,
                 fraction_train=fraction_train,
                 subsample_ratio=subsample_ratio,
-                partial_ckpt_path=partial_ckpt_path,
+                partial_ckpt_path=task_ckpt_path,
                 progress_callback=_on_algo,
                 sample_label=f"Sample {done_so_far + 1}/{total_target}",
             )
 
             _append_jsonl_fsync(output_jsonl, sample)
-            if partial_ckpt_path.exists():
-                partial_ckpt_path.unlink()
-            if partial_meta_path.exists():
-                partial_meta_path.unlink()
+            task_ckpt_path.unlink(missing_ok=True)
+            task_meta_path.unlink(missing_ok=True)
 
             done_so_far += 1
             recent_durations.append(time.perf_counter() - t_wall)
@@ -957,11 +1027,9 @@ def run_prep_grid(
 
         procs: list[mp.Process] = []
         for wid in range(workers):
-            # Worker 0 deterministically gets pending_tasks[0] and any pre-existing partial checkpoint
-            w_ckpt = partial_ckpt_path if (wid == 0 and partial_ckpt_path.is_file()) else (ckpt_root / f"{stem}_w{wid}_partial.pt")
             p = ctx.Process(
                 target=_gpu_worker_loop,
-                args=(wid, first_tasks[wid], task_q, result_q, str(w_ckpt), worker_cfg),
+                args=(wid, first_tasks[wid], task_q, result_q, str(ckpt_root), stem, worker_cfg),
             )
             p.start()
             procs.append(p)
