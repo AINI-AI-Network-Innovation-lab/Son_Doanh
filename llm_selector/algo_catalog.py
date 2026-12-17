@@ -8,6 +8,7 @@ they are deferred to a separate server-geometry study so no unverified proxy met
 from __future__ import annotations
 
 import importlib.util
+import inspect
 import pathlib
 import tomllib
 from dataclasses import dataclass
@@ -131,6 +132,111 @@ ALGO_CATALOG: list[AlgoEntry] = [
 
 ALGO_BY_ID: dict[int, AlgoEntry] = {e.algo_id: e for e in ALGO_CATALOG}
 ALGO_BY_NAME: dict[str, AlgoEntry] = {e.name.lower(): e for e in ALGO_CATALOG}
+
+# Server-side weight-geometry algorithms (T4, T5, T6): clients run plain SGD and upload full state_dict.
+T456_CATALOG: list[AlgoEntry] = [
+    AlgoEntry(
+        algo_id=7,
+        name="FedAWARE",
+        group="T4_Update_Gradient_Alignment",
+        rel_dir="algo/T4_Update_Gradient_Alignment/FedAWARE",
+        strategy_class="FedAWARE",
+        strategy_kwargs_from_cfg={
+            "momentum_alpha": "momentum-alpha",
+            "server_lr": "server-lr",
+            "frank_wolfe_iters": "frank-wolfe-iters",
+        },
+        fixed_strategy_kwargs={},
+        signal_key="frank_wolfe_lambda",
+        paper_ref="FedAWARE (Sec. 3, Alg. 1, App. B.1)",
+        signal_desc_vi="Nghiệm tỷ trọng quy hoạch bậc hai Frank-Wolfe trên ma trận Gram động lượng độ dời tại server.",
+        mechanism_desc_vi="Cập nhật động lượng độ dời m_i^t và giải bài toán chuẩn nhỏ nhất min_{lambda in Delta} lambda^T G lambda.",
+    ),
+    AlgoEntry(
+        algo_id=8,
+        name="FedAWA",
+        group="T4_Update_Gradient_Alignment",
+        rel_dir="algo/T4_Update_Gradient_Alignment/FedAWA",
+        strategy_class="FedAWA",
+        strategy_kwargs_from_cfg={
+            "awa_lr": "awa-lr",
+            "awa_steps": "awa-steps",
+            "reg_gamma": "reg-gamma",
+        },
+        fixed_strategy_kwargs={},
+        signal_key="awa_opt_lambda",
+        paper_ref="FedAWA (CVPR 2025, Eqs. 1-3, Alg. 1)",
+        signal_desc_vi="Nghiệm tỷ trọng tối ưu Adam + điều chuẩn cosine trên khoảng cách vector cập nhật ||tau_k - tau_g||_2 tại server.",
+        mechanism_desc_vi="Tối ưu 20 bước Adam trên hàm mục tiêu khoảng cách cập nhật kết hợp 1 - cos(sum lambda_k theta_k, theta_g).",
+    ),
+    AlgoEntry(
+        algo_id=9,
+        name="FedMGDA+",
+        group="T4_Update_Gradient_Alignment",
+        rel_dir="algo/T4_Update_Gradient_Alignment/FedMGDA+",
+        strategy_class="FedMGDAPlus",
+        strategy_kwargs_from_cfg={
+            "epsilon": "epsilon",
+            "server_lr": "server-lr",
+        },
+        fixed_strategy_kwargs={},
+        signal_key="mgda_pareto_lambda",
+        paper_ref="FedMGDA+ (Sec. 3, Eq. 14, Alg. 1)",
+        signal_desc_vi="Nghiệm tỷ trọng tối ưu đa mục tiêu Pareto ràng buộc bán kính epsilon trên pseudo-gradient chuẩn hóa tại server.",
+        mechanism_desc_vi="Chuẩn hóa đơn vị g_i / ||g_i||_2 và giải bài toán QP ràng buộc ||lambda - lambda_0||_inf <= epsilon bằng SLSQP.",
+    ),
+    AlgoEntry(
+        algo_id=10,
+        name="RegSimAgg",
+        group="T5_Parameter_Cloud",
+        rel_dir="algo/T5_Parameter_Cloud/RegSimAgg",
+        strategy_class="RegSimAgg",
+        strategy_kwargs_from_cfg={
+            "window_size": "window-size",
+            "reg_start_round": "reg-start-round",
+            "reg_eps": "reg-eps",
+        },
+        fixed_strategy_kwargs={},
+        signal_key="cloud_l1_similarity",
+        paper_ref="RegSimAgg (Sec. 2.2, Eqs. 1-7, Alg. 1)",
+        signal_desc_vi="Khoảng cách chuẩn L1 từ tham số client tới tâm đám mây ||p_c - p_hat||_1 (kèm điều chuẩn biến thiên từ vòng 11).",
+        mechanism_desc_vi="Chọn client theo cửa sổ trượt và gộp theo nghịch đảo khoảng cách L1 kết hợp tỷ lệ cỡ mẫu.",
+    ),
+    AlgoEntry(
+        algo_id=11,
+        name="FedCW",
+        group="T5_Parameter_Cloud",
+        rel_dir="algo/T5_Parameter_Cloud/FedCW",
+        strategy_class="FedCW",
+        strategy_kwargs_from_cfg={
+            "alpha_init": "alpha-init",
+            "decay_lambda": "decay-lambda",
+            "min_clients": "min-clients",
+            "beta": "beta",
+        },
+        fixed_strategy_kwargs={},
+        signal_key="global_l2_divergence",
+        paper_ref="FedCW (Sec. 5, Eqs. 4-9, Alg. 1)",
+        signal_desc_vi="Độ phân kỳ Euclid d_k = ||w_k - w_global||_2 tính tại server.",
+        mechanism_desc_vi="Vòng 1 gộp đều 1/K và lưu d_k; từ vòng 2 chọn top-n_t client có d_k lớn nhất và gộp theo n_k * exp(beta * d_k / d_max).",
+    ),
+    AlgoEntry(
+        algo_id=12,
+        name="ShapFed-WA",
+        group="T6_Last_Layer_Geometry",
+        rel_dir="algo/T6_Last_Layer_Geometry/ShapFed-WA",
+        strategy_class="ShapFedWA",
+        strategy_kwargs_from_cfg={"mu": "cssv-mu"},
+        fixed_strategy_kwargs={},
+        signal_key="last_layer_cssv_gamma",
+        paper_ref="ShapFed-WA (Sec. 4.1-4.2, Eqs. 5-7, Alg. 1)",
+        signal_desc_vi="Điểm đóng góp Shapley theo lớp gamma_i trên độ tương đồng cosine hàng lớp phân loại cuối tại server.",
+        mechanism_desc_vi="Tính cosine từng hàng ma trận lớp cuối với trung bình toàn cục, làm mượt EMA và gộp theo gamma_i.",
+    ),
+]
+
+ALL12_CATALOG: list[AlgoEntry] = list(ALGO_CATALOG) + list(T456_CATALOG)
+ALL12_BY_ID: dict[int, AlgoEntry] = {e.algo_id: e for e in ALL12_CATALOG}
 _STRATEGY_CLS_CACHE: dict[int, tuple[type, dict[str, Any]]] = {}
 
 
@@ -168,7 +274,6 @@ def instantiate_strategy(
     fraction_evaluate: float = 1.0,
 ) -> tuple[Any, dict[str, Any]]:
     """Create a fresh strategy instance for `entry` and return `(strategy, app_cfg)`."""
-    del seed
     strat_cls, app_cfg = load_strategy_class_and_cfg(entry)
     kwargs: dict[str, Any] = {
         "fraction_train": float(fraction_train),
@@ -178,6 +283,9 @@ def instantiate_strategy(
     for param_name, cfg_key in entry.strategy_kwargs_from_cfg.items():
         if cfg_key in app_cfg:
             kwargs[param_name] = app_cfg[cfg_key]
+    init_params = inspect.signature(strat_cls.__init__).parameters
+    if "seed" in init_params and "seed" not in kwargs:
+        kwargs["seed"] = int(seed)
     return strat_cls(**kwargs), app_cfg
 
 
