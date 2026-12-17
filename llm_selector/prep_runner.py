@@ -205,9 +205,10 @@ def resolve_num_workers(requested: str | int | None = "auto") -> int:
         by_cpu = max(n_gpus, cpu_cores)
         return max(n_gpus, min(4 * n_gpus, n_gpus * per_gpu_vram, by_cpu))
 
-    # Single-GPU: align with physical cores (cpu_cores // 2); allow 2 workers on 2-vCPU Colab T4
+    # Single-GPU: align with physical cores (cpu_cores // 2); scale ceiling up to 14 on 80-96GB G4/A100
     phys_cores = max(2 if (cpu_cores >= 2 and vram_gb >= 14.0) else 1, cpu_cores // 2)
-    return max(1, min(6, per_gpu_vram, phys_cores))
+    max_cap = 14 if vram_gb >= 75.0 else (8 if vram_gb >= 38.0 else 6)
+    return max(1, min(max_cap, per_gpu_vram, phys_cores))
 
 
 def _set_seed(seed: int) -> None:
