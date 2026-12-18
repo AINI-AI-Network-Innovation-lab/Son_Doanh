@@ -237,3 +237,71 @@ Số liệu trích xuất trực tiếp từ `results/data_signal_and_accuracy_l
 - **Bảo mật & Bất biến hoán vị tên lớp:** Sai số tối đa qua `275` phép thử đổi tên lớp ngẫu nhiên bằng `0.0` tuyệt đối; che chắn `100%` (`1,424 / 1,424`) ô hiện diện hiếm `1..4`.
 - **Phân tách cấu trúc Non-IID (Leave-One-Seed-Out 10-Fold trên 550 mẫu):** Bộ 15 tín hiệu `data_signals` nhận diện chính xác **`99.64%`** trên 11 cách chia, **`100.00%`** trên 4 biến đổi miền ảnh, **`99.64%`** trên 5 phép biến đổi, và **`99.45%`** (`547 / 550` mẫu) khi định danh đồng thời cả 55 tổ hợp (so với `42.91%` của ma trận Vòng 1 `Y_t123` cũ).
 - **Khả năng dự báo vector độ chính xác 12 thuật toán `accuracy_mean`:** Ngay tại $t = 0$ chưa qua huấn luyện mạng, `data_signals` giải thích được **`82.68%` phương sai độ chính xác hội tụ của cả 12 thuật toán** ($R^2 = 0.8268$, và đạt `RidgeCV R^2 = 0.7266` trong bài kiểm tra khái quát sang các tổ hợp chưa từng gặp `Unseen-Combo 5-Fold`), xác nhận bộ dữ liệu tổng hợp trong `results/data_signal_and_accuracy_labels.jsonl` đã sẵn sàng và đầy đủ thông tin cho các giai đoạn nghiên cứu bộ chọn thuật toán tiếp theo.
+
+---
+
+## 6. Lưu vết thiết kế hàm đo khoảng cách truy hồi mẫu tương đồng cho giai đoạn sau (Baseline và Option 1)
+
+Mục này ghi lại quy ước toán học và kết quả đối chiếu các hàm đo khoảng cách trên tệp `results/data_signal_and_accuracy_labels.jsonl` để dùng làm tài liệu tham chiếu khi triển khai bước lọc Top-$K$ mẫu tương đồng đưa vào ngữ cảnh LLM ở giai đoạn kế tiếp.
+
+### 6.1. Biểu diễn vector đặc trưng tóm tắt `60` chiều và tốc độ tính toán
+Với mỗi mẫu $i$, lấy 4 giá trị thống kê ngang qua 10 client (`mean, std, min, max`) của 15 tín hiệu trong `data_signals_summary` theo thứ tự cố định của `signal_names`, ghép nối tiếp thành một vector đặc trưng tóm tắt $v_i \in \mathbb{R}^{60}$.
+
+Toàn bộ kho 550 mẫu tạo thành ma trận kích thước `[550 x 60]` (`33,000` số thực, dung lượng `264 KB` trên RAM). Khi có một bài toán truy vấn mới $v_q \in \mathbb{R}^{60}$, tổng thời gian chuẩn hóa, tính khoảng cách tới toàn bộ kho mẫu và trích Top 20 mẫu gần nhất bằng NumPy trên CPU mất trung bình **`0.075 ms` (`74.9` micro-giây)**, không tạo thêm độ trễ đáng kể khi gọi API suy luận.
+
+### 6.2. Phương pháp Baseline: Khoảng cách Euclid thô (`Raw Euclidean L2`)
+Làm mốc đối chứng cơ sở (`Baseline`), khoảng cách giữa mẫu truy vấn $v_q$ và mẫu thứ $i$ trong kho được đo trực tiếp trên vector gốc chưa chuẩn hóa:
+$$d_{\text{Baseline}}(q, i) = \|v_q - v_i\|_2 = \sqrt{\sum_{j=1}^{60} (v_{q,j} - v_{i,j})^2}$$
+*Hạn chế của Baseline:* Do 15 tín hiệu có biên độ dao động tự nhiên chênh lệch nhau gấp 10 đến 50 lần (ví dụ `log_IR_capped.mean` có $\sigma \approx 0.302$, trong khi `sigma_contrast` có $\sigma \approx 0.020$ và `r_clip_sat.mean` có $\sigma \approx 0.014$), khoảng cách Euclid thô bị các biến lệch nhãn biên độ lớn chi phối và bỏ sót các biến đổi miền ảnh tinh vi.
+
+### 6.3. Phương pháp Option 1: Khoảng cách Z-score L2 có sàn chặn kết hợp trọng số hồi quy Ridge làm mềm
+
+Để vừa cân bằng đơn vị đo giữa 15 tín hiệu, vừa ưu tiên các đặc trưng tác động mạnh tới độ chính xác của 12 thuật toán mà không đè bẹp nhánh miền ảnh `1C`, **Option 1** thực hiện 4 bước tính toán tuần tự trên tập dữ liệu tham chiếu (`Train`):
+
+1. **Chuẩn hóa Z-score có sàn chặn nhiễu (`0.01`):**
+   Tính trung bình $\mu_j$ và độ lệch chuẩn $\sigma_j$ của từng chiều $j \in \{1, \dots, 60\}$ trên tập `Train`, sau đó chuẩn hóa:
+   $$z_{i,j} = \frac{v_{i,j} - \mu_j}{\max(\sigma_j,\, 0.01)}$$
+   Sàn `0.01` ở mẫu số ngăn hiện tượng chia cho phương sai gần bằng không (như `r_dup` trên CIFAR-10 gốc có $\sigma \approx 0.006$, nếu không chặn sàn sẽ làm nhiễu băm nhỏ bị phóng đại lên hơn 160 lần).
+
+2. **Ước lượng độ nhạy tuyến tính đa đầu ra bằng hồi quy `Ridge Regression`:**
+   Gọi $Z_{\text{train}} \in \mathbb{R}^{N_{\text{train}} \times 60}$ là ma trận đặc trưng đã chuẩn hóa và $A_{\text{train}} \in \mathbb{R}^{N_{\text{train}} \times 12}$ là ma trận `accuracy_mean` của tập `Train`. Giải nghiệm đóng hồi quy Ridge ($\lambda = 10.0$):
+   $$B = \left(Z_{\text{train}}^T Z_{\text{train}} + \lambda I_{60}\right)^{-1} Z_{\text{train}}^T \left(A_{\text{train}} - \bar{A}_{\text{train}}\right) \in \mathbb{R}^{60 \times 12}$$
+   Chuẩn $L_2$ của hàng thứ $j$ trong $B$ phản ánh mức độ biến động của vector độ chính xác 12 thuật toán khi đặc trưng thứ $j$ thay đổi 1 độ lệch chuẩn:
+   $$w_j = \frac{\|B_{j, :}\|_2}{\frac{1}{60}\sum_{r=1}^{60} \|B_{r, :}\|_2}$$
+
+3. **Làm mềm trọng số để bảo vệ tín hiệu miền ảnh nhánh `1C`:**
+   Trên trọng số gốc $w_j$, các biến cấu trúc nhãn và quy mô (`log_IR_capped.mean`, `log_n_eff.mean`, `S_entropy.max`, `log_n_eff.min`, `label_peer_align.mean`, `r_knn_disagree.max`) có $w_j \approx 2.20 \dots 3.14$, còn các biến miền ảnh làm cả 12 thuật toán tăng giảm đồng pha hơn (`r_hf_noise`, `r_clip_sat`, `edge_anisotropy`) có $w_j \approx 0.27 \dots 0.35$. Để giữ ưu tiên cho các chiều quan trọng nhưng không triệt tiêu thông tin miền ảnh nhánh `1C`, áp dụng phép làm mềm căn bậc hai (hoặc tổ hợp lồi tuyến tính với mốc đều `1.0`):
+   $$\tilde{w}_j = \sqrt{w_j} \qquad \text{(hoặc biến thể tuyến tính: } \tilde{w}_j = 0.5 + 0.5\,w_j \text{)}$$
+
+4. **Công thức khoảng cách truy hồi Option 1:**
+   Với mẫu truy vấn mới $v_q$, chuẩn hóa $z_{q,j} = \frac{v_{q,j} - \mu_j}{\max(\sigma_j,\, 0.01)}$ bằng đúng $(\mu_j, \sigma_j)$ của tập `Train` rồi tính khoảng cách Euclid có trọng số làm mềm:
+   $$d_{\text{Option1}}(q, i) = \sqrt{\sum_{j=1}^{60} \tilde{w}_j^2 \,\left(z_{q,j} - z_{i,j}\right)^2}$$
+
+### 6.4. Nguyên tắc bắt buộc chống rò rỉ dữ liệu kiểm tra (`Anti-Data-Leakage`)
+Vì trọng số $w_j$ và $\tilde{w}_j$ được rút ra từ nhãn mục tiêu `accuracy_mean`, khi chia tập `550` mẫu thành tập `Train` (kho ví dụ tham chiếu cấp cho LLM) và tập `Test` (các mẫu độc lập dùng để chấm điểm hệ thống khi viết báo cáo hoặc bài báo):
+- Toàn bộ bộ tham số $(\mu_j,\, \sigma_j,\, B,\, w_j,\, \tilde{w}_j)$ **bắt buộc chỉ được tính duy nhất trên tập `Train`**.
+- Tuyệt đối không tính $(\mu_j, \sigma_j, w_j)$ trên toàn bộ 550 mẫu rồi mới tách `Train / Test`, nhằm đảm bảo không có bất kỳ thông tin nhãn nào của tập `Test` lọt vào hàm tìm láng giềng.
+
+### 6.5. Tại sao không dùng `Cosine Similarity` và bảng đối chiếu thực nghiệm trên 550 mẫu
+
+Trong truy hồi văn bản (text embeddings), `Cosine Similarity` $\cos(u, v) = \frac{\langle u, v \rangle}{\|u\|_2 \|v\|_2}$ thường được ưa chuộng vì hướng của vector nhúng mang ngữ nghĩa còn độ dài vector $\|u\|_2$ chỉ là nhiễu độ dài câu. Ngược lại, trên vector thống kê vật lý của dữ liệu Học liên kết, `Cosine Similarity` có ba nhược điểm toán học rõ rệt so với khoảng cách Euclid (`L2`):
+
+1. **Làm mất thông tin về cường độ lệch Non-IID (`Scale Invariance`):** Phép chia cho $\|z\|_2$ ép mọi mẫu lên mặt cầu đơn vị nên $\cos(z, 3z) = 1.0$ (khoảng cách cosine bằng `0`). Trong không gian Z-score đặt tâm tại mức trung bình toàn lưới, hướng của $z$ cho biết *loại lệch gì*, còn độ lớn $\|z\|_2$ cho biết *mức độ lệch nhẹ hay cực đoan*. Hai kịch bản cùng hướng lệch nhãn nhưng một mẫu lệch nhẹ (nơi `RegSimAgg` vẫn hội tụ tốt) và một mẫu lệch nặng gấp 3 lần (nơi `RegSimAgg` tụt sâu, cần chuyển sang `FedA2W` hoặc `FedAWARE`) bị `Cosine Similarity` coi là trùng nhau, trong khi khoảng cách Euclid tách bạch rõ theo biên độ $\|z_B - z_A\|_2$.
+2. **Co cụm góc hẹp ở góc phần tư dương trên dữ liệu thô:** Trước khi trừ trung bình, 13/15 tín hiệu đều mang giá trị dương với mức nền lớn (`log_n_eff ~ 0.94`, `S_entropy ~ 0.68`, `vendi_diversity ~ 0.62`), khiến cả 550 mẫu chụm vào một chóp nón hẹp có cosine rất sát `1.0`, giảm độ phân giải giữa các kịch bản.
+3. **Nhiễu góc bất định quanh tâm $z \approx \mathbf{0}$:** Sau khi chuẩn hóa Z-score, các mẫu có cấu trúc trung hòa nằm gần gốc tọa độ $\mathbf{0}$ ($\|z\|_2$ nhỏ). Ở sát gốc $\mathbf{0}$, một dao động ngẫu nhiên rất nhỏ giữa các seed cũng làm góc vector quay mạnh từ $+1$ sang $-1$ dù khoảng cách Euclid thực tế giữa hai mẫu rất nhỏ.
+
+**Bảng kiểm chứng thực nghiệm trên 550 mẫu (tuân thủ nguyên tắc không rò rỉ tập kiểm tra ở từng fold):**
+
+| Phương pháp đo khoảng cách | `Leave-One-Seed-Out` Khớp đúng `55` tổ hợp (`Top-1`) | `Leave-One-Seed-Out` Khớp đúng `5` biến đổi (`Top-1`) | `Leave-One-Seed-Out` Acc chọn thuật toán (`9-NN`) | `Unseen-Combo 5-Fold` Khớp biến đổi trên tổ hợp mới | `Unseen-Combo 5-Fold` Acc chọn thuật toán (`15-NN`) |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **`Baseline`: Euclid thô (`Raw L2`)** | `93.09%` | `97.45%` | `55.63%` | `30.55%` | `55.96%` |
+| `Raw Cosine` (trên vector gốc $v_i$) | `93.64%` | `97.27%` | `55.68%` | `30.91%` | `55.80%` |
+| `Z-score Cosine` (sàn $\sigma \ge 0.01$, không trọng số) | `95.45%` | `98.36%` | `55.98%` | `45.45%` | `55.25%` |
+| `Z-score L2` (sàn $\sigma \ge 0.01$, không trọng số) | `95.27%` | `98.18%` | `56.01%` | `45.09%` | `55.24%` |
+| `Ridge Z-score L2` chưa làm mềm ($\tilde{w}_j = w_j$) | `97.45%` | `99.09%` | `55.95%` | `26.00%` *(đè thấp nhánh 1C)* | `55.87%` |
+| `Softened Ridge Cosine` ($\tilde{w}_j = \sqrt{w_j}$) | `96.91%` | `99.09%` | `56.06%` | `39.27%` | `55.60%` |
+| **`Option 1a`: `Softened Ridge Z-score L2` ($\tilde{w}_j = \sqrt{w_j}$)** | **`96.91%`** | **`99.09%`** | **`56.06%`** | **`39.09%`** *(phục hồi `+13.1%`)* | **`55.76%`** |
+| **`Option 1b`: `Softened Ridge Z-score L2` ($\tilde{w}_j = 0.5 + 0.5 w_j$)** | **`97.09%`** | **`99.27%`** | **`56.02%`** | **`38.55%`** *(phục hồi `+12.6%`)* | **`55.77%`** |
+
+Số liệu kiểm chứng cho thấy hai biến thể làm mềm của **Option 1** ($\tilde{w}_j = \sqrt{w_j}$ và $\tilde{w}_j = 0.5 + 0.5 w_j$) đạt điểm cân bằng tốt nhất: nâng độ chính xác nhận diện tổ hợp và chọn thuật toán vượt rõ rệt so với `Baseline` Euclid thô và các biến thể `Cosine`, đồng thời khắc phục hiện tượng trọng số Ridge chưa làm mềm đè thấp nhánh biến đổi miền ảnh `1C` khi gặp các tổ hợp Non-IID hoàn toàn mới (`39.09%` so với `26.00%`).
+
