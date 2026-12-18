@@ -341,6 +341,134 @@ def extract_json_from_claude_response(resp_json: dict[str, Any]) -> str:
     )
 
 
+def parse_claude_sse_stream(lines_iter: Any) -> tuple[str, dict[str, int]]:
+    """Parse Anthropic `/v1/messages` SSE (`text/event-stream`) chunks into `(choice_json_str, usage_dict)`."""
+    in_tok = 0
+    out_tok = 0
+    cache_create = 0
+    cache_read = 0
+
+    tool_blocks: list[dict[str, Any]] = []
+    text_blocks: list[str] = []
+    active_block_type: str | None = None
+    active_tool_name: str | None = None
+    active_tool_initial_input: dict[str, Any] | None = None
+    active_json_parts: list[str] = []
+    active_text_parts: list[str] = []
+
+    def _flush_active_block() -> None:
+        nonlocal active_block_type, active_tool_name, active_tool_initial_input, active_json_parts, active_text_parts
+        if active_block_type == "tool_use":
+            joined = "".join(active_json_parts).strip()
+            parsed_in: dict[str, Any] | None = None
+            if joined:
+                try:
+                    obj = json.loads(joined)
+                    if isinstance(obj, dict):
+                        parsed_in = obj
+                except json.JSONDecodeError:
+                    parsed_in = None
+            if parsed_in is None and isinstance(active_tool_initial_input, dict) and active_tool_initial_input:
+                parsed_in = active_tool_initial_input
+            if parsed_in is not None:
+                tool_blocks.append({"name": active_tool_name, "input": parsed_in})
+        elif active_block_type == "text":
+            txt = "".join(active_text_parts).strip()
+            if txt:
+                text_blocks.append(txt)
+        active_block_type = None
+        active_tool_name = None
+        active_tool_initial_input = None
+        active_json_parts = []
+        active_text_parts = []
+
+    for raw_line in lines_iter:
+        if isinstance(raw_line, bytes):
+            line = raw_line.decode("utf-8", errors="ignore").strip()
+        else:
+            line = str(raw_line).strip()
+        if not line or not line.startswith("data:"):
+            continue
+        data_str = line[len("data:") :].strip()
+        if not data_str or data_str == "[DONE]":
+            continue
+        try:
+            evt = json.loads(data_str)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(evt, dict):
+            continue
+
+        etype = evt.get("type")
+        if etype == "error":
+            err_obj = evt.get("error") or evt
+            raise ClaudeAPIError(f"Claude SSE stream error: {json.dumps(err_obj, ensure_ascii=False)[:400]}")
+        if etype == "message_start":
+            msg_usage = (evt.get("message") or {}).get("usage") or {}
+            in_tok = int(msg_usage.get("input_tokens", in_tok))
+            out_tok = int(msg_usage.get("output_tokens", out_tok))
+            cache_create = int(msg_usage.get("cache_creation_input_tokens", cache_create))
+            cache_read = int(msg_usage.get("cache_read_input_tokens", cache_read))
+        elif etype == "content_block_start":
+            _flush_active_block()
+            cb = evt.get("content_block") or {}
+            cb_type = cb.get("type")
+            if cb_type == "tool_use":
+                active_block_type = "tool_use"
+                active_tool_name = str(cb.get("name", ""))
+                init_in = cb.get("input")
+                active_tool_initial_input = init_in if isinstance(init_in, dict) and init_in else None
+            elif cb_type == "text":
+                active_block_type = "text"
+                init_txt = cb.get("text")
+                if isinstance(init_txt, str) and init_txt:
+                    active_text_parts.append(init_txt)
+        elif etype == "content_block_delta":
+            delta = evt.get("delta") or {}
+            dtype = delta.get("type")
+            if dtype == "input_json_delta" and active_block_type == "tool_use":
+                pj = delta.get("partial_json")
+                if isinstance(pj, str):
+                    active_json_parts.append(pj)
+            elif dtype == "text_delta" and active_block_type == "text":
+                td = delta.get("text")
+                if isinstance(td, str):
+                    active_text_parts.append(td)
+        elif etype == "content_block_stop":
+            _flush_active_block()
+        elif etype == "message_delta":
+            d_usage = evt.get("usage") or {}
+            if "output_tokens" in d_usage:
+                out_tok = int(d_usage["output_tokens"])
+
+    _flush_active_block()
+
+    usage = {
+        "prompt_tokens": in_tok + cache_create + cache_read,
+        "input_tokens_uncached": in_tok,
+        "cache_creation_input_tokens": cache_create,
+        "cache_read_input_tokens": cache_read,
+        "output_tokens": out_tok,
+        "total_tokens": in_tok + cache_create + cache_read + out_tok,
+    }
+
+    for tb in tool_blocks:
+        if tb["name"] == TOOL_NAME_SELECT_ALGO:
+            return json.dumps(tb["input"], ensure_ascii=False), usage
+    if tool_blocks:
+        return json.dumps(tool_blocks[-1]["input"], ensure_ascii=False), usage
+
+    for txt in reversed(text_blocks):
+        if "{" in txt and "}" in txt:
+            s_idx, e_idx = txt.find("{"), txt.rfind("}")
+            if e_idx > s_idx:
+                return txt[s_idx : e_idx + 1], usage
+    if text_blocks:
+        return text_blocks[-1], usage
+
+    raise ClaudeAPIError("Claude SSE stream finished without emitting tool_use or JSON text")
+
+
 class ClaudeAlgoSelector:
     """Anthropic Claude API client that selects the best of 12 (`T1..T6`) FL algorithms from `X_signals`."""
 
@@ -354,12 +482,13 @@ class ClaudeAlgoSelector:
         thinking_budget: int | None = None,
         include_predicted_scores: bool = False,
         enable_prompt_caching: bool = True,
+        stream: bool = True,
         use_cache: bool = True,
         cache_path: str | pathlib.Path | None = DEFAULT_CLAUDE_CACHE_PATH,
         max_retries: int = 5,
-        retry_base_delay_sec: float = 2.0,
+        retry_base_delay_sec: float = 2.5,
         min_interval_sec: float = 0.0,
-        timeout_sec: float = 120.0,
+        timeout_sec: float = 90.0,
         base_url: str | None = None,
         http_transport: httpx.BaseTransport | None = None,
     ) -> None:
@@ -370,12 +499,13 @@ class ClaudeAlgoSelector:
         self.thinking_budget = thinking_budget
         self.include_predicted_scores = bool(include_predicted_scores)
         self.enable_prompt_caching = bool(enable_prompt_caching)
+        self.stream = bool(stream)
         self.use_cache = bool(use_cache)
         self.cache = ClaudeResponseCache(cache_path if use_cache else None)
         self.max_retries = max(0, int(max_retries))
         self.retry_base_delay_sec = max(0.05, float(retry_base_delay_sec))
         self.min_interval_sec = max(0.0, float(min_interval_sec))
-        self.timeout_sec = max(5.0, float(timeout_sec))
+        self.timeout_sec = max(10.0, float(timeout_sec))
         self.base_url = normalize_anthropic_base_url(base_url)
         self._transport = http_transport
         self._last_network_call_ts: float = 0.0
@@ -455,131 +585,207 @@ class ClaudeAlgoSelector:
         }
 
         last_err: Exception | None = None
-        with httpx.Client(timeout=self.timeout_sec, transport=self._transport) as client:
-            if self.model.lower() == "auto" and not self._auto_resolved_model:
-                discovered = self._discover_active_claude_model(client, headers)
+        timeout_cfg = httpx.Timeout(
+            connect=min(25.0, self.timeout_sec),
+            read=self.timeout_sec,
+            write=min(30.0, self.timeout_sec),
+            pool=min(25.0, self.timeout_sec),
+        )
+
+        if self.model.lower() == "auto" and not self._auto_resolved_model:
+            with httpx.Client(timeout=timeout_cfg, transport=self._transport) as disc_client:
+                discovered = self._discover_active_claude_model(disc_client, headers)
                 if discovered:
                     self.model = discovered
                     self._auto_resolved_model = True
 
-            for attempt in range(self.max_retries + 1):
-                payload = build_claude_messages_payload(
+        use_sse = self.stream
+
+        for attempt in range(self.max_retries + 1):
+            payload = build_claude_messages_payload(
+                system_prompt=sys_prompt,
+                context_json_str=ctx_str,
+                model=self.model,
+                temperature=self.temperature,
+                num_algos=len(self.entries),
+                include_predicted_scores=self.include_predicted_scores,
+                thinking_budget=self.thinking_budget,
+                enable_prompt_caching=self.enable_prompt_caching,
+            )
+            if use_sse:
+                payload["stream"] = True
+
+            self._pace_if_needed()
+            t0 = time.perf_counter()
+            attempt_headers = {**headers, "connection": "close"} if attempt > 0 else dict(headers)
+
+            # Open a fresh HTTP client per attempt so stalled proxy / Cloudflare TCP sockets are never reused
+            try:
+                with httpx.Client(timeout=timeout_cfg, transport=self._transport) as client:
+                    if use_sse:
+                        req_headers = {**attempt_headers, "accept": "text/event-stream"}
+                        with client.stream("POST", url, headers=req_headers, json=payload) as resp:
+                            self._last_network_call_ts = time.perf_counter()
+                            status_code = resp.status_code
+                            resp_headers = dict(resp.headers)
+                            ctype = resp_headers.get("content-type", "").lower()
+
+                            if status_code >= 400:
+                                err_body = resp.read().decode("utf-8", errors="ignore")
+                                raw_text = ""
+                                usage = {}
+                            elif "text/event-stream" in ctype:
+                                raw_text, usage = parse_claude_sse_stream(resp.iter_lines())
+                                err_body = ""
+                            else:
+                                body_bytes = resp.read()
+                                resp_json = json.loads(body_bytes.decode("utf-8"))
+                                raw_text = extract_json_from_claude_response(resp_json)
+                                usage_raw = resp_json.get("usage") or {}
+                                in_tok = int(usage_raw.get("input_tokens", 0))
+                                out_tok = int(usage_raw.get("output_tokens", 0))
+                                cc = int(usage_raw.get("cache_creation_input_tokens", 0))
+                                cr = int(usage_raw.get("cache_read_input_tokens", 0))
+                                usage = {
+                                    "prompt_tokens": in_tok + cc + cr,
+                                    "input_tokens_uncached": in_tok,
+                                    "cache_creation_input_tokens": cc,
+                                    "cache_read_input_tokens": cr,
+                                    "output_tokens": out_tok,
+                                    "total_tokens": in_tok + cc + cr + out_tok,
+                                }
+                                err_body = ""
+                    else:
+                        resp = client.post(url, headers=attempt_headers, json=payload)
+                        self._last_network_call_ts = time.perf_counter()
+                        status_code = resp.status_code
+                        resp_headers = dict(resp.headers)
+                        if status_code >= 400:
+                            err_body = resp.text
+                            raw_text = ""
+                            usage = {}
+                        else:
+                            resp_json = resp.json()
+                            raw_text = extract_json_from_claude_response(resp_json)
+                            usage_raw = resp_json.get("usage") or {}
+                            in_tok = int(usage_raw.get("input_tokens", 0))
+                            out_tok = int(usage_raw.get("output_tokens", 0))
+                            cc = int(usage_raw.get("cache_creation_input_tokens", 0))
+                            cr = int(usage_raw.get("cache_read_input_tokens", 0))
+                            usage = {
+                                "prompt_tokens": in_tok + cc + cr,
+                                "input_tokens_uncached": in_tok,
+                                "cache_creation_input_tokens": cc,
+                                "cache_read_input_tokens": cr,
+                                "output_tokens": out_tok,
+                                "total_tokens": in_tok + cc + cr + out_tok,
+                            }
+                            err_body = ""
+            except (httpx.TimeoutException, httpx.TransportError, ClaudeAPIError) as exc:
+                if isinstance(exc, ClaudeAPIError) and "SSE stream" not in str(exc):
+                    raise
+                last_err = exc
+                if attempt >= self.max_retries:
+                    raise ClaudeAPIError(
+                        f"Claude network request failed after {attempt + 1} attempts: {exc}"
+                    ) from exc
+                delay = min(35.0, self.retry_base_delay_sec * (2**attempt)) + random.uniform(0.2, 1.0)
+                print(
+                    f"    [ClaudeAPI] Network/Stream timeout on attempt {attempt + 1}/{self.max_retries + 1} "
+                    f"({type(exc).__name__}); opening fresh connection in {delay:.1f}s...",
+                    flush=True,
+                )
+                time.sleep(delay)
+                continue
+
+            latency = round(time.perf_counter() - t0, 4)
+
+            if status_code in (403, 404) and not self._auto_resolved_model:
+                self._auto_resolved_model = True
+                with httpx.Client(timeout=timeout_cfg, transport=self._transport) as disc_client:
+                    discovered = self._discover_active_claude_model(disc_client, headers)
+                if discovered and discovered != self.model:
+                    print(
+                        f"[ClaudeAPI] Model '{self.model}' returned {status_code}; switching automatically to allowed model '{discovered}'.",
+                        flush=True,
+                    )
+                    self.model = discovered
+                    continue
+
+            if status_code in (408, 429, 500, 502, 503, 504, 520, 522, 524, 529):
+                last_err = ClaudeAPIError(
+                    f"Claude HTTP {status_code}: {err_body[:300]}",
+                    status_code=status_code,
+                )
+                if attempt >= self.max_retries:
+                    raise last_err
+                retry_after = resp_headers.get("retry-after") or resp_headers.get("Retry-After")
+                if retry_after and retry_after.replace(".", "", 1).isdigit():
+                    delay = max(float(retry_after), self.retry_base_delay_sec)
+                else:
+                    delay = min(40.0, self.retry_base_delay_sec * (2**attempt)) + random.uniform(0.2, 1.0)
+                print(
+                    f"    [ClaudeAPI] HTTP {status_code} on attempt {attempt + 1}/{self.max_retries + 1}; "
+                    f"retrying in {delay:.1f}s...",
+                    flush=True,
+                )
+                time.sleep(delay)
+                continue
+
+            if status_code >= 400:
+                raise ClaudeAPIError(
+                    f"Claude HTTP {status_code} (key_source={key_source}, model={self.model}): "
+                    f"{err_body[:500]}",
+                    status_code=status_code,
+                )
+
+            try:
+                validated = parse_and_validate_llm_choice(
+                    raw_text,
+                    entries=self.entries,
+                    require_predicted_scores=self.include_predicted_scores,
+                )
+            except (ValueError, KeyError, json.JSONDecodeError) as parse_exc:
+                last_err = parse_exc
+                if attempt >= self.max_retries:
+                    raise ClaudeAPIError(
+                        f"Claude output failed 12-algorithm schema validation: {parse_exc} | raw={raw_text[:300]}"
+                    ) from parse_exc
+                print(
+                    f"    [ClaudeAPI] Schema parse retry {attempt + 1}/{self.max_retries + 1}: {parse_exc}",
+                    flush=True,
+                )
+                time.sleep(self.retry_base_delay_sec)
+                continue
+
+            if self.use_cache:
+                effective_cache_key = compute_request_cache_key(
+                    model=f"claude:{self.model}",
                     system_prompt=sys_prompt,
                     context_json_str=ctx_str,
-                    model=self.model,
                     temperature=self.temperature,
-                    num_algos=len(self.entries),
                     include_predicted_scores=self.include_predicted_scores,
                     thinking_budget=self.thinking_budget,
-                    enable_prompt_caching=self.enable_prompt_caching,
                 )
-                self._pace_if_needed()
-                t0 = time.perf_counter()
-                try:
-                    resp = client.post(url, headers=headers, json=payload)
-                    self._last_network_call_ts = time.perf_counter()
-                except (httpx.TimeoutException, httpx.TransportError) as exc:
-                    last_err = exc
-                    if attempt >= self.max_retries:
-                        raise ClaudeAPIError(
-                            f"Claude network request failed after {attempt + 1} attempts: {exc}"
-                        ) from exc
-                    delay = self.retry_base_delay_sec * (2**attempt) + random.uniform(0.0, 0.25)
-                    time.sleep(delay)
-                    continue
-
-                latency = round(time.perf_counter() - t0, 4)
-
-                if resp.status_code in (403, 404) and not self._auto_resolved_model:
-                    self._auto_resolved_model = True
-                    discovered = self._discover_active_claude_model(client, headers)
-                    if discovered and discovered != self.model:
-                        print(
-                            f"[ClaudeAPI] Model '{self.model}' returned {resp.status_code}; switching automatically to allowed model '{discovered}'."
-                        )
-                        self.model = discovered
-                        continue
-
-                if resp.status_code in (429, 500, 502, 503, 504, 529):
-                    last_err = ClaudeAPIError(
-                        f"Claude HTTP {resp.status_code}: {resp.text[:300]}",
-                        status_code=resp.status_code,
-                    )
-                    if attempt >= self.max_retries:
-                        raise last_err
-                    retry_after = resp.headers.get("retry-after") or resp.headers.get("Retry-After")
-                    if retry_after and retry_after.replace(".", "", 1).isdigit():
-                        delay = max(float(retry_after), self.retry_base_delay_sec)
-                    else:
-                        delay = self.retry_base_delay_sec * (2**attempt) + random.uniform(0.0, 0.5)
-                    time.sleep(delay)
-                    continue
-
-                if resp.status_code >= 400:
-                    raise ClaudeAPIError(
-                        f"Claude HTTP {resp.status_code} (key_source={key_source}, model={self.model}): "
-                        f"{resp.text[:500]}",
-                        status_code=resp.status_code,
-                    )
-
-                resp_json = resp.json()
-                raw_text = extract_json_from_claude_response(resp_json)
-                try:
-                    validated = parse_and_validate_llm_choice(
-                        raw_text,
-                        entries=self.entries,
-                        require_predicted_scores=self.include_predicted_scores,
-                    )
-                except (ValueError, KeyError, json.JSONDecodeError) as parse_exc:
-                    last_err = parse_exc
-                    if attempt >= self.max_retries:
-                        raise ClaudeAPIError(
-                            f"Claude output failed 12-algorithm schema validation: {parse_exc} | raw={raw_text[:300]}"
-                        ) from parse_exc
-                    time.sleep(self.retry_base_delay_sec)
-                    continue
-
-                usage_raw = resp_json.get("usage") or {}
-                in_tok = int(usage_raw.get("input_tokens", 0))
-                out_tok = int(usage_raw.get("output_tokens", 0))
-                cache_create = int(usage_raw.get("cache_creation_input_tokens", 0))
-                cache_read = int(usage_raw.get("cache_read_input_tokens", 0))
-                usage = {
-                    "prompt_tokens": in_tok + cache_create + cache_read,
-                    "input_tokens_uncached": in_tok,
-                    "cache_creation_input_tokens": cache_create,
-                    "cache_read_input_tokens": cache_read,
-                    "output_tokens": out_tok,
-                    "total_tokens": in_tok + cache_create + cache_read + out_tok,
-                }
-                if self.use_cache:
-                    effective_cache_key = compute_request_cache_key(
-                        model=f"claude:{self.model}",
-                        system_prompt=sys_prompt,
-                        context_json_str=ctx_str,
-                        temperature=self.temperature,
-                        include_predicted_scores=self.include_predicted_scores,
-                        thinking_budget=self.thinking_budget,
-                    )
-                    cache_record: dict[str, Any] = {
-                        "model": self.model,
-                        "choice": validated,
-                        "raw_text": raw_text,
-                        "usage": usage,
-                        "created_at": round(time.time(), 3),
-                    }
-                    if metadata:
-                        cache_record["metadata"] = metadata
-                    self.cache.put(effective_cache_key, cache_record)
-
-                return {
-                    **validated,
+                cache_record: dict[str, Any] = {
                     "model": self.model,
-                    "cached": False,
-                    "latency_sec": latency,
-                    "usage": usage,
+                    "choice": validated,
                     "raw_text": raw_text,
+                    "usage": usage,
+                    "created_at": round(time.time(), 3),
                 }
+                if metadata:
+                    cache_record["metadata"] = metadata
+                self.cache.put(effective_cache_key, cache_record)
+
+            return {
+                **validated,
+                "model": self.model,
+                "cached": False,
+                "latency_sec": latency,
+                "usage": usage,
+                "raw_text": raw_text,
+            }
 
         raise ClaudeAPIError(f"Claude request exhausted retries: {last_err}")
 

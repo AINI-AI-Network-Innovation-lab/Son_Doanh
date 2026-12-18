@@ -144,29 +144,40 @@ def test_claude_client_mock_transport(samples: list[dict[str, Any]]) -> None:
                 529,
                 json={"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}},
             )
+        if state["msg_calls"] == 3:
+            raise httpx.ReadTimeout("Simulated proxy header ReadTimeout")
 
+        assert body.get("stream") is True
+        assert request.headers.get("connection") == "close"
+        sse_lines = [
+            "event: message_start",
+            'data: {"type":"message_start","message":{"id":"msg_sse","model":"'
+            + body["model"]
+            + '","usage":{"input_tokens":110,"cache_creation_input_tokens":7800,"cache_read_input_tokens":0,"output_tokens":1}}}',
+            "",
+            "event: content_block_start",
+            'data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_01","name":"select_fl_algorithm","input":{}}}',
+            "",
+            "event: content_block_delta",
+            'data: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\\"selected_algo_id\\": 8,"}}',
+            "",
+            "event: content_block_delta",
+            'data: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":" \\"selected_algo_name\\": \\"FedAWA\\"}"}}',
+            "",
+            "event: content_block_stop",
+            'data: {"type":"content_block_stop","index":0}',
+            "",
+            "event: message_delta",
+            'data: {"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":24}}',
+            "",
+            "event: message_stop",
+            'data: {"type":"message_stop"}',
+            "",
+        ]
         return httpx.Response(
             200,
-            json={
-                "id": "msg_test",
-                "type": "message",
-                "role": "assistant",
-                "model": body["model"],
-                "content": [
-                    {
-                        "type": "tool_use",
-                        "id": "toolu_01",
-                        "name": "select_fl_algorithm",
-                        "input": {"selected_algo_id": 8, "selected_algo_name": "FedAWA"},
-                    }
-                ],
-                "usage": {
-                    "input_tokens": 110,
-                    "cache_creation_input_tokens": 7800,
-                    "cache_read_input_tokens": 0,
-                    "output_tokens": 24,
-                },
-            },
+            headers={"content-type": "text/event-stream; charset=utf-8"},
+            content="\n".join(sse_lines).encode("utf-8"),
         )
 
     q = samples[7]
@@ -192,7 +203,8 @@ def test_claude_client_mock_transport(samples: list[dict[str, Any]]) -> None:
         assert r1["model"] == "claude-sonnet-4-6"
         assert r1["selected_algo_id"] == 8 and r1["selected_algo_name"] == "FedAWA"
         assert r1["cached"] is False
-        assert state["models_calls"] == 1 and state["msg_calls"] == 3
+        assert r1["usage"]["prompt_tokens"] == 7910 and r1["usage"]["output_tokens"] == 24
+        assert state["models_calls"] == 1 and state["msg_calls"] == 4
 
         r2 = selector.select_algorithm(
             reference_examples=samples,
@@ -205,9 +217,9 @@ def test_claude_client_mock_transport(samples: list[dict[str, Any]]) -> None:
             exclude_combo_id=int(q["combo_id"]),
         )
         assert r2["cached"] is True and r2["selected_algo_id"] == 8
-        assert state["msg_calls"] == 3
+        assert state["msg_calls"] == 4
 
-    print("[PASS 2/4] Claude client mock transport (Tool Use, Ephemeral Prompt Cache, 404->/v1/models, 529 retry, SHA-256 cache) OK.")
+    print("[PASS 2/4] Claude client mock transport (SSE Streaming Tool Use, ReadTimeout recovery, 404->/v1/models, 529 retry, SHA-256 cache) OK.")
 
 
 def test_fedavg_moon_all12_and_dynamic_router_cifar10() -> None:

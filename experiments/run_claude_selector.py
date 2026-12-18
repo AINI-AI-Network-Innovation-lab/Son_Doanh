@@ -253,15 +253,16 @@ def run_offline_eval(args: argparse.Namespace) -> dict[str, Any]:
             pred_f.write(json.dumps(rec, ensure_ascii=False) + "\n")
             pred_f.flush()
 
-            if idx <= 10 or idx % 10 == 0 or idx == len(eval_samples):
-                running_regret = np.mean([p["regret"] for p in predictions]) * 100.0
-                running_top3 = np.mean([1.0 if p["top3_hit"] else 0.0 for p in predictions]) * 100.0
-                print(
-                    f"  [{idx:3d}/{len(eval_samples):3d}] {s_key:<50} | "
-                    f"Claude=#{sel_id:02d} {sel_name:<10} ({sel_acc*100:5.2f}%) vs "
-                    f"Oracle=#{sample['best_algo_id']:02d} {sample['best_algo_name']:<10} ({oracle_acc*100:5.2f}%) | "
-                    f"Regret={regret*100:4.2f}% | RunAvgRegret={running_regret:4.2f}% | RunTop3={running_top3:5.1f}%"
-                )
+            running_regret = np.mean([p["regret"] for p in predictions]) * 100.0
+            running_top3 = np.mean([1.0 if p["top3_hit"] else 0.0 for p in predictions]) * 100.0
+            src_tag = "CACHE" if choice["cached"] else f"{choice['latency_sec']:4.1f}s"
+            print(
+                f"  [{idx:3d}/{len(eval_samples):3d}] {s_key:<48} | "
+                f"Claude=#{sel_id:02d} {sel_name:<10} ({sel_acc*100:5.2f}%) vs "
+                f"Oracle=#{sample['best_algo_id']:02d} {sample['best_algo_name']:<10} ({oracle_acc*100:5.2f}%) | "
+                f"Regret={regret*100:4.2f}% | AvgReg={running_regret:4.2f}% | Top3={running_top3:5.1f}% [{src_tag}]",
+                flush=True,
+            )
 
     total_elapsed = round(time.perf_counter() - t_start, 2)
     summary = _build_eval_summary(
