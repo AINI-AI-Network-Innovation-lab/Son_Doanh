@@ -1,6 +1,6 @@
 # Báo cáo kỹ thuật: Kiểm toán ma trận `Y` cũ và thiết kế bộ tín hiệu dữ liệu cục bộ bảo đảm riêng tư cho bộ chọn thuật toán FL bằng LLM
 
-Báo cáo này đánh giá trực tiếp tính riêng tư và khả năng đại diện dữ liệu của ma trận tín hiệu Vòng 1 cũ `Y = [Y1..Y6]` (kèm `client_label_counts`), đồng thời trình bày thiết kế và kết quả kiểm chứng bộ 15 tín hiệu đặc trưng dữ liệu cục bộ `X_signals` tính ngay tại thời điểm $t = 0$ trên toàn bộ **550 mẫu thực nghiệm** (`55` tổ hợp Non-IID $\times$ `10` hạt giống ngẫu nhiên `[42, 101, 202, 303, 404, 505, 606, 707, 808, 909]`, quy mô `K = 10` client trên CIFAR-10 với mạng `ResNet-20`). Toàn bộ số liệu dưới đây được trích xuất từ tập kết quả hợp nhất chuẩn `results/raw_runs/t123_sessions/session_1..5.jsonl` (`550 / 550` mẫu cho nhóm `T1..T3`) và `results/raw_runs/all12_550.jsonl` (`550 / 550` mẫu cho nhóm `T4..T6`), đối chiếu trực tiếp với `results/signal_validation_550.json` và `results/llm_ClientSignals_All12_550_summary.json`.
+Báo cáo này đánh giá trực tiếp tính riêng tư và khả năng đại diện dữ liệu của ma trận tín hiệu Vòng 1 cũ `Y = [Y1..Y6]` (kèm `client_label_counts`), đồng thời trình bày thiết kế và kết quả kiểm chứng bộ 15 tín hiệu đặc trưng dữ liệu cục bộ `data_signals` tính ngay tại thời điểm $t = 0$ trên toàn bộ **550 mẫu thực nghiệm** (`55` tổ hợp Non-IID $\times$ `10` hạt giống ngẫu nhiên `[42, 101, 202, 303, 404, 505, 606, 707, 808, 909]`, quy mô `K = 10` client trên CIFAR-10 với mạng `ResNet-20`). Toàn bộ số liệu dưới đây được trích xuất từ tập kết quả hợp nhất chuẩn `results/raw_runs/t123_sessions/session_1..5.jsonl` (`550 / 550` mẫu cho nhóm `T1..T3`) và `results/raw_runs/all12_550.jsonl` (`550 / 550` mẫu cho nhóm `T4..T6`), đối chiếu trực tiếp với `results/signal_validation_550.json` và `results/data_signal_and_accuracy_labels_summary.json`.
 
 ---
 
@@ -42,7 +42,7 @@ Quyết định này dựa trên ba bằng chứng định lượng rút ra từ
 
 ---
 
-## 2. Kiến trúc tách bạch Đầu vào riêng tư (`X_signals`) và Không gian lựa chọn 12 thuật toán (`T1..T6`)
+## 2. Kiến trúc tách bạch Đầu vào riêng tư (`data_signals`) và Không gian lựa chọn 12 thuật toán (`T1..T6`)
 
 Loại bỏ các hàng rò rỉ hoặc nhiễu trong `Y` ở phía **đầu vào** hoàn toàn không làm thu hẹp số lượng thuật toán mà LLM được quyền chọn ở phía **đầu ra**. Hệ thống tách bạch rõ hai tầng:
 
@@ -53,9 +53,9 @@ Loại bỏ các hàng rò rỉ hoặc nhiễu trong `Y` ở phía **đầu vào
                                          |
                                          v
 [ĐẦU VÀO CỦA LLM]
-   Ma trận tín hiệu riêng tư X_signals [15 x K] và bản tóm tắt X_summary
+   Ma trận tín hiệu riêng tư data_signals [15 x K] và bản tóm tắt data_signals_summary
    + Mô tả cơ chế toán học & sở trường dữ liệu của đủ 12 thuật toán (T1..T6)
-   + Các ví dụ đối chiếu thực nghiệm [X_summary | A_mean(1..12)]
+   + Các ví dụ đối chiếu thực nghiệm [data_signals_summary | accuracy_mean(1..12)]
                                          |
                                          v
 [KHÔNG GIAN LỰA CHỌN & NHÃN MỤC TIÊU CỦA LLM: ĐỦ 12 THUẬT TOÁN (1..12)]
@@ -69,14 +69,14 @@ Loại bỏ các hàng rò rỉ hoặc nhiễu trong `Y` ở phía **đầu vào
 
 ### Nguyên tắc vận hành với nhóm `T4`, `T5`, `T6` và `FedLA`
 - **Tại thời điểm chọn thuật toán ($t = 0$):** Các thuật toán nhóm `T4` (`FedAWARE`, `FedAWA`, `FedMGDA+`), `T5` (`RegSimAgg`, `FedCW`) và `T6` (`ShapFed-WA`) cho client chạy SGD cục bộ tiêu chuẩn rồi mới đo hình học vector cập nhật, khoảng cách tham số $L_1/L_2$ hoặc độ tương đồng cosine của tầng phân loại cuối ngay tại server. Do đó, các thuật toán này **không gửi và không cần tín hiệu đầu vào riêng cho LLM ở $t = 0$**.
-- **Trong quá trình học ánh xạ và suy luận của LLM:** LLM nhận đầu vào là `X_signals` (đặc tả bản chất dữ liệu Non-IID của bài toán hiện tại), kết hợp với bản mô tả cơ chế gộp của cả 12 thuật toán và vector độ chính xác hội tụ thực tế `A_mean = [A_1, ..., A_12]` trên 550 mẫu để dự đoán thuật toán nào trong `1..12` sẽ hội tụ tốt nhất trên cấu trúc dữ liệu đó. Khi một thuật toán được LLM chọn để chạy FL thực tế, vòng lặp FL của thuật toán đó mới vận hành theo đúng bài báo gốc của nó.
+- **Trong quá trình học ánh xạ và suy luận của LLM:** LLM nhận đầu vào là `data_signals` (đặc tả bản chất dữ liệu Non-IID của bài toán hiện tại), kết hợp với bản mô tả cơ chế gộp của cả 12 thuật toán và vector độ chính xác hội tụ thực tế `accuracy_mean = [A_1, ..., A_12]` trên 550 mẫu để dự đoán thuật toán nào trong `1..12` sẽ hội tụ tốt nhất trên cấu trúc dữ liệu đó. Khi một thuật toán được LLM chọn để chạy FL thực tế, vòng lặp FL của thuật toán đó mới vận hành theo đúng bài báo gốc của nó.
 - **Bằng chứng thực nghiệm từ 550 mẫu:** Giữ đủ cả 12 thuật toán là yêu cầu bắt buộc để đạt hiệu năng cao. Trên 550 mẫu, nhóm `T1..T3` thắng ở `330 / 550` mẫu (`60.00%`), trong khi nhóm hình học server `T4..T6` vượt qua toàn bộ 6 thuật toán `T1..T3` ở **`219 / 550` mẫu (`39.82%`)** (và `1` mẫu hòa). Riêng `RegSimAgg` (`#10`, nhóm `T5`) đứng số 1 toàn bảng về số lần thắng Top-1 (`90 / 550` mẫu, `16.36%`), `ShapFed-WA` (`#12`, nhóm `T6`) thắng `58` mẫu (`10.55%`), `FedAWA` (`#8`, nhóm `T4`) đứng thứ 2 toàn bảng về độ chính xác trung bình (`55.20%`) và dẫn đầu trên `brightness_contrast_shift` (`62.92%`) cùng `left_tail_overfit` (`52.75%`), còn `FedAWARE` (`#7`, nhóm `T4`) đạt độ chính xác trung bình cao nhất trên bài toán khó nhất `pathological_k2` (`25.96%`). Gộp đủ 12 thuật toán nâng trần Oracle lên **`59.95%`**, cao hơn **`+4.45` điểm phần trăm** so với chọn cố định thuật toán trung bình tốt nhất (`#5 FedA2W`, `55.50%`).
 
 ---
 
-## 3. Bộ 15 tín hiệu dữ liệu cục bộ bảo đảm riêng tư (`X_signals` qua 4 nhánh `1A..1D`)
+## 3. Bộ 15 tín hiệu dữ liệu cục bộ bảo đảm riêng tư (`data_signals` qua 4 nhánh `1A..1D`)
 
-Mô-đun `llm_selector/client_signals.py` rút trích ma trận `X_signals` kích thước `[15, K]` trực tiếp trên tập huấn luyện cục bộ sau biến đổi `(tr_imgs in [0, 1], tr_lbls)` của từng client tại $t = 0$. Trong 15 tín hiệu, **9 tín hiệu hoàn toàn không dùng nhãn** (`1A-1, 1A-2` và `1C-1..1C-7`), và **6 tín hiệu có dùng nhãn đều bất biến tuyệt đối với mọi phép hoán vị tên lớp** (`1B-1..1B-5` và `1D-1`).
+Mô-đun `llm_selector/client_signals.py` rút trích ma trận `data_signals` kích thước `[15, K]` trực tiếp trên tập huấn luyện cục bộ sau biến đổi `(tr_imgs in [0, 1], tr_lbls)` của từng client tại $t = 0$. Trong 15 tín hiệu, **9 tín hiệu hoàn toàn không dùng nhãn** (`1A-1, 1A-2` và `1C-1..1C-7`), và **6 tín hiệu có dùng nhãn đều bất biến tuyệt đối với mọi phép hoán vị tên lớp** (`1B-1..1B-5` và `1D-1`).
 
 ### 3.1. Bảng đặc tả toán học, cận độ nhạy DP và thống kê thực nghiệm 550 mẫu
 
@@ -140,7 +140,7 @@ Quá trình kiểm chứng thực nghiệm trên lưới 55 tổ hợp đã phá
 
 ### 4.1. Test 1: Kiểm chứng bất biến hoán vị tên lớp và chống rò rỉ ca hiếm
 
-| Hạng mục kiểm chứng bảo mật (`signal_validation_550.json`) | Bộ tín hiệu mới `X_signals` (`[15 x 10]`, $t=0$) | Bảng đếm cũ `s_k` & `Y3` (`FedLA`) |
+| Hạng mục kiểm chứng bảo mật (`signal_validation_550.json`) | Bộ tín hiệu mới `data_signals` (`[15 x 10]`, $t=0$) | Bảng đếm cũ `s_k` & `Y3` (`FedLA`) |
 | :--- | :--- | :--- |
 | Số phép thử hoán vị tên lớp ngẫu nhiên (`55` tổ hợp $\times$ `5` hoán vị `y -> perm[y]`) | `275` phép thử | `275` phép thử |
 | Sai số tuyệt đối lớn nhất trên dữ liệu xuất 6 chữ số thập phân | **`0.0`** (`100%` bằng không tuyệt đối) | Lộ `275 / 275` phép thử (`100.0%` thay đổi thứ tự/giá trị) |
@@ -149,11 +149,11 @@ Quá trình kiểm chứng thực nghiệm trên lưới 55 tổ hợp đã phá
 | Số ô ca hiếm đơn lẻ ($n_{k,c} = 1$) bị phơi bày trên 550 mẫu (`55,000` ô) | **`0` ô** (được che bởi ngưỡng $\tau = 5$) | **`587` ô** bị lộ trực tiếp lên server |
 | Số ô hiện diện hiếm ($1 \le n_{k,c} \le 4$) bị phơi bày trên 550 mẫu | **`0 / 1,424` ô** (tỷ lệ bảo vệ **`100.0%`**) | **`1,424` ô** bị lộ trên `243 / 550` mẫu (`44.2%`) |
 
-### 4.2. Test 2 & Test 3: Khả năng nhận diện Non-IID trên 550 mẫu (`X_signals` so với `Y_t123` cũ)
+### 4.2. Test 2 & Test 3: Khả năng nhận diện Non-IID trên 550 mẫu (`data_signals` so với `Y_t123` cũ)
 
 Đánh giá bằng kiểm định chéo **Leave-One-Seed-Out 10-Fold** (huấn luyện bộ dò trên 9 seed, kiểm tra trên 1 seed hoàn toàn độc lập, lặp qua cả 10 seed trên toàn bộ 550 mẫu; kèm kết quả bộ phân loại tuyến tính `Logistic-L2` để kiểm chứng tính tách tuyến tính):
 
-| Bài toán nhận diện cấu trúc dữ liệu Non-IID | `X_signals` mới (`15` tín hiệu, $t=0$, riêng tư) | `Y_t123` cũ (`6` tín hiệu Vòng 1, cần SGD + lộ $s_k$) | `Y_safe_t0` cũ (chỉ giữ `Y1, Y2` an toàn ở $t=0$) |
+| Bài toán nhận diện cấu trúc dữ liệu Non-IID | `data_signals` mới (`15` tín hiệu, $t=0$, riêng tư) | `Y_t123` cũ (`6` tín hiệu Vòng 1, cần SGD + lộ $s_k$) | `Y_safe_t0` cũ (chỉ giữ `Y1, Y2` an toàn ở $t=0$) |
 | :--- | :---: | :---: | :---: |
 | **11 cách chia dữ liệu (`partitioners`, 550 mẫu)** | **`99.64%`** (`F1 = 0.9964`; Linear `97.27%`) | `97.27%` (`F1 = 0.9727`; Linear `94.55%`) | `83.45%` (`F1 = 0.8181`; `classwise_dirichlet F1 = 0.0909`) |
 | **4 phép biến đổi miền ảnh (`440` mẫu không nhiễu nhãn)** | **`100.00%`** (`F1 = 1.0000`; Linear `98.86%`) | `32.73%` (`F1 = 0.2898`; Linear `35.23%`) | **`25.00%`** (`F1 = 0.1000`, bằng đoán ngẫu nhiên `1/4`) |
@@ -165,28 +165,28 @@ Quá trình kiểm chứng thực nghiệm trên lưới 55 tổ hợp đã phá
 
 *(Kiểm tra cắt gọn tín hiệu thứ 16 `fisher_log_ratio`: khi thêm `fisher_log_ratio`, độ chính xác nhận diện 55 tổ hợp giữ nguyên ở `99.45%` và hệ số $R^2$ dự đoán 12 thuật toán chỉ nhích nhẹ từ `0.8268` lên `0.8288`, xác nhận danh mục 15 tín hiệu hiện tại đã gọn và đầy đủ thông tin).*
 
-### 4.3. Dự đoán vector độ chính xác `A_mean` 12 chiều và giảm Regret chọn thuật toán
+### 4.3. Dự đoán vector độ chính xác `accuracy_mean` 12 chiều và giảm Regret chọn thuật toán
 
-Mục tiêu cuối cùng của bộ tín hiệu là dự đoán vector hiệu năng hội tụ `A_mean = [A_1, ..., A_12]` của cả 12 thuật toán để chọn ra thuật toán tốt nhất cho từng bài toán Non-IID ngay trước Vòng 1. Trên tập 550 mẫu, mức trần lý tưởng **Oracle (chọn đúng đỉnh trong 12 thuật toán cho từng mẫu)** đạt **`59.95%`**, chọn ngẫu nhiên đồng đều 12 thuật toán đạt **`50.14%`** (`mean regret = 9.82%`), và thuật toán đơn lẻ cố định mạnh nhất toàn cục **`#5 FedA2W`** đạt **`55.50%`** (`mean regret = 4.45%`).
+Mục tiêu cuối cùng của bộ tín hiệu là dự đoán vector hiệu năng hội tụ `accuracy_mean = [A_1, ..., A_12]` của cả 12 thuật toán để chọn ra thuật toán tốt nhất cho từng bài toán Non-IID ngay trước Vòng 1. Trên tập 550 mẫu, mức trần lý tưởng **Oracle (chọn đúng đỉnh trong 12 thuật toán cho từng mẫu)** đạt **`59.95%`**, chọn ngẫu nhiên đồng đều 12 thuật toán đạt **`50.14%`** (`mean regret = 9.82%`), và thuật toán đơn lẻ cố định mạnh nhất toàn cục **`#5 FedA2W`** đạt **`55.50%`** (`mean regret = 4.45%`).
 
 | Bộ đặc trưng đầu vào & Chế độ kiểm định chéo | Hệ số xác định $R^2$ (12 thuật toán, ExtraTrees / RidgeCV) | Tương quan hạng Spearman $\rho$ | Độ chính xác thuật toán được chọn (`Selected Acc`) | `Mean Regret` so với Oracle (`thấp hơn là tốt hơn`) | `Median Regret` trên 550 mẫu | Tỷ lệ trúng `Top-3` thuật toán thật | Tỷ lệ nằm trong `1.0%` quanh Oracle |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | **Chế độ 1: Leave-One-Seed-Out 10-Fold (550 mẫu)** | | | | | | | |
-| **`X_signals` mới (`15` tín hiệu, $t=0$, riêng tư)** | **`0.8268`** / **`0.7566`** | **`0.5986`** | **`56.52%`** | **`3.43%`** *(giảm `22.9%` so với cố định)* | **`0.85%`** | **`58.00%`** | **`54.36%`** |
+| **`data_signals` mới (`15` tín hiệu, $t=0$, riêng tư)** | **`0.8268`** / **`0.7566`** | **`0.5986`** | **`56.52%`** | **`3.43%`** *(giảm `22.9%` so với cố định)* | **`0.85%`** | **`58.00%`** | **`54.36%`** |
 | `Y_t123` cũ (`6` tín hiệu Vòng 1, cần SGD + lộ $s_k$) | `0.6719` / `0.6391` | `0.5807` | `56.12%` | `3.83%` | `0.93%` | `54.91%` | `51.27%` |
 | `Y_safe_t0` cũ (chỉ `Y1, Y2` tại $t=0$) | `0.6344` / `0.5594` | `0.5589` | `56.15%` | `3.80%` | `1.00%` | `52.55%` | `50.00%` |
 | **Chế độ 2: Unseen-Combo 5-Fold GroupKFold (khái quát sang tổ hợp mới)** | | | | | | | |
-| **`X_signals` mới (`15` tín hiệu, $t=0$, riêng tư)** | `0.6339` / **`0.7266`** | **`0.5787`** | **`56.19%`** | **`3.76%`** | **`0.96%`** | **`52.91%`** | **`50.73%`** |
+| **`data_signals` mới (`15` tín hiệu, $t=0$, riêng tư)** | `0.6339` / **`0.7266`** | **`0.5787`** | **`56.19%`** | **`3.76%`** | **`0.96%`** | **`52.91%`** | **`50.73%`** |
 | `Y_t123` cũ (`6` tín hiệu Vòng 1, cần SGD + lộ $s_k$) | `0.4733` / `0.5890` | `0.5421` | `56.11%` | `3.84%` | `1.04%` | `51.27%` | `49.27%` |
 | `Y_safe_t0` cũ (chỉ `Y1, Y2` tại $t=0$) | `0.5092` / `0.4889` | `0.5322` | `55.74%` | `4.22%` | `1.12%` | `49.27%` | `48.00%` |
 
 **Nhận xét từ số liệu dự đoán:**
-- Ngay tại $t = 0$ mà chưa chạy một bước huấn luyện mạng nơ-ron nào, `X_signals` giải thích được **`82.68%` phương sai độ chính xác hội tụ của cả 12 thuật toán** ($R^2 = 0.8268$, đạt $R^2 > 0.80$ trên 10/12 thuật toán, cao nhất ở `FedCW: 0.8836`, `FedImp: 0.8758`, `FedA2W: 0.8757`, `FedAAW: 0.8577`, `FedLA: 0.8553`, `FedAWA: 0.8419`, `RegSimAgg: 0.8330`, `FedGBE: 0.8299`, `FedDisco: 0.8140`, `ShapFed-WA: 0.8059`), vượt ma trận Vòng 1 `Y_t123` tới **`+15.49` điểm phần trăm $R^2$**.
-- Khi kiểm tra khái quát hóa nghiêm ngặt sang các tổ hợp `(partition, transform)` chưa từng xuất hiện trong tập huấn luyện (`Unseen-Combo 5-Fold GroupKFold`), mô hình hồi quy tuyến tính `RidgeCV` trên `X_signals` vẫn giữ được **`R^2 = 0.7266`**, cao hơn `+13.76` điểm phần trăm so với `Y_t123` (`0.5890`) và `+23.77` điểm phần trăm so với `Y_safe_t0` (`0.4889`). Điều này cho thấy 15 tín hiệu vật lý và hình học phân phối mang lại bề mặt ánh xạ trơn cho LLM suy luận trên các kịch bản Non-IID mới.
+- Ngay tại $t = 0$ mà chưa chạy một bước huấn luyện mạng nơ-ron nào, `data_signals` giải thích được **`82.68%` phương sai độ chính xác hội tụ của cả 12 thuật toán** ($R^2 = 0.8268$, đạt $R^2 > 0.80$ trên 10/12 thuật toán, cao nhất ở `FedCW: 0.8836`, `FedImp: 0.8758`, `FedA2W: 0.8757`, `FedAAW: 0.8577`, `FedLA: 0.8553`, `FedAWA: 0.8419`, `RegSimAgg: 0.8330`, `FedGBE: 0.8299`, `FedDisco: 0.8140`, `ShapFed-WA: 0.8059`), vượt ma trận Vòng 1 `Y_t123` tới **`+15.49` điểm phần trăm $R^2$**.
+- Khi kiểm tra khái quát hóa nghiêm ngặt sang các tổ hợp `(partition, transform)` chưa từng xuất hiện trong tập huấn luyện (`Unseen-Combo 5-Fold GroupKFold`), mô hình hồi quy tuyến tính `RidgeCV` trên `data_signals` vẫn giữ được **`R^2 = 0.7266`**, cao hơn `+13.76` điểm phần trăm so với `Y_t123` (`0.5890`) và `+23.77` điểm phần trăm so với `Y_safe_t0` (`0.4889`). Điều này cho thấy 15 tín hiệu vật lý và hình học phân phối mang lại bề mặt ánh xạ trơn cho LLM suy luận trên các kịch bản Non-IID mới.
 
 ---
 
-## 5. Thống kê 12 thuật toán (`T1..T6`) và cấu trúc tập dữ liệu hợp nhất `llm_ClientSignals_All12_550.jsonl`
+## 5. Thống kê 12 thuật toán (`T1..T6`) và cấu trúc tập dữ liệu hợp nhất `data_signal_and_accuracy_labels.jsonl`
 
 ### 5.1. Bảng hiệu năng hội tụ của cả 12 thuật toán trên 550 mẫu
 
@@ -221,17 +221,17 @@ Mục tiêu cuối cùng của bộ tín hiệu là dự đoán vector hiệu n�
   - `FedAWA` (`#8`) đạt trung bình cao nhất trên `left_tail_overfit` (`52.75%`, nơi `FedLA` thắng Top-1 `9` lần, `FedDisco` và `FedAWA` mỗi thuật toán thắng `7` lần).
   - `FedAWARE` (`#7`) đạt độ chính xác trung bình cao nhất trên phân hoạch khuyết lớp khắc nghiệt nhất `pathological_k2` (`25.96%`, vượt `FedAWA` `23.33%` và `FedDisco` `22.14%`), dù trung bình toàn cục thấp khi gặp lệch cỡ mẫu nặng (`log_normal_quantity` `19.91%`, `rare_class_isolated` `11.19%`). Sự phân hóa đối lập này giải thích vì sao LLM cần nhìn đồng thời `log_n_eff`, `m_missing_tau5`, `log_IR_capped` và `label_peer_align` để kích hoạt đúng thuật toán theo từng vùng dữ liệu.
 
-### 5.3. Cấu trúc chuẩn của tệp dữ liệu hợp nhất `results/llm_ClientSignals_All12_550.jsonl`
+### 5.3. Cấu trúc chuẩn của tệp dữ liệu hợp nhất `results/data_signal_and_accuracy_labels.jsonl`
 
-Tệp `results/llm_ClientSignals_All12_550.jsonl` gồm đúng **`550 / 550` bản ghi** sắp theo `combo_id` (`0..54`) rồi đến `seed` (`42..909`). Toàn bộ `A_1..A_6` (`T1..T3`) được lấy từ nguồn chuẩn `results/raw_runs/t123_sessions/session_1..5.jsonl` (`550` dòng hoàn chỉnh, trong đó `544` dòng khớp sai số `0.0` với `results/raw_runs/all12_550.jsonl` và `6` dòng `left_tail_overfit__heterogeneous_label_noise__seed404..909` được cập nhật từ bản chạy chính thức của `session_5.jsonl`); toàn bộ `A_7..A_12` (`T4..T6`) được lấy từ `results/raw_runs/all12_550.jsonl` (`550` dòng hoàn chỉnh). Kiểm tra toàn vẹn xác nhận: `nan_or_inf_count = 0`, `client_label_counts_present_count = 0`, `legacy_Y_t123_present_count = 0`.
+Tệp `results/data_signal_and_accuracy_labels.jsonl` gồm đúng **`550 / 550` bản ghi** sắp theo `combo_id` (`0..54`) rồi đến `seed` (`42..909`). Toàn bộ `A_1..A_6` (`T1..T3`) được lấy từ nguồn chuẩn `results/raw_runs/t123_sessions/session_1..5.jsonl` (`550` dòng hoàn chỉnh, trong đó `544` dòng khớp sai số `0.0` với `results/raw_runs/all12_550.jsonl` và `6` dòng `left_tail_overfit__heterogeneous_label_noise__seed404..909` được cập nhật từ bản chạy chính thức của `session_5.jsonl`); toàn bộ `A_7..A_12` (`T4..T6`) được lấy từ `results/raw_runs/all12_550.jsonl` (`550` dòng hoàn chỉnh). Kiểm tra toàn vẹn xác nhận: `nan_or_inf_count = 0`, `client_label_counts_present_count = 0`, `legacy_Y_t123_present_count = 0`.
 
 Mỗi dòng JSONL gồm 22 trường sạch:
 - **Định danh mẫu (8 trường):** `sample_key` (`"{partition_name}__{transform_name}__seed{seed}"`), `combo_id` (`0..54`), `session_id` (`1..5`), `partition_name`, `transform_name`, `seed`, `num_clients` (`10`), `model_name` (`"resnet20"`).
 - **Đầu vào tín hiệu riêng tư tại $t = 0$ (3 trường):**
   - `signal_names`: danh sách 15 tên tín hiệu theo đúng thứ tự của `CLIENT_SIGNAL_SPECS`.
-  - `X_signals`: ma trận số thực `[15 x 10]` làm tròn 6 chữ số thập phân.
-  - `X_summary`: từ điển `{signal_name: {"mean", "std", "min", "max"}}` tóm tắt phân bố qua 10 client (làm tròn 4 chữ số thập phân, tối ưu độ dài token khi nhúng nhiều ví dụ vào prompt LLM).
-- **Nhãn mục tiêu hiệu năng 12 thuật toán (11 trường):** `algo_index_map` (`"1": "FedDisco"` .. `"12": "ShapFed-WA"`), `A_mean` (vector 12 số thực), `A_per_client` (`[12 x 10]`), `best_algo_id` (`1..12`), `best_algo_name`, `top3_algo_ids`, `top3_algo_names`, `algo_ranking_desc` (xếp hạng `1..12` từ cao xuống thấp), `best_algo_per_client` (10 phần tử), `stopped_rounds` (12 phần tử), `best_rounds` (12 phần tử).
+  - `data_signals`: ma trận số thực `[15 x 10]` làm tròn 6 chữ số thập phân.
+  - `data_signals_summary`: từ điển `{signal_name: {"mean", "std", "min", "max"}}` tóm tắt phân bố qua 10 client (làm tròn 4 chữ số thập phân, tối ưu độ dài token khi nhúng nhiều ví dụ vào prompt LLM).
+- **Nhãn mục tiêu hiệu năng 12 thuật toán (11 trường):** `algo_index_map` (`"1": "FedDisco"` .. `"12": "ShapFed-WA"`), `accuracy_mean` (vector 12 số thực), `accuracy_per_client` (`[12 x 10]`), `best_algo_id` (`1..12`), `best_algo_name`, `top3_algo_ids`, `top3_algo_names`, `algo_ranking_desc` (xếp hạng `1..12` từ cao xuống thấp), `best_algo_per_client` (10 phần tử), `stopped_rounds` (12 phần tử), `best_rounds` (12 phần tử).
 
 ### 5.4. Gọi trích xuất tín hiệu trực tiếp trong Python
 
@@ -253,9 +253,9 @@ record = extract_sample_client_signals(
 )
 
 print(record["signal_names"])               # 15 tên tín hiệu (1A, 1B, 1C, 1D)
-print(len(record["X_signals"]), len(record["X_signals"][0]))  # 15 x 10
-print(record["X_summary"]["label_peer_align"])
-print(record["X_summary"]["edge_anisotropy"])
+print(len(record["data_signals"]), len(record["data_signals"][0]))  # 15 x 10
+print(record["data_signals_summary"]["label_peer_align"])
+print(record["data_signals_summary"]["edge_anisotropy"])
 ```
 
 ---

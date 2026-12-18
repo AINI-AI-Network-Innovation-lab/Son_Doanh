@@ -1,12 +1,12 @@
 """Merge authoritative T123 accuracies (550 rows), T4-T6 accuracies from All-12 (550 rows), and privacy-safe client signals.
 
 Produces:
-  1. `results/llm_ClientSignals_All12_550.jsonl`: 550 canonical rows ordered by `(combo_id 0..54, seed)`,
+  1. `results/data_signal_and_accuracy_labels.jsonl`: 550 canonical rows ordered by `(combo_id 0..54, seed)`,
      taking `A_1..A_6` (`T1-T3`) authoritatively from `results/raw_runs/t123_sessions/session_1..5.jsonl` (all 550 rows) and
      `A_7..A_12` (`T4-T6`) authoritatively from `results/raw_runs/all12_550.jsonl` (all 550 rows), paired with ONLY
-     privacy-safe client data signals (`X_signals`, `X_summary`, `signal_names`) and ZERO raw
+     privacy-safe client data signals (`data_signals`, `data_signals_summary`, `signal_names`) and ZERO raw
      `client_label_counts` or legacy `Y_t123` leakage.
-  2. `results/llm_ClientSignals_All12_550_summary.json`: comprehensive 12-algorithm leaderboard, win counts,
+  2. `results/data_signal_and_accuracy_labels_summary.json`: comprehensive 12-algorithm leaderboard, win counts,
      per-transform & per-partition top algorithms, and dataset privacy/integrity audit checks.
 """
 
@@ -143,7 +143,7 @@ def _check_all_finite_recursive(obj: Any) -> int:
 
 def _build_subset_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
     """Summarize 12-algorithm accuracies and winners over a slice of samples (e.g., one transform or partition)."""
-    mat = np.asarray([r["A_mean"] for r in rows], dtype=np.float64)  # [N, 12]
+    mat = np.asarray([r["accuracy_mean"] for r in rows], dtype=np.float64)  # [N, 12]
     wins = collections.Counter(str(r["best_algo_name"]) for r in rows)
     mean_by_algo = {
         ALL12_CATALOG[i].name: round(float(np.mean(mat[:, i])), 6)
@@ -175,7 +175,7 @@ def merge_final_dataset(
     cross_check_tol: float = 1e-6,
     strict_full_grid: bool = True,
 ) -> dict[str, Any]:
-    """Merge T123, All-12, and privacy-safe `X_signals` into `llm_ClientSignals_All12_550.jsonl`."""
+    """Merge T123, All-12, and privacy-safe `data_signals` into `data_signal_and_accuracy_labels.jsonl`."""
     if isinstance(signals_source, list) and signals_source and isinstance(signals_source[0], dict):
         signals_map = {str(r["sample_key"]): r for r in signals_source}  # type: ignore[index]
     elif isinstance(signals_source, list):
@@ -241,8 +241,9 @@ def merge_final_dataset(
                     f"Inconsistent signal_names on {s_key}: {sig_names} != {canonical_signal_names}"
                 )
 
+            raw_sig_in = rsig["data_signals"] if "data_signals" in rsig else rsig["X_signals"]
             clean_x = _normalize_x_signals(
-                raw_x=rsig["X_signals"],
+                raw_x=raw_sig_in,
                 signal_names=sig_names,
                 num_clients=num_clients,
                 digits=6,
@@ -325,11 +326,11 @@ def merge_final_dataset(
                 "num_clients": num_clients,
                 "model_name": model_name,
                 "signal_names": sig_names,
-                "X_signals": clean_x,
-                "X_summary": x_summary,
+                "data_signals": clean_x,
+                "data_signals_summary": x_summary,
                 "algo_index_map": algo_index_map_12,
-                "A_mean": a_mean,
-                "A_per_client": a_per_client,
+                "accuracy_mean": a_mean,
+                "accuracy_per_client": a_per_client,
                 "best_algo_id": best_algo_id,
                 "best_algo_name": best_algo_name,
                 "top3_algo_ids": top3_algo_ids,
@@ -379,7 +380,7 @@ def merge_final_dataset(
     d_sig = len(sig_names_final)
     n_clients = int(merged_rows[0]["num_clients"]) if merged_rows else 10
 
-    a_mat = np.asarray([r["A_mean"] for r in merged_rows], dtype=np.float64)  # [N, 12]
+    a_mat = np.asarray([r["accuracy_mean"] for r in merged_rows], dtype=np.float64)  # [N, 12]
     stop_mat = np.asarray([r["stopped_rounds"] for r in merged_rows], dtype=np.float64)
     best_r_mat = np.asarray([r["best_rounds"] for r in merged_rows], dtype=np.float64)
     oracle_vec = np.max(a_mat, axis=1)
@@ -437,7 +438,7 @@ def merge_final_dataset(
     best_fixed = leaderboard_by_mean_acc[0]
 
     # Signal global distribution across all 550 x K client entries
-    x_stack = np.asarray([r["X_signals"] for r in merged_rows], dtype=np.float64)  # [N, D_sig, K]
+    x_stack = np.asarray([r["data_signals"] for r in merged_rows], dtype=np.float64)  # [N, D_sig, K]
     signal_global_stats: dict[str, dict[str, float]] = {}
     for s_idx, s_name in enumerate(sig_names_final):
         vals = x_stack[:, s_idx, :].reshape(-1)
@@ -523,11 +524,11 @@ def merge_final_dataset(
             "num_clients": f"int ({n_clients})",
             "model_name": "str ('resnet20')",
             "signal_names": f"list[str] (len={d_sig})",
-            "X_signals": f"list[list[float]] ([{d_sig} x {n_clients}] privacy-safe client signals at t=0, rounded 6 digits)",
-            "X_summary": "dict[signal_name, {mean, std, min, max}] across K clients (rounded 4 digits)",
+            "data_signals": f"list[list[float]] ([{d_sig} x {n_clients}] privacy-safe client signals at t=0, rounded 6 digits)",
+            "data_signals_summary": "dict[signal_name, {mean, std, min, max}] across K clients (rounded 4 digits)",
             "algo_index_map": "dict[str, str] ('1': 'FedDisco' .. '12': 'ShapFed-WA')",
-            "A_mean": "list[float] (len=12 converged mean client validation accuracies across T1..T6)",
-            "A_per_client": f"list[list[float]] ([12 x {n_clients}] per-client converged validation accuracies)",
+            "accuracy_mean": "list[float] (len=12 converged mean client validation accuracies across T1..T6)",
+            "accuracy_per_client": f"list[list[float]] ([12 x {n_clients}] per-client converged validation accuracies)",
             "best_algo_id": "int (1..12)",
             "best_algo_name": "str",
             "top3_algo_ids": "list[int] (len=3)",
@@ -602,13 +603,13 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--output",
         type=str,
-        default=str(REPO_ROOT / "results" / "llm_ClientSignals_All12_550.jsonl"),
+        default=str(REPO_ROOT / "results" / "data_signal_and_accuracy_labels.jsonl"),
         help="Output merged privacy-safe 12-algorithm JSONL dataset path",
     )
     parser.add_argument(
         "--summary-output",
         type=str,
-        default=str(REPO_ROOT / "results" / "llm_ClientSignals_All12_550_summary.json"),
+        default=str(REPO_ROOT / "results" / "data_signal_and_accuracy_labels_summary.json"),
         help="Output summary JSON path",
     )
     parser.add_argument(

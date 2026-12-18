@@ -1,5 +1,5 @@
 {
-  "dataset_file": "llm_ClientSignals_All12_550.jsonl",
+  "dataset_file": "data_signal_and_accuracy_labels.jsonl",
   "integrity_checks": {
     "total_rows": 550,
     "expected_rows": 550,
@@ -50,11 +50,11 @@
     "num_clients": "int (10)",
     "model_name": "str ('resnet20')",
     "signal_names": "list[str] (len=15)",
-    "X_signals": "list[list[float]] ([15 x 10] privacy-safe client signals at t=0, rounded 6 digits)",
-    "X_summary": "dict[signal_name, {mean, std, min, max}] across K clients (rounded 4 digits)",
+    "data_signals": "list[list[float]] ([15 x 10] privacy-safe client signals at t=0, rounded 6 digits)",
+    "data_signals_summary": "dict[signal_name, {mean, std, min, max}] across K clients (rounded 4 digits)",
     "algo_index_map": "dict[str, str] ('1': 'FedDisco' .. '12': 'ShapFed-WA')",
-    "A_mean": "list[float] (len=12 converged mean client validation accuracies across T1..T6)",
-    "A_per_client": "list[list[float]] ([12 x 10] per-client converged validation accuracies)",
+    "accuracy_mean": "list[float] (len=12 converged mean client validation accuracies across T1..T6)",
+    "accuracy_per_client": "list[list[float]] ([12 x 10] per-client converged validation accuracies)",
     "best_algo_id": "int (1..12)",
     "best_algo_name": "str",
     "top3_algo_ids": "list[int] (len=3)",

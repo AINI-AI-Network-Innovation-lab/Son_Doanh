@@ -55,10 +55,10 @@ FL/
 │   ├── FL_Problems.md                         # Ghi chú trực quan về mặt loss và mặt xác suất dưới dữ liệu Non-IID
 │   └── reports/                               # Các báo cáo chuyên khảo HTML trực quan (SVG + mô phỏng tương tác) và slide
 └── results/                                   # Toàn bộ kết quả thực nghiệm và tệp tổng hợp cuối cùng (550 mẫu)
-    ├── client_signals_550.jsonl               # 15 tín hiệu dữ liệu cục bộ riêng tư t=0 của 550 mẫu (Colab G4)
-    ├── llm_ClientSignals_All12_550.jsonl      # Tệp tổng hợp chuẩn: [X_signals (15x10), X_summary | A_mean (12 thuật toán)]
-    ├── llm_ClientSignals_All12_550_summary.json # Bảng xếp hạng 12 thuật toán, thống kê phân hoạch/biến đổi & kiểm tra toàn vẹn
-    ├── signal_validation_550.json             # Số liệu kiểm định riêng tư, bất biến hoán vị và tương quan dự đoán A_mean
+    ├── client_signals_550.jsonl                    # 15 tín hiệu dữ liệu cục bộ riêng tư t=0 của 550 mẫu (Colab G4)
+    ├── data_signal_and_accuracy_labels.jsonl       # Tệp tổng hợp chuẩn: [data_signals (15x10) | accuracy_mean (12 thuật toán)]
+    ├── data_signal_and_accuracy_labels_summary.json # Bảng xếp hạng 12 thuật toán, thống kê phân hoạch/biến đổi & kiểm tra toàn vẹn
+    ├── signal_validation_550.json                  # Số liệu kiểm định riêng tư, bất biến hoán vị và tương quan dự báo accuracy_mean
     ├── raw_runs/                              # Dữ liệu hội tụ gốc từ hai nhánh chạy GPU
     │   ├── t123_sessions/                     # session_1.jsonl .. session_5.jsonl (550 mẫu nhóm T1..T3)
     │   └── all12_550.jsonl                    # Kết quả hội tụ nhóm T4..T6 (550 mẫu)
@@ -109,8 +109,8 @@ python experiments/extract_client_signals_550.py \
   --merge-accuracies \
   --t123-dir results/raw_runs/t123_sessions \
   --all12-file results/raw_runs/all12_550.jsonl \
-  --merged-output results/llm_ClientSignals_All12_550.jsonl \
-  --summary-output results/llm_ClientSignals_All12_550_summary.json
+  --merged-output results/data_signal_and_accuracy_labels.jsonl \
+  --summary-output results/data_signal_and_accuracy_labels_summary.json
 
 # Chạy kiểm định riêng tư, bất biến hoán vị tên lớp, ANOVA F và R^2 trên toàn bộ 550 mẫu
 python experiments/validate_client_signals.py \
@@ -142,4 +142,4 @@ flwr run algo/T1_Data_Label_Distribution/FedImp
 - **Kiểm toán ma trận `Y` cũ, thiết kế 15 tín hiệu riêng tư `t = 0` và kết quả validation:** [docs/bao_cao_tin_hieu_rieng_tu_llm.md](./docs/bao_cao_tin_hieu_rieng_tu_llm.md) và bản HTML trực quan [docs/reports/Bao_Cao_Tin_Hieu_Cuc_Bo_Client_Nhom1.html](./docs/reports/Bao_Cao_Tin_Hieu_Cuc_Bo_Client_Nhom1.html)
 - **Thiết kế 11 hàm chia và 5 hàm biến đổi dữ liệu theo hợp đồng thống nhất:** [docs/dynamic_round_partitioning_plan.md](./docs/dynamic_round_partitioning_plan.md)
 - **Cấu hình mạng `ResNet20` / `ResNet18CIFAR` và siêu tham số các thuật toán:** [docs/hyperparams&config.md](./docs/hyperparams&config.md)
-- **Tệp dữ liệu tổng hợp cuối cùng (`550` mẫu, `15` tín hiệu riêng tư + `12` thuật toán):** [results/llm_ClientSignals_All12_550.jsonl](./results/llm_ClientSignals_All12_550.jsonl) và [results/llm_ClientSignals_All12_550_summary.json](./results/llm_ClientSignals_All12_550_summary.json)
+- **Tệp dữ liệu tổng hợp cuối cùng (`550` mẫu, `15` tín hiệu riêng tư + nhãn độ chính xác `12` thuật toán):** [results/data_signal_and_accuracy_labels.jsonl](./results/data_signal_and_accuracy_labels.jsonl) và [results/data_signal_and_accuracy_labels_summary.json](./results/data_signal_and_accuracy_labels_summary.json)

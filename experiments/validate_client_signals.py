@@ -526,9 +526,9 @@ def _extract_sample_fast_exact(
         "seed": int(seed),
         "num_clients": num_partitions,
         "signal_names": list(SIGNAL_NAMES),
-        "X_signals": clean_matrix,
-        "X_summary": summarize_client_signals(raw_matrix, SIGNAL_NAMES, round_digits=4),
-        "X_signals_raw": raw_matrix,
+        "data_signals": clean_matrix,
+        "data_signals_summary": summarize_client_signals(raw_matrix, SIGNAL_NAMES, round_digits=4),
+        "data_signals_raw": raw_matrix,
         "rff_sketches": rff_sketches,
     }
     return rec, fisher_row
@@ -574,8 +574,8 @@ def run_test1_privacy_and_invariance(
         orig, _ = _extract_sample_fast_exact(
             pname, tname, 42, tables, part_cache, sketch_seed_override=20260860
         )
-        orig_round = np.asarray(orig["X_signals"], dtype=np.float64)
-        orig_raw = np.asarray(orig["X_signals_raw"], dtype=np.float64)
+        orig_round = np.asarray(orig["data_signals"], dtype=np.float64)
+        orig_raw = np.asarray(orig["data_signals_raw"], dtype=np.float64)
         orig_counts = np.asarray(row["client_label_counts"], dtype=np.int64)
 
         for _ in range(5):
@@ -591,8 +591,8 @@ def run_test1_privacy_and_invariance(
                 label_perm=perm,
                 sketch_seed_override=20260860,
             )
-            pert_round = np.asarray(pert["X_signals"], dtype=np.float64)
-            pert_raw = np.asarray(pert["X_signals_raw"], dtype=np.float64)
+            pert_round = np.asarray(pert["data_signals"], dtype=np.float64)
+            pert_raw = np.asarray(pert["data_signals_raw"], dtype=np.float64)
             inv_perm = np.argsort(perm)
             pert_counts = orig_counts[:, inv_perm]
 
@@ -616,7 +616,7 @@ def run_test1_privacy_and_invariance(
             pname, tname, 42, tables, part_cache, sketch_seed_override=20260860
         )
         table_vs_direct_diff = float(
-            np.max(np.abs(dir_orig["X_signals_raw"] - fast_orig["X_signals_raw"]))
+            np.max(np.abs(dir_orig["data_signals_raw"] - fast_orig["data_signals_raw"]))
         )
         if table_vs_direct_diff > 1e-12:
             raise RuntimeError(
@@ -632,9 +632,9 @@ def run_test1_privacy_and_invariance(
             include_diagnostics=True,
         )
         d_round = float(
-            np.max(np.abs(np.asarray(dir_orig["X_signals"]) - np.asarray(dir_pert["X_signals"])))
+            np.max(np.abs(np.asarray(dir_orig["data_signals"]) - np.asarray(dir_pert["data_signals"])))
         )
-        d_raw_vec = np.max(np.abs(dir_orig["X_signals_raw"] - dir_pert["X_signals_raw"]), axis=1)
+        d_raw_vec = np.max(np.abs(dir_orig["data_signals_raw"] - dir_pert["data_signals_raw"]), axis=1)
         max_diff_rounded = max(max_diff_rounded, d_round)
         max_diff_raw = max(max_diff_raw, float(np.max(d_raw_vec)))
         per_signal_max_raw = np.maximum(per_signal_max_raw, d_raw_vec)
@@ -1434,7 +1434,7 @@ def main() -> None:
             )
 
     ext_sec = time.perf_counter() - t_ext
-    x_matrices = [np.asarray(rec["X_signals"], dtype=np.float64) for rec in extracted_records]
+    x_matrices = [np.asarray(rec["data_signals"], dtype=np.float64) for rec in extracted_records]
     all_finite = all(np.all(np.isfinite(m)) and m.shape == (15, 10) for m in x_matrices)
     if not all_finite:
         raise RuntimeError("Non-finite or invalid shape encountered in extracted 550 X_signals!")

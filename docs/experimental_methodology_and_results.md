@@ -75,7 +75,7 @@ Quá trình thu thập kết quả hội tụ trên GPU (NVIDIA A100, L4 và RTX
 
 Kiểm toán định lượng ma trận tín hiệu Vòng 1 cũ `Y = [Y1..Y6]` trên 550 mẫu (chi tiết trong [docs/bao_cao_tin_hieu_rieng_tu_llm.md](./bao_cao_tin_hieu_rieng_tu_llm.md)) cho thấy: bảng đếm lớp `client_label_counts` và `Y3` (`FedLA`) làm lộ trực tiếp `587` ô ca hiếm đơn lẻ ($n_{k,c} = 1$) cùng `1,424` ô hiện diện hiếm ($1 \le n_{k,c} \le 4$); `Y4` (`FedGBE`) và `Y6` (`FedAAW`) tại Vòng 1 bị nhiễu khởi tạo ngẫu nhiên $w_0$ chi phối (`64.04%` phương sai của `Y4` là nhiễu hạt giống $w_0$); và toàn bộ 6 hàng `Y1..Y6` đều không phân biệt được 4 phép biến đổi miền ảnh ($F_{\text{4-img}} \le 0.0821$).
 
-Do đó, mô-đun `llm_selector/client_signals.py` và script `experiments/extract_client_signals_550.py` thay thế hoàn toàn ma trận `Y` cũ bằng bộ **15 tín hiệu dữ liệu cục bộ `X_signals` kích thước `[15 x 10]`** tính ngay tại thời điểm $t = 0$ (trước mọi vòng huấn luyện mô hình) trên đúng tập `tr_imgs` và `tr_lbls` của từng mẫu:
+Do đó, mô-đun `llm_selector/client_signals.py` và script `experiments/extract_client_signals_550.py` thay thế hoàn toàn ma trận `Y` cũ bằng bộ **15 tín hiệu dữ liệu cục bộ `data_signals` kích thước `[15 x 10]`** tính ngay tại thời điểm $t = 0$ (trước mọi vòng huấn luyện mô hình) trên đúng tập `tr_imgs` và `tr_lbls` của từng mẫu:
 
 - **Nhánh `1A` (Quy mô mẫu hiệu dụng & trùng lặp, không dùng nhãn):** `log_n_eff`, `r_dup` (dựa trên mã băm cảm nhận `MeanHash` `8x8`, độ nhạy $\Delta_1(n_{\text{eff}}) \le 2$).
 - **Nhánh `1B` (Hình dạng phân phối nhãn bất biến hoán vị & tương quan liên máy ẩn danh):** `S_entropy`, `HD_uniform`, `m_missing_tau5` (ngưỡng bảo vệ ca hiếm $n_{k,c} < 5$), `log_IR_capped`, và `label_peer_align` (tương đồng góc trung bình trên phép chiếu trực giao ngẫu nhiên Haar $\tilde{q}_k = Q(q_k - u)$ dùng khóa riêng giữa các client, độ nhạy $\Delta_2 = \sqrt{2}/n_k$, không lộ tên lớp lên server).
@@ -92,37 +92,114 @@ Toàn bộ dữ liệu sinh ra sau thực nghiệm đã được chuẩn hóa v�
 
 ```text
 results/
-├── client_signals_550.jsonl                 # Tín hiệu riêng tư t=0 của 550 mẫu (từ phiên chạy Colab G4)
-├── llm_ClientSignals_All12_550.jsonl        # Tệp tổng hợp cuối cùng: 15 tín hiệu client + độ chính xác 12 thuật toán (550 mẫu)
-├── llm_ClientSignals_All12_550_summary.json # Bảng xếp hạng 12 thuật toán, thống kê theo phân hoạch/biến đổi & kiểm toán toàn vẹn
-├── signal_validation_550.json               # Kết quả kiểm định bảo mật, bất biến hoán vị, ANOVA F và dự đoán A_mean
-├── raw_runs/                                # Dữ liệu log hội tụ gốc từ hai pha chạy GPU
-│   ├── t123_sessions/                       # session_1.jsonl .. session_5.jsonl (550 mẫu chuẩn của nhóm T1..T3)
-│   └── all12_550.jsonl                      # Kết quả chạy hội tụ nhóm T4..T6 (kèm đối chiếu 12 thuật toán) trên 550 mẫu
-└── partition_visuals/                       # Biểu đồ nhiệt và ảnh minh họa cho 11 cách chia & 5 phép biến đổi dữ liệu
+├── client_signals_550.jsonl                        # Tín hiệu riêng tư t=0 của 550 mẫu (từ phiên chạy Colab G4)
+├── data_signal_and_accuracy_labels.jsonl           # Tệp tổng hợp chuẩn: 15 tín hiệu dữ liệu + nhãn độ chính xác 12 thuật toán (550 mẫu)
+├── data_signal_and_accuracy_labels_summary.json    # Bảng xếp hạng 12 thuật toán, thống kê phân hoạch/biến đổi & kiểm toán toàn vẹn
+├── signal_validation_550.json                      # Kết quả kiểm định bảo mật, bất biến hoán vị, ANOVA F và dự báo accuracy_mean
+├── raw_runs/                                       # Dữ liệu log hội tụ gốc từ hai pha chạy GPU
+│   ├── t123_sessions/                              # session_1.jsonl .. session_5.jsonl (550 mẫu chuẩn của nhóm T1..T3)
+│   └── all12_550.jsonl                             # Kết quả chạy hội tụ nhóm T4..T6 (kèm đối chiếu 12 thuật toán) trên 550 mẫu
+└── partition_visuals/                              # Biểu đồ nhiệt và ảnh minh họa cho 11 cách chia & 5 phép biến đổi dữ liệu
 ```
 
-### Đặc tả cấu trúc bản ghi trong tệp tổng hợp `results/llm_ClientSignals_All12_550.jsonl`
-Tệp gồm đúng **`550` dòng JSON**, sắp thứ tự tăng dần theo `combo_id` (`0..54`) rồi đến `seed` (`42..909`). Trong đó, `A_1..A_6` lấy từ 550 mẫu chuẩn của `results/raw_runs/t123_sessions/session_1..5.jsonl` (`544` mẫu đầu khớp sai số `0.0` với `all12_550.jsonl`, `6` mẫu `combo=54` `seed 404..909` cập nhật từ bản chạy chính thức của `session_5.jsonl`) và `A_7..A_12` lấy từ 550 mẫu của `results/raw_runs/all12_550.jsonl`. Tệp đã loại bỏ hoàn toàn `client_label_counts` và ma trận `Y` cũ (`nan_or_inf_count = 0`).
+### 4.1. Đặc tả chi tiết tất cả 22 trường trong một mẫu của `results/data_signal_and_accuracy_labels.jsonl`
 
-Mỗi bản ghi chứa 22 trường:
-- **Nhóm định danh mẫu (8 trường):** `sample_key`, `combo_id`, `session_id`, `partition_name`, `transform_name`, `seed`, `num_clients` (`10`), `model_name` (`"resnet20"`).
-- **Nhóm đặc trưng dữ liệu riêng tư tại $t = 0$ (3 trường):**
-  - `signal_names`: danh sách 15 tên tín hiệu theo đúng thứ tự hàng.
-  - `X_signals`: ma trận số thực `[15 x 10]` ghi giá trị của 15 tín hiệu trên 10 client (làm tròn 6 chữ số thập phân).
-  - `X_summary`: từ điển `{signal_name: {"mean", "std", "min", "max"}}` tóm tắt phân bố ngang qua 10 client (làm tròn 4 chữ số thập phân).
-- **Nhóm kết quả hội tụ của 12 thuật toán (11 trường):**
-  - `algo_index_map`: ánh xạ `"1": "FedDisco"` đến `"12": "ShapFed-WA"`.
-  - `A_mean`: vector 12 số thực `[A_1, ..., A_12]` biểu thị độ chính xác kiểm định trung bình trên 10 client của từng thuật toán.
-  - `A_per_client`: ma trận `[12 x 10]` lưu độ chính xác riêng trên từng client của cả 12 thuật toán.
-  - `best_algo_id` (`1..12`), `best_algo_name`, `top3_algo_ids`, `top3_algo_names`, `algo_ranking_desc` (thứ tự 12 thuật toán từ cao xuống thấp), `best_algo_per_client` (thuật toán đạt đỉnh riêng tại từng client), `stopped_rounds` (vòng dừng sớm của 12 thuật toán), `best_rounds` (vòng đạt đỉnh của 12 thuật toán).
+Tệp `results/data_signal_and_accuracy_labels.jsonl` có đúng **`550` dòng** (định dạng JSON Lines, mỗi dòng là một đối tượng JSON độc lập đại diện cho 1 mẫu thực nghiệm), sắp thứ tự tăng dần theo `combo_id` (`0..54`) rồi đến `seed` (`42..909`). Trong mỗi mẫu, 6 giá trị đầu của `accuracy_mean` lấy từ `results/raw_runs/t123_sessions/session_1..5.jsonl` (`550 / 550` mẫu) và 6 giá trị sau lấy từ `results/raw_runs/all12_550.jsonl` (`550 / 550` mẫu). Toàn bộ 550 mẫu đã loại bỏ `client_label_counts` và ma trận `Y` cũ, không chứa bất kỳ giá trị `NaN` hay `Inf` nào.
+
+Dưới đây là mô tả chi tiết từng trường trong 22 trường của một mẫu, chia theo 3 nhóm chức năng:
+
+#### Nhóm A. Thông tin định danh và cấu hình sinh mẫu (8 trường)
+
+| STT | Tên trường | Kiểu & Kích thước | Ví dụ giá trị | Mô tả ý nghĩa |
+| :-: | :--- | :--- | :--- | :--- |
+| `1` | `sample_key` | `str` | `"balanced_iid__identity__seed42"` | Khóa định danh duy nhất của mẫu theo quy ước `"{partition_name}__{transform_name}__seed{seed}"`. |
+| `2` | `combo_id` | `int` (`0..54`) | `0` | Chỉ số thứ tự của tổ hợp `(partition_name, transform_name)` trong lưới `5 x 11 = 55` tổ hợp. |
+| `3` | `session_id` | `int` (`1..5`) | `1` | Chỉ số phiên thực nghiệm (`1`: `identity`, `2`: `gaussian_noise_graded`, `3`: `rotation_clusters`, `4`: `brightness_contrast_shift`, `5`: `heterogeneous_label_noise`), mỗi phiên gồm 11 tổ hợp x 10 seed = 110 mẫu. |
+| `4` | `partition_name` | `str` | `"balanced_iid"` | Tên phương pháp chia dữ liệu ngang giữa các client (1 trong 11 hàm thuộc `PARTITION_LIST`). |
+| `5` | `transform_name` | `str` | `"identity"` | Tên phép biến đổi hậu phân hoạch áp lên dữ liệu cục bộ của client (1 trong 5 hàm thuộc `TRANSFORM_LIST`). |
+| `6` | `seed` | `int` | `42` | Hạt giống ngẫu nhiên gốc của mẫu (1 trong 10 seed cố định `[42, 101, 202, 303, 404, 505, 606, 707, 808, 909]`), khóa đồng bộ phân hoạch client, phép biến đổi, tách `80/20` train/val và trọng số khởi tạo $w_0$. |
+| `7` | `num_clients` | `int` | `10` | Tổng số client tham gia hệ thống Học liên kết ($K = 10$, đánh chỉ số cột `0..9`). |
+| `8` | `model_name` | `str` | `"resnet20"` | Tên kiến trúc mạng nơ-ron dùng chung để huấn luyện và đo độ chính xác hội tụ của cả 12 thuật toán. |
+
+#### Nhóm B. Tín hiệu đặc trưng dữ liệu cục bộ bảo đảm riêng tư tại $t = 0$ (3 trường)
+
+| STT | Tên trường | Kiểu & Kích thước | Ví dụ / Cấu trúc | Mô tả ý nghĩa và quy ước chỉ số |
+| :-: | :--- | :--- | :--- | :--- |
+| `9` | `signal_names` | `list[str]` (`15` phần tử) | `["log_n_eff", "r_dup", ..., "r_knn_disagree"]` | Nhãn tên của 15 hàng tín hiệu theo đúng thứ tự hàng `0..14` trong ma trận `data_signals`. |
+| `10` | `data_signals` | `list[list[float]]` (`[15 x 10]`) | Ma trận 15 hàng x 10 cột (làm tròn 6 chữ số thập phân) | Bảng giá trị tín hiệu chi tiết cấp từng client tính ở $t = 0$: phần tử `data_signals[i][k]` là giá trị của tín hiệu `signal_names[i]` đo trên tập huấn luyện cục bộ của `Client k` (`k in 0..9`). |
+| `11` | `data_signals_summary` | `dict[str, dict[str, float]]` (`15` khóa x `4` chỉ số) | `{"log_n_eff": {"mean": 0.9733, "std": 0.0002, "min": 0.973, "max": 0.9736}, ...}` | Thống kê tóm tắt phân bố ngang qua 10 client cho từng tín hiệu trong `signal_names` (làm tròn 4 chữ số thập phân): `mean` là trung bình 10 máy, `std` là độ lệch chuẩn giữa 10 máy, `min` và `max` là giá trị nhỏ nhất và lớn nhất trong 10 máy. |
+
+#### Nhóm C. Nhãn độ chính xác hội tụ và thứ hạng của 12 thuật toán tổng hợp (11 trường)
+
+*(Quy ước ánh xạ chỉ số: danh sách `accuracy_mean`, `accuracy_per_client`, `stopped_rounds`, `best_rounds` dùng chỉ số mảng `0..11` tương ứng với `algo_id` từ `1` đến `12` trong `algo_index_map`, tức phần tử vị trí `m - 1` thuộc về thuật toán có `algo_id = m`).*
+
+| STT | Tên trường | Kiểu & Kích thước | Ví dụ giá trị | Mô tả ý nghĩa |
+| :-: | :--- | :--- | :--- | :--- |
+| `12` | `algo_index_map` | `dict[str, str]` (`12` khóa) | `{"1": "FedDisco", "2": "FedImp", ..., "12": "ShapFed-WA"}` | Bảng ánh xạ từ chỉ số định danh thuật toán (`"1"` đến `"12"`) sang tên chính xác của 12 thuật toán thuộc 6 nhóm `T1..T6`. |
+| `13` | `accuracy_mean` | `list[float]` (`12` phần tử, trong `[0, 1]`) | `[0.7584, 0.7629, ..., 0.7554]` | **Vector nhãn mục tiêu chính:** phần tử thứ `m - 1` là độ chính xác kiểm định trung bình trên cả 10 client tại vòng đạt đỉnh trước khi dừng sớm (`patience = 5`) của thuật toán `algo_id = m`. |
+| `14` | `accuracy_per_client` | `list[list[float]]` (`[12 x 10]`, trong `[0, 1]`) | Ma trận 12 hàng x 10 cột | Độ chính xác kiểm định chi tiết trên từng client: phần tử `accuracy_per_client[m - 1][k]` là độ chính xác trên tập `valloader` của riêng `Client k` khi chạy thuật toán `algo_id = m` (trung bình cộng 10 cột của hàng `m - 1` chính bằng `accuracy_mean[m - 1]`). |
+| `15` | `best_algo_id` | `int` (`1..12`) | `10` | Chỉ số `algo_id` (`1..12`) của thuật toán đạt giá trị lớn nhất trong vector `accuracy_mean` trên mẫu đang xét. |
+| `16` | `best_algo_name` | `str` | `"RegSimAgg"` | Tên thuật toán đạt `accuracy_mean` cao nhất ứng với `best_algo_id`. |
+| `17` | `top3_algo_ids` | `list[int]` (`3` phần tử) | `[10, 2, 3]` | Ba chỉ số `algo_id` có `accuracy_mean` cao nhất xếp theo thứ tự giảm dần. |
+| `18` | `top3_algo_names` | `list[str]` (`3` phần tử) | `["RegSimAgg", "FedImp", "FedLA"]` | Tên 3 thuật toán dẫn đầu tương ứng với `top3_algo_ids`. |
+| `19` | `algo_ranking_desc` | `list[int]` (`12` phần tử) | `[10, 2, 3, 5, 6, 4, 1, 8, 12, 11, 7, 9]` | Bảng xếp hạng đầy đủ cả 12 chỉ số `algo_id` từ thuật toán có `accuracy_mean` cao nhất xuống thấp nhất trên mẫu này. |
+| `20` | `best_algo_per_client` | `list[int]` (`10` phần tử) | `[2, 2, 10, 5, 1, 4, 10, 10, 6, 10]` | Phần tử thứ `k` (`0..9`) cho biết thuật toán `algo_id` nào mang lại độ chính xác cục bộ cao nhất cho riêng `Client k` (lấy cực đại theo từng cột của `accuracy_per_client`). |
+| `21` | `stopped_rounds` | `list[int]` (`12` phần tử, `1..30`) | `[21, 22, 22, 21, 20, 24, ...]` | Vòng giao tiếp thực tế mà từng thuật toán dừng huấn luyện (do đủ `5` vòng liên tiếp không cải thiện `mean_acc` hoặc chạm trần `max_rounds = 30`). |
+| `22` | `best_rounds` | `list[int]` (`12` phần tử, `1..30`) | `[16, 17, 17, 16, 15, 19, ...]` | Vòng giao tiếp mà từng thuật toán đạt đỉnh `accuracy_mean` (với thuật toán dừng sớm trước vòng 30 thì `stopped_round = best_round + 5`). |
+
+### 4.2. Ví dụ minh họa một bản ghi JSON thực tế (mẫu số 1 trong 550 mẫu)
+
+```json
+{
+  "sample_key": "balanced_iid__identity__seed42",
+  "combo_id": 0,
+  "session_id": 1,
+  "partition_name": "balanced_iid",
+  "transform_name": "identity",
+  "seed": 42,
+  "num_clients": 10,
+  "model_name": "resnet20",
+  "signal_names": [
+    "log_n_eff", "r_dup", "S_entropy", "HD_uniform", "m_missing_tau5",
+    "log_IR_capped", "label_peer_align", "mu_luminance", "sigma_contrast",
+    "r_clip_sat", "r_hf_noise", "edge_anisotropy", "vendi_diversity",
+    "feat_mmd_peer", "r_knn_disagree"
+  ],
+  "data_signals": [
+    [0.973278, 0.973219, 0.973307, 0.973513, 0.972983, 0.973425, 0.973307, 0.973425, 0.973572, 0.973307],
+    "... (15 hàng ứng với 15 tên trong signal_names, mỗi hàng 10 giá trị của Client 0..9)"
+  ],
+  "data_signals_summary": {
+    "log_n_eff": {"mean": 0.9733, "std": 0.0002, "min": 0.973, "max": 0.9736},
+    "r_knn_disagree": {"mean": 0.7543, "std": 0.0029, "min": 0.7492, "max": 0.7586}
+  },
+  "algo_index_map": {
+    "1": "FedDisco", "2": "FedImp", "3": "FedLA", "4": "FedGBE",
+    "5": "FedA2W", "6": "FedAAW", "7": "FedAWARE", "8": "FedAWA",
+    "9": "FedMGDA+", "10": "RegSimAgg", "11": "FedCW", "12": "ShapFed-WA"
+  },
+  "accuracy_mean": [0.7584, 0.7629, 0.7599, 0.7585, 0.7595, 0.759, 0.7523, 0.7571, 0.7281, 0.765, 0.7544, 0.7554],
+  "accuracy_per_client": [
+    [0.762, 0.725, 0.768, 0.775, 0.771, 0.747, 0.758, 0.745, 0.762, 0.771],
+    "... (12 hàng ứng với 12 thuật toán 1..12, mỗi hàng 10 giá trị accuracy trên Client 0..9)"
+  ],
+  "best_algo_id": 10,
+  "best_algo_name": "RegSimAgg",
+  "top3_algo_ids": [10, 2, 3],
+  "top3_algo_names": ["RegSimAgg", "FedImp", "FedLA"],
+  "algo_ranking_desc": [10, 2, 3, 5, 6, 4, 1, 8, 12, 11, 7, 9],
+  "best_algo_per_client": [2, 2, 10, 5, 1, 4, 10, 10, 6, 10],
+  "stopped_rounds": [21, 22, 22, 21, 20, 24, 24, 24, 27, 26, 23, 21],
+  "best_rounds": [16, 17, 17, 16, 15, 19, 19, 19, 22, 21, 18, 16]
+}
+```
 
 ---
 
 ## 5. Mô tả và phân tích kết quả thực nghiệm trên 550 mẫu
 
 ### 5.1. Bảng tổng kết hiệu năng hội tụ của 12 thuật toán (`T1` đến `T6`)
-Số liệu trích xuất trực tiếp từ `results/llm_ClientSignals_All12_550_summary.json` trên toàn bộ `550` mẫu:
+Số liệu trích xuất trực tiếp từ `results/data_signal_and_accuracy_labels_summary.json` trên toàn bộ `550` mẫu:
 
 | ID | Thuật toán | Nhóm | `Mean Acc` trung bình (`± Std`) | Số lần thắng `Top-1` (`550` mẫu) | Số lần vào `Top-3` | Thứ hạng TB (`1..12`) | `Avg Regret` so với Oracle | Vòng đạt đỉnh / dừng sớm TB |
 | :-: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -158,5 +235,5 @@ Số liệu trích xuất trực tiếp từ `results/llm_ClientSignals_All12_55
 
 ### 5.3. Tóm tắt kết quả kiểm định bộ 15 tín hiệu riêng tư (`results/signal_validation_550.json`)
 - **Bảo mật & Bất biến hoán vị tên lớp:** Sai số tối đa qua `275` phép thử đổi tên lớp ngẫu nhiên bằng `0.0` tuyệt đối; che chắn `100%` (`1,424 / 1,424`) ô hiện diện hiếm `1..4`.
-- **Phân tách cấu trúc Non-IID (Leave-One-Seed-Out 10-Fold trên 550 mẫu):** Bộ 15 tín hiệu `X_signals` nhận diện chính xác **`99.64%`** trên 11 cách chia, **`100.00%`** trên 4 biến đổi miền ảnh, **`99.64%`** trên 5 phép biến đổi, và **`99.45%`** (`547 / 550` mẫu) khi định danh đồng thời cả 55 tổ hợp (so với `42.91%` của ma trận Vòng 1 `Y_t123` cũ).
-- **Khả năng dự báo vector độ chính xác 12 thuật toán `A_mean`:** Ngay tại $t = 0$ chưa qua huấn luyện mạng, `X_signals` giải thích được **`82.68%` phương sai độ chính xác hội tụ của cả 12 thuật toán** ($R^2 = 0.8268$, và đạt `RidgeCV R^2 = 0.7266` trong bài kiểm tra khái quát sang các tổ hợp chưa từng gặp `Unseen-Combo 5-Fold`), xác nhận bộ dữ liệu tổng hợp trong `results/llm_ClientSignals_All12_550.jsonl` đã sẵn sàng và đầy đủ thông tin cho các giai đoạn nghiên cứu bộ chọn thuật toán tiếp theo.
+- **Phân tách cấu trúc Non-IID (Leave-One-Seed-Out 10-Fold trên 550 mẫu):** Bộ 15 tín hiệu `data_signals` nhận diện chính xác **`99.64%`** trên 11 cách chia, **`100.00%`** trên 4 biến đổi miền ảnh, **`99.64%`** trên 5 phép biến đổi, và **`99.45%`** (`547 / 550` mẫu) khi định danh đồng thời cả 55 tổ hợp (so với `42.91%` của ma trận Vòng 1 `Y_t123` cũ).
+- **Khả năng dự báo vector độ chính xác 12 thuật toán `accuracy_mean`:** Ngay tại $t = 0$ chưa qua huấn luyện mạng, `data_signals` giải thích được **`82.68%` phương sai độ chính xác hội tụ của cả 12 thuật toán** ($R^2 = 0.8268$, và đạt `RidgeCV R^2 = 0.7266` trong bài kiểm tra khái quát sang các tổ hợp chưa từng gặp `Unseen-Combo 5-Fold`), xác nhận bộ dữ liệu tổng hợp trong `results/data_signal_and_accuracy_labels.jsonl` đã sẵn sàng và đầy đủ thông tin cho các giai đoạn nghiên cứu bộ chọn thuật toán tiếp theo.

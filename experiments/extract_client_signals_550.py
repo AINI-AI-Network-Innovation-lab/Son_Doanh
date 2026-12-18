@@ -6,7 +6,7 @@ Features:
     executing on CUDA GPU when available (Colab G4 RTX PRO 6000 Blackwell) or isolated multi-process CPU workers.
   - Automatic checkpoint/resume from existing `--output` JSONL + canonical sorting by `(combo_id, seed)` on completion.
   - Optional `--merge-accuracies` flag (`--t123-dir` and `--all12-file`) to produce the final privacy-safe 12-algorithm
-    dataset `llm_ClientSignals_All12_550.jsonl` and `llm_ClientSignals_All12_550_summary.json` in a single command.
+    dataset `data_signal_and_accuracy_labels.jsonl` and `data_signal_and_accuracy_labels_summary.json` in a single command.
 """
 
 from __future__ import annotations
@@ -167,7 +167,8 @@ def invoke_client_signal_extractor(
         )
 
     sig_names_str = [str(s) for s in res.get("signal_names", SIGNAL_NAMES)]
-    clean_x = [[round(float(v), 6) for v in row] for row in res["X_signals"]]
+    raw_sig_mat = res["data_signals"] if "data_signals" in res else res["X_signals"]
+    clean_x = [[round(float(v), 6) for v in row] for row in raw_sig_mat]
     for r_idx, row in enumerate(clean_x):
         if len(row) != int(num_partitions):
             raise ValueError(
@@ -176,11 +177,11 @@ def invoke_client_signal_extractor(
         if any(not math.isfinite(v) for v in row):
             raise ValueError(f"Non-finite signal in row {r_idx} ('{sig_names_str[r_idx]}')")
 
-    x_summary = compute_x_summary(clean_x, sig_names_str, digits=4)
+    sig_summary = compute_x_summary(clean_x, sig_names_str, digits=4)
     return {
         "signal_names": sig_names_str,
-        "X_signals": clean_x,
-        "X_summary": x_summary,
+        "data_signals": clean_x,
+        "data_signals_summary": sig_summary,
     }
 
 
@@ -220,8 +221,8 @@ def _extract_partition_seed_bundle(bundle: list[dict[str, Any]]) -> list[dict[st
                 "seed": int(task["seed"]),
                 "num_clients": int(task["num_partitions"]),
                 "signal_names": extracted["signal_names"],
-                "X_signals": extracted["X_signals"],
-                "X_summary": extracted["X_summary"],
+                "data_signals": extracted["data_signals"],
+                "data_signals_summary": extracted["data_signals_summary"],
                 "elapsed_ms": elapsed_ms,
             }
         )
@@ -248,9 +249,14 @@ def _load_existing_valid_signals(path: pathlib.Path) -> dict[str, dict[str, Any]
             try:
                 obj = json.loads(line)
                 s_key = str(obj["sample_key"])
-                x_sig = obj.get("X_signals", [])
+                x_sig = obj.get("data_signals") or obj.get("X_signals", [])
                 s_names = obj.get("signal_names", [])
                 if s_key and s_names and len(x_sig) == len(s_names):
+                    if "data_signals" not in obj:
+                        obj["data_signals"] = x_sig
+                    if "data_signals_summary" not in obj and "X_summary" in obj:
+                        obj["data_signals_summary"] = obj.pop("X_summary")
+                    obj.pop("X_signals", None)
                     valid[s_key] = obj
             except (json.JSONDecodeError, KeyError, TypeError):
                 continue
@@ -446,13 +452,13 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--merged-output",
         type=str,
-        default=str(REPO_ROOT / "results" / "llm_ClientSignals_All12_550.jsonl"),
+        default=str(REPO_ROOT / "results" / "data_signal_and_accuracy_labels.jsonl"),
         help="Output path for final merged privacy-safe 12-algorithm JSONL when --merge-accuracies is passed",
     )
     parser.add_argument(
         "--summary-output",
         type=str,
-        default=str(REPO_ROOT / "results" / "llm_ClientSignals_All12_550_summary.json"),
+        default=str(REPO_ROOT / "results" / "data_signal_and_accuracy_labels_summary.json"),
         help="Output path for final summary JSON when --merge-accuracies is passed",
     )
     parser.add_argument("--offline", action="store_true", help="Offline HuggingFace cache mode")
@@ -507,7 +513,7 @@ def main() -> None:
         orc = summary["oracle_and_branch_comparison"]
         print(
             f"[MERGE COMPLETE] {ic['total_rows']}/{ic['expected_rows']} rows | "
-            f"X_signals=[{ic['num_signals']} x {ic['num_clients']}] | "
+            f"data_signals=[{ic['num_signals']} x {ic['num_clients']}] | "
             f"Oracle(12)={orc['oracle_all12_mean_acc_pct']:.2f}% | "
             f"BestFixed({orc['best_single_fixed_algo_name']})={orc['best_single_fixed_mean_acc_pct']:.2f}% -> {merged_out}",
             flush=True,

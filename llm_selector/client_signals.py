@@ -733,11 +733,11 @@ def extract_client_signals_from_splits(
     result: dict[str, Any] = {
         "num_clients": int(k_clients),
         "signal_names": list(SIGNAL_NAMES),
-        "X_signals": clean_matrix,
-        "X_summary": summary,
+        "data_signals": clean_matrix,
+        "data_signals_summary": summary,
     }
     if include_diagnostics:
-        result["X_signals_raw"] = raw_matrix.copy()
+        result["data_signals_raw"] = raw_matrix.copy()
         result["rff_sketches"] = rff_sketches.copy()
         result["haar_label_sketches"] = q_sketches.copy()
     return result
@@ -761,7 +761,7 @@ def extract_sample_client_signals(
     summary_digits: int = 4,
     include_diagnostics: bool = False,
 ) -> dict[str, Any]:
-    """Build `(partition_name, transform_name, seed)` train splits and extract privacy-safe `X_signals`."""
+    """Build `(partition_name, transform_name, seed)` train splits and extract privacy-safe `data_signals`."""
     splits = build_client_train_splits(
         partition_name=partition_name,
         transform_name=transform_name,
