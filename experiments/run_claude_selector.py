@@ -301,7 +301,50 @@ def run_offline_eval(args: argparse.Namespace) -> dict[str, Any]:
         for row in summary["leaderboard"]:
             writer.writerow({k: row[k] for k in fieldnames})
 
+    sel_csv_path = out_dir / f"{file_prefix}_selection_table.csv"
+    with sel_csv_path.open("w", newline="", encoding="utf-8") as f:
+        sel_fields = [
+            "idx",
+            "sample_key",
+            "partition_name",
+            "transform_name",
+            "seed",
+            "selected_algo_id",
+            "selected_algo_name",
+            "selected_acc_pct",
+            "oracle_algo_id",
+            "oracle_algo_name",
+            "oracle_acc_pct",
+            "regret_pct",
+            "selected_rank",
+            "top1_hit",
+            "top3_hit",
+        ]
+        writer = csv.DictWriter(f, fieldnames=sel_fields)
+        writer.writeheader()
+        for p in predictions:
+            writer.writerow(
+                {
+                    "idx": p["idx"],
+                    "sample_key": p["sample_key"],
+                    "partition_name": p["partition_name"],
+                    "transform_name": p["transform_name"],
+                    "seed": p["seed"],
+                    "selected_algo_id": p["selected_algo_id"],
+                    "selected_algo_name": p["selected_algo_name"],
+                    "selected_acc_pct": round(float(p["selected_acc"]) * 100.0, 2),
+                    "oracle_algo_id": p["oracle_algo_id"],
+                    "oracle_algo_name": p["oracle_algo_name"],
+                    "oracle_acc_pct": round(float(p["oracle_acc"]) * 100.0, 2),
+                    "regret_pct": round(float(p["regret"]) * 100.0, 2),
+                    "selected_rank": p["selected_rank"],
+                    "top1_hit": p["top1_hit"],
+                    "top3_hit": p["top3_hit"],
+                }
+            )
+
     _print_eval_report(summary, summary_json_path, csv_path)
+    print(f"Saved selection table -> {sel_csv_path}")
     return summary
 
 
@@ -750,6 +793,56 @@ def run_live_fl_benchmark(args: argparse.Namespace, dynamic: bool) -> dict[str, 
     out_json = out_dir / f"claude_{tag}_{args.model}_results.json"
     out_json.write_text(json.dumps(ranked, indent=2, ensure_ascii=False), encoding="utf-8")
 
+    lb_csv = out_dir / f"claude_{tag}_{args.model}_leaderboard.csv"
+    with lb_csv.open("w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(
+            f,
+            fieldnames=["rank", "algorithm", "group", "final_acc_pct", "best_acc_pct", "mean_last3_acc_pct", "elapsed_sec"],
+        )
+        writer.writeheader()
+        for idx, r in enumerate(ranked, 1):
+            writer.writerow(
+                {
+                    "rank": idx,
+                    "algorithm": r["algorithm"],
+                    "group": r["group"],
+                    "final_acc_pct": round(float(r["final_acc"]) * 100.0, 2),
+                    "best_acc_pct": round(float(r["best_acc"]) * 100.0, 2),
+                    "mean_last3_acc_pct": round(float(r["mean_last3_acc"]) * 100.0, 2),
+                    "elapsed_sec": r["elapsed_sec"],
+                }
+            )
+
+    sel_csv = out_dir / f"claude_{tag}_{args.model}_selection_table.csv"
+    claude_row = next((r for r in ranked if r["algorithm"] == "ClaudeSelector"), None)
+    if claude_row is not None:
+        with sel_csv.open("w", newline="", encoding="utf-8") as f:
+            writer = csv.DictWriter(
+                f,
+                fieldnames=[
+                    "round",
+                    "partition",
+                    "transform",
+                    "selected_algo_id",
+                    "selected_algo_name",
+                    "test_acc_pct",
+                    "test_loss",
+                ],
+            )
+            writer.writeheader()
+            for h in claude_row["history"]:
+                writer.writerow(
+                    {
+                        "round": h["round"],
+                        "partition": h["partition"],
+                        "transform": h["transform"],
+                        "selected_algo_id": h.get("selected_algo_id", ""),
+                        "selected_algo_name": h.get("selected_algo_name", ""),
+                        "test_acc_pct": round(float(h["test_acc"]) * 100.0, 2),
+                        "test_loss": h["test_loss"],
+                    }
+                )
+
     print("\n" + "=" * 92)
     print(f"LIVE FL LEADERBOARD — {ds_name.upper()} {mode_tag} ({args.rounds} ROUNDS, {args.model.upper()})")
     print("=" * 92)
@@ -759,7 +852,9 @@ def run_live_fl_benchmark(args: argparse.Namespace, dynamic: bool) -> dict[str, 
             f"Final={r['final_acc']*100:6.2f}% | Best={r['best_acc']*100:6.2f}% | {r['elapsed_sec']:5.1f}s"
         )
     print("=" * 92)
-    print(f"Saved live FL results -> {out_json}")
+    print(f"Saved live FL leaderboard -> {lb_csv}")
+    if claude_row is not None:
+        print(f"Saved Claude round selection table -> {sel_csv}")
     return {"mode": tag, "results": ranked}
 
 
