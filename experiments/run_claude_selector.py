@@ -617,10 +617,108 @@ def run_live_fl_benchmark(args: argparse.Namespace, dynamic: bool) -> dict[str, 
     )
 
     cache_path = pathlib.Path(args.cache_path) if args.cache_path else DEFAULT_CLAUDE_CACHE_PATH
+    out_dir = pathlib.Path(args.out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    tag = (
+        f"fl_dynamic_{ds_name}_{args.schedule_mode}"
+        if dynamic
+        else f"fl_static_{ds_name}_{args.partition}_{args.transform}"
+    )
+    out_json = out_dir / f"claude_{tag}_{args.model}_results.json"
+    lb_csv = out_dir / f"claude_{tag}_{args.model}_leaderboard.csv"
+    sel_csv = out_dir / f"claude_{tag}_{args.model}_selection_table.csv"
+
+    def _save_fl_progress(curr_results: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        curr_ranked = sorted(curr_results, key=lambda r: r["final_acc"], reverse=True)
+        out_json.write_text(json.dumps(curr_ranked, indent=2, ensure_ascii=False), encoding="utf-8")
+        with lb_csv.open("w", newline="", encoding="utf-8") as f:
+            writer = csv.DictWriter(
+                f,
+                fieldnames=["rank", "algorithm", "group", "final_acc_pct", "best_acc_pct", "mean_last3_acc_pct", "elapsed_sec"],
+            )
+            writer.writeheader()
+            for idx_r, rr in enumerate(curr_ranked, 1):
+                writer.writerow(
+                    {
+                        "rank": idx_r,
+                        "algorithm": rr["algorithm"],
+                        "group": rr["group"],
+                        "final_acc_pct": round(float(rr["final_acc"]) * 100.0, 2),
+                        "best_acc_pct": round(float(rr["best_acc"]) * 100.0, 2),
+                        "mean_last3_acc_pct": round(float(rr["mean_last3_acc"]) * 100.0, 2),
+                        "elapsed_sec": rr["elapsed_sec"],
+                    }
+                )
+        c_row = next((rr for rr in curr_ranked if rr["algorithm"] == "ClaudeSelector"), None)
+        if c_row is not None:
+            with sel_csv.open("w", newline="", encoding="utf-8") as f:
+                writer = csv.DictWriter(
+                    f,
+                    fieldnames=[
+                        "round",
+                        "partition",
+                        "transform",
+                        "selected_algo_id",
+                        "selected_algo_name",
+                        "test_acc_pct",
+                        "test_loss",
+                    ],
+                )
+                writer.writeheader()
+                for hh in c_row["history"]:
+                    writer.writerow(
+                        {
+                            "round": hh["round"],
+                            "partition": hh["partition"],
+                            "transform": hh["transform"],
+                            "selected_algo_id": hh.get("selected_algo_id", ""),
+                            "selected_algo_name": hh.get("selected_algo_name", ""),
+                            "test_acc_pct": round(float(hh["test_acc"]) * 100.0, 2),
+                            "test_loss": hh["test_loss"],
+                        }
+                    )
+        return curr_ranked
+
+    # Resume completed contenders automatically across sessions (Kaggle / Colab / Local)
+    completed_by_key: dict[str, dict[str, Any]] = {}
+    if not args.no_cache and out_json.is_file():
+        try:
+            prev_rows = json.loads(out_json.read_text(encoding="utf-8"))
+            if isinstance(prev_rows, list):
+                for row in prev_rows:
+                    if (
+                        isinstance(row, dict)
+                        and isinstance(row.get("history"), list)
+                        and len(row["history"]) == int(args.rounds)
+                        and row.get("algorithm")
+                    ):
+                        completed_by_key[str(row["algorithm"]).lower()] = row
+        except Exception:
+            completed_by_key = {}
 
     results: list[dict[str, Any]] = []
     for name in contenders:
-        print(f"\n>>> Running {name}...")
+        low = name.lower()
+        if low == "claudeselector":
+            check_key = "claudeselector"
+        elif low == "fedavg":
+            check_key = "fedavg"
+        elif low == "moon":
+            check_key = "moon"
+        else:
+            check_key = resolve_algo_entry(name).name.lower()
+
+        if check_key in completed_by_key:
+            cached_row = completed_by_key[check_key]
+            results.append(cached_row)
+            print(
+                f"\n>>> [RESUME] Skipping {cached_row['algorithm']} "
+                f"(already completed {args.rounds} rounds: Final={cached_row['final_acc']*100:.2f}%)",
+                flush=True,
+            )
+            continue
+
+        print(f"\n>>> Running {name}...", flush=True)
         set_global_seed(args.seed)
         grid = LocalFlowerGrid(args.num_partitions)
         arrays = ArrayRecord({k: v.clone() for k, v in initial_sd.items()})
@@ -631,7 +729,6 @@ def run_live_fl_benchmark(args: argparse.Namespace, dynamic: bool) -> dict[str, 
         history: list[dict[str, Any]] = []
         t0 = time.perf_counter()
 
-        low = name.lower()
         if low == "claudeselector":
             selector = ClaudeAlgoSelector(
                 model=args.claude_model,
@@ -781,67 +878,13 @@ def run_live_fl_benchmark(args: argparse.Namespace, dynamic: bool) -> dict[str, 
                 "history": history,
             }
         )
+        # Incremental checkpoint after EVERY finished algorithm so interrupted sessions resume cleanly
+        _save_fl_progress(results)
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
 
-    ranked = sorted(results, key=lambda r: r["final_acc"], reverse=True)
-    out_dir = pathlib.Path(args.out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
-    tag = (
-        f"fl_dynamic_{ds_name}_{args.schedule_mode}"
-        if dynamic
-        else f"fl_static_{ds_name}_{args.partition}_{args.transform}"
-    )
-    out_json = out_dir / f"claude_{tag}_{args.model}_results.json"
-    out_json.write_text(json.dumps(ranked, indent=2, ensure_ascii=False), encoding="utf-8")
-
-    lb_csv = out_dir / f"claude_{tag}_{args.model}_leaderboard.csv"
-    with lb_csv.open("w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(
-            f,
-            fieldnames=["rank", "algorithm", "group", "final_acc_pct", "best_acc_pct", "mean_last3_acc_pct", "elapsed_sec"],
-        )
-        writer.writeheader()
-        for idx, r in enumerate(ranked, 1):
-            writer.writerow(
-                {
-                    "rank": idx,
-                    "algorithm": r["algorithm"],
-                    "group": r["group"],
-                    "final_acc_pct": round(float(r["final_acc"]) * 100.0, 2),
-                    "best_acc_pct": round(float(r["best_acc"]) * 100.0, 2),
-                    "mean_last3_acc_pct": round(float(r["mean_last3_acc"]) * 100.0, 2),
-                    "elapsed_sec": r["elapsed_sec"],
-                }
-            )
-
-    sel_csv = out_dir / f"claude_{tag}_{args.model}_selection_table.csv"
+    ranked = _save_fl_progress(results)
     claude_row = next((r for r in ranked if r["algorithm"] == "ClaudeSelector"), None)
-    if claude_row is not None:
-        with sel_csv.open("w", newline="", encoding="utf-8") as f:
-            writer = csv.DictWriter(
-                f,
-                fieldnames=[
-                    "round",
-                    "partition",
-                    "transform",
-                    "selected_algo_id",
-                    "selected_algo_name",
-                    "test_acc_pct",
-                    "test_loss",
-                ],
-            )
-            writer.writeheader()
-            for h in claude_row["history"]:
-                writer.writerow(
-                    {
-                        "round": h["round"],
-                        "partition": h["partition"],
-                        "transform": h["transform"],
-                        "selected_algo_id": h.get("selected_algo_id", ""),
-                        "selected_algo_name": h.get("selected_algo_name", ""),
-                        "test_acc_pct": round(float(h["test_acc"]) * 100.0, 2),
-                        "test_loss": h["test_loss"],
-                    }
-                )
 
     print("\n" + "=" * 92)
     print(f"LIVE FL LEADERBOARD — {ds_name.upper()} {mode_tag} ({args.rounds} ROUNDS, {args.model.upper()})")
