@@ -1,0 +1,1625 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Báo Cáo Kỹ Thuật: Kiểm Toán Ma Trận Y &amp; Bộ Tín Hiệu Dữ Liệu Cục Bộ Bảo Đảm Riêng Tư Cho Bộ Chọn FL Bằng LLM</title>
+<style>
+  :root {
+    --bg: #F8FAFC;
+    --paper: #FFFFFF;
+    --ink: #1E293B;
+    --muted: #475569;
+    --faint: #64748B;
+    --line: #E2E8F0;
+    --primary: #1E3A8A;
+
+    /* Bang mau dong bo voi chuoi bao cao Non-IID trong kho ma */
+    --c-qty: #7C3AED;       --bg-qty: #F5F3FF;
+    --c-label: #2563EB;     --bg-label: #EFF6FF;
+    --c-feat: #0D9488;      --bg-feat: #F0FDFA;
+    --c-qual: #DC2626;      --bg-qual: #FEF2F2;
+    --c-time: #D97706;      --bg-time: #FFFBEB;
+    --c-priv: #0284C7;      --bg-priv: #F0F9FF;
+    --c-ok: #15803D;        --bg-ok: #F0FDF4;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  html { scroll-behavior: smooth; font-size: 14.7px; }
+  body {
+    margin: 0;
+    padding: 26px 14px 54px;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: 'Segoe UI Variable', 'SF Pro Text', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    line-height: 1.57;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .report-sheet {
+    max-width: 1010px;
+    margin: 0 auto;
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 36px 44px;
+    box-shadow: 0 10px 30px -10px rgba(15, 23, 42, 0.08);
+  }
+
+  .report-header {
+    border-bottom: 2px solid var(--primary);
+    padding-bottom: 16px;
+    margin-bottom: 16px;
+  }
+  .kicker {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--c-label);
+    background: var(--bg-label);
+    padding: 3px 10px;
+    border-radius: 999px;
+    margin-bottom: 7px;
+  }
+  h1 {
+    margin: 0 0 7px;
+    font-size: clamp(21px, 2.55vw, 27px);
+    line-height: 1.25;
+    color: var(--primary);
+  }
+  .subtitle { margin: 0; font-size: 13.8px; color: var(--muted); }
+
+  .verdict-banner {
+    margin: 14px 0 16px;
+    padding: 12px 15px;
+    background: #FEF2F2;
+    border: 1.5px solid #FCA5A5;
+    border-left: 5px solid #DC2626;
+    border-radius: 10px;
+    font-size: 13.2px;
+    color: #1E293B;
+  }
+  .verdict-banner strong.v-head { color: #991B1B; font-size: 13.8px; }
+
+  .skew-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 12px 0 16px;
+    padding: 8px 11px;
+    background: #F8FAFC;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    align-items: center;
+    font-size: 11.5px;
+  }
+  .skew-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2.5px 9px;
+    border-radius: 999px;
+    font-weight: 700;
+    font-size: 11px;
+  }
+  .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+
+  .toc-box {
+    background: #F8FAFC;
+    border: 1px solid var(--line);
+    border-left: 4px solid var(--primary);
+    border-radius: 9px;
+    padding: 12px 16px;
+    margin-bottom: 22px;
+  }
+  .toc-title {
+    margin: 0 0 6px;
+    font-size: 12px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--primary);
+  }
+  .toc-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(285px, 1fr));
+    gap: 4px 18px;
+    margin: 0;
+    padding-left: 18px;
+    font-size: 13px;
+  }
+  .toc-grid a { color: var(--c-label); text-decoration: none; font-weight: 600; }
+  .toc-grid a:hover { text-decoration: underline; }
+
+  h2 {
+    margin: 28px 0 11px;
+    padding-bottom: 5px;
+    border-bottom: 1.5px solid var(--line);
+    font-size: 18.8px;
+    color: var(--primary);
+  }
+  h3.sub-h3 {
+    margin: 16px 0 7px;
+    font-size: 15px;
+    color: #0F172A;
+  }
+  p { margin: 0 0 8px; }
+  ul, ol { margin: 3px 0 8px; padding-left: 19px; }
+  li { margin-bottom: 3px; }
+  code {
+    font-family: 'Cascadia Code', 'JetBrains Mono', Consolas, monospace;
+    font-size: 11.8px;
+    background: #F1F5F9;
+    color: #0F172A;
+    padding: 1px 5px;
+    border-radius: 4px;
+    border: 1px solid #E2E8F0;
+  }
+
+  .formula-bar {
+    font-family: 'Cambria Math', 'Times New Roman', Georgia, serif;
+    font-size: 13.8px;
+    background: #F8FAFC;
+    border: 1px dashed #CBD5E1;
+    border-left: 3.5px solid var(--primary);
+    border-radius: 7px;
+    padding: 7px 12px;
+    margin: 6px 0 8px;
+    color: #0F172A;
+    overflow-x: auto;
+  }
+
+  .callout-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+    margin: 10px 0 15px;
+  }
+  .callout-card {
+    border: 1px solid var(--line);
+    border-top: 3.5px solid var(--c-label);
+    border-radius: 9px;
+    padding: 10px 12px;
+    background: #F8FAFC;
+    font-size: 12.8px;
+  }
+  .callout-card strong { color: #0F172A; }
+
+  .group-card {
+    border: 1px solid var(--line);
+    border-top-width: 4px;
+    border-radius: 11px;
+    padding: 13px 16px 11px;
+    margin-bottom: 14px;
+    background: #FFFFFF;
+  }
+  .group-card h3 {
+    margin: 0 0 7px;
+    font-size: 15.4px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .two-col-list {
+    display: grid;
+    grid-template-columns: 1.1fr 0.9fr;
+    gap: 10px;
+    margin: 7px 0 4px;
+  }
+  .mini-box {
+    background: #F8FAFC;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    padding: 8px 11px;
+    font-size: 12.7px;
+  }
+  .mini-box.rec-box { background: #F0FDF4; border-color: #BBF7D0; }
+  .mini-box.priv-box { background: #F0F9FF; border-color: #BAE6FD; }
+  .mini-box.warn-box { background: #FEF2F2; border-color: #FECACA; }
+  .mini-box ul { margin: 3px 0 0; padding-left: 16px; }
+
+  .visual-box {
+    border: 1.5px solid #CBD5E1;
+    border-radius: 11px;
+    background: #FAFBFD;
+    padding: 13px 15px;
+    margin: 15px 0 21px;
+  }
+  .visual-title { font-size: 13.7px; font-weight: 800; color: var(--primary); margin: 0 0 8px; }
+  .visual-svg-wrap {
+    width: 100%;
+    overflow-x: auto;
+    background: #FFFFFF;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 8px;
+  }
+  .visual-caption {
+    margin: 8px 0 0;
+    font-size: 12.3px;
+    color: var(--muted);
+    background: #EFF6FF;
+    border-left: 3px solid var(--c-label);
+    padding: 6px 10px;
+    border-radius: 0 6px 6px 0;
+  }
+
+  .table-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    margin: 10px 0 16px;
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 12.3px; }
+  th {
+    background: #EFF6FF;
+    color: var(--primary);
+    font-weight: 800;
+    text-align: left;
+    padding: 8px 9px;
+    border-bottom: 1.5px solid #CBD5E1;
+  }
+  td { padding: 6.5px 9px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr:last-child td { border-bottom: none; }
+  tbody tr:hover { background: #F8FAFC; }
+
+  .badge {
+    display: inline-block;
+    padding: 2px 7.5px;
+    border-radius: 999px;
+    font-size: 10.7px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .b-qty  { background: var(--bg-qty);   color: var(--c-qty); }
+  .b-lbl  { background: var(--bg-label); color: var(--c-label); }
+  .b-feat { background: var(--bg-feat);  color: var(--c-feat); }
+  .b-qual { background: var(--bg-qual);  color: var(--c-qual); }
+  .b-time { background: var(--bg-time);  color: var(--c-time); }
+  .b-unlbl{ background: #DCFCE7;         color: #166534; }
+  .b-needl{ background: #E0E7FF;         color: #3730A3; }
+  .b-bad  { background: #FEE2E2;         color: #991B1B; }
+  .b-srv  { background: #F1F5F9;         color: #334155; }
+
+  .note-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin: 10px 0 15px;
+  }
+  .note-card {
+    border: 1px solid var(--line);
+    border-left: 4px solid var(--primary);
+    border-radius: 8px;
+    padding: 9px 12px;
+    background: #F8FAFC;
+    font-size: 12.7px;
+  }
+
+  /* Interactive Inspector */
+  .sim-panel {
+    border: 1.5px solid #93C5FD;
+    border-radius: 12px;
+    background: linear-gradient(180deg, #F8FAFC 0%, #FFFFFF 100%);
+    padding: 14px 16px;
+    margin: 14px 0 20px;
+  }
+  .sim-btn-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    margin: 8px 0 12px;
+  }
+  .sim-btn {
+    border: 1px solid #CBD5E1;
+    background: #FFFFFF;
+    color: #1E293B;
+    font-size: 12px;
+    font-weight: 700;
+    padding: 6px 10.5px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .sim-btn:hover { border-color: var(--c-label); color: var(--c-label); }
+  .sim-btn.active {
+    background: var(--primary);
+    color: #FFFFFF;
+    border-color: var(--primary);
+  }
+  .sim-bars {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 9px 18px;
+  }
+  .metric-meter {
+    background: #F8FAFC;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 7px 10px;
+  }
+  .meter-top {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    font-weight: 700;
+    margin-bottom: 4px;
+    gap: 6px;
+  }
+  .meter-track {
+    height: 8px;
+    background: #E2E8F0;
+    border-radius: 999px;
+    overflow: hidden;
+  }
+  .meter-fill {
+    height: 100%;
+    border-radius: 999px;
+    transition: width 0.3s ease;
+  }
+  .sim-verdict {
+    margin-top: 11px;
+    padding: 9px 12px;
+    border-radius: 8px;
+    background: #EFF6FF;
+    border-left: 4px solid var(--c-label);
+    font-size: 12.8px;
+  }
+
+  pre.code-block {
+    background: #0F172A;
+    color: #E2E8F0;
+    padding: 13px 16px;
+    border-radius: 10px;
+    font-family: 'Cascadia Code', 'JetBrains Mono', Consolas, monospace;
+    font-size: 11.8px;
+    line-height: 1.5;
+    overflow-x: auto;
+    margin: 9px 0 14px;
+  }
+
+  .sources-list { font-size: 12.2px; color: var(--muted); columns: 2; column-gap: 22px; }
+  .sources-list li { break-inside: avoid; margin-bottom: 5px; }
+
+  @media screen and (max-width: 780px) {
+    body { padding: 10px 6px 28px; }
+    .report-sheet { padding: 16px 13px; }
+    .two-col-list, .callout-grid, .note-grid, .sim-bars { grid-template-columns: 1fr; }
+    .sources-list { columns: 1; }
+  }
+  @page { size: A4; margin: 11mm 12mm; }
+  @media print {
+    html { font-size: 11px; }
+    body { background: #FFFFFF; padding: 0; line-height: 1.4; }
+    .report-sheet { box-shadow: none; border: none; padding: 0; max-width: 100%; }
+    .group-card, .note-card, .callout-card, .visual-box { break-inside: avoid; }
+    .sim-panel { display: none; }
+    h2, h3.sub-h3 { break-after: avoid; }
+  }
+</style>
+</head>
+<body>
+
+<article class="report-sheet">
+
+  <header class="report-header">
+    <span class="kicker">Báo cáo kiểm toán &amp; đặc tả tín hiệu dữ liệu · Nhóm I (t = 0, Model-Free, 550 mẫu CIFAR-10)</span>
+    <h1>Kiểm Toán Ma Trận Y Cũ &amp; Thiết Kế Bộ 15 Tín Hiệu Cục Bộ Bảo Đảm Riêng Tư Cho Bộ Chọn Thuật Toán FL Bằng LLM</h1>
+    <p class="subtitle">Đánh giá định lượng rủi ro lộ phân phối nhãn và nhiễu khởi tạo ngẫu nhiên của ma trận Vòng 1 cũ <code>Y = [Y1..Y6]</code> trên toàn bộ <strong>550 mẫu thực nghiệm</strong> (<code>55</code> tổ hợp Non-IID &times; <code>10</code> seed gốc <code>[42..909]</code>, hợp nhất chuẩn từ <code>550 / 550</code> dòng <code>T123-json/session_1..5.jsonl</code> và <code>550 / 550</code> dòng <code>all12_550.jsonl</code>), đồng thời chuẩn hóa bộ <strong>15 tín hiệu dữ liệu cục bộ <code>X_signals</code></strong> tính ngay tại <code>t = 0</code> để dự đoán thuật toán tối ưu trong không gian đủ <strong>12 thuật toán (<code>T1..T6</code>)</strong>.</p>
+  </header>
+
+  <div class="verdict-banner">
+    <strong class="v-head">Kết luận kiểm toán cho đầu vào LLM: KHÔNG nạp nguyên ma trận Y cũ (Y1..Y6 kèm client_label_counts) vào LLM.</strong><br/>
+    Trên <code>5,500</code> silo dữ liệu cục bộ của tập 550 mẫu, bảng đếm <code>client_label_counts</code> và <code>Y3</code> (<code>FedLA</code>) làm lộ trực tiếp <strong><code>587</code> ô ca hiếm đơn lẻ (<code>n_{k,c} = 1</code>)</strong> và <strong><code>1,424</code> ô hiện diện hiếm (<code>1 &le; n_{k,c} &le; 4</code>)</strong>; <code>Y4</code> (<code>FedGBE</code>) chứa tới <strong><code>64.04%</code> phương sai là nhiễu trọng số ngẫu nhiên <code>w_0</code></strong> (<code>SNR = 0.56</code>); cả 6 hàng <code>Y1..Y6</code> đều mù trước 4 phép biến đổi miền ảnh (<code>F = 0.0</code> đến <code>0.0821</code>, phân loại chỉ đạt <code>32.73%</code>). Hệ thống thay đầu vào LLM bằng <strong>15 tín hiệu riêng tư <code>X_signals</code> tại <code>t = 0</code></strong> (sai số hoán vị tên lớp bằng <strong><code>0.0</code></strong>, nhận diện 55 tổ hợp đạt <strong><code>99.45%</code></strong>), trong khi vẫn giữ nguyên đủ <strong>12 thuật toán (<code>1..12</code> qua <code>T1..T6</code>)</strong> ở không gian ứng viên và nhãn mục tiêu <code>A_mean</code>.
+  </div>
+
+  <div class="skew-legend">
+    <strong>4 Nhánh Tín Hiệu X_signals (t = 0) &amp; Mở Rộng Luồng:</strong>
+    <span class="skew-pill" style="background:var(--bg-qty);color:var(--c-qty);"><span class="dot" style="background:var(--c-qty);"></span>1A. Quy mô &amp; Trùng lặp (2)</span>
+    <span class="skew-pill" style="background:var(--bg-label);color:var(--c-label);"><span class="dot" style="background:var(--c-label);"></span>1B. Hình dạng Nhãn &amp; Phác thảo Haar (5)</span>
+    <span class="skew-pill" style="background:var(--bg-feat);color:var(--c-feat);"><span class="dot" style="background:var(--c-feat);"></span>1C. Hình học Miền ảnh P_k(X) (7)</span>
+    <span class="skew-pill" style="background:var(--bg-qual);color:var(--c-qual);"><span class="dot" style="background:var(--c-qual);"></span>1D. Nhất quán Nhãn k-NN P_k(X,Y) (1)</span>
+    <span class="skew-pill" style="background:var(--bg-time);color:var(--c-time);"><span class="dot" style="background:var(--c-time);"></span>1E. Độ trôi Luồng Thời gian (Mở rộng)</span>
+  </div>
+
+  <nav class="toc-box" aria-label="Mục lục">
+    <div class="toc-title">Mục Lục Báo Cáo</div>
+    <ol class="toc-grid">
+      <li><a href="#phan-1">Phần 1. Kiểm toán ma trận Y cũ &amp; Kiến trúc tách bạch 12 thuật toán</a></li>
+      <li><a href="#phan-2">Phần 2. Giải phẫu 15 tín hiệu X_signals (1A..1D) &amp; 2 nâng cấp phá điểm mù</a></li>
+      <li><a href="#phan-3">Phần 3. Bảng đặc tả DP, thống kê ANOVA 550 mẫu &amp; Biểu đồ đối chiếu</a></li>
+      <li><a href="#phan-4">Phần 4. Kết quả Validation 550 Seed, Bảng xếp hạng 12 thuật toán &amp; Schema</a></li>
+      <li><a href="#phan-5">Phần 5. Bộ mô phỏng tương tác 6 kịch bản &amp; Code Python chuẩn hóa</a></li>
+      <li><a href="#phan-6">Phần 6. Nguyên tắc thiết kế chốt &amp; Nguồn tài liệu học thuật</a></li>
+    </ol>
+  </nav>
+
+  <!-- ==================== PHẦN 1 ==================== -->
+  <section id="phan-1">
+    <h2>Phần 1. Kiểm toán ma trận Y cũ (Y1..Y6) &amp; Kiến trúc tách bạch cho LLM</h2>
+    <p>Để LLM chọn đúng thuật toán gộp trước khi chạy huấn luyện liên kết, bộ đặc trưng đầu vào phải phản ánh trung thực cấu trúc dữ liệu cục bộ <code>D_k = {(x_i, y_i)}</code> mà không vi phạm nguyên tắc bảo mật của Học Liên Kết. Phép kiểm toán định lượng trên toàn bộ <strong>550 mẫu</strong> trong <code>result/signal_validation_550.json</code> chỉ rõ lý do loại bỏ hoặc kế thừa từng thành phần của ma trận Vòng 1 cũ:</p>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Thành phần cũ</th>
+            <th>Thuật toán</th>
+            <th>Ở t = 0?</th>
+            <th>Riêng tư?</th>
+            <th>ANOVA F (11 cách chia)</th>
+            <th>ANOVA F (4 biến đổi ảnh)</th>
+            <th>Bằng chứng thực nghiệm trên 550 mẫu (5,500 silo client)</th>
+            <th>Quyết định</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>client_label_counts</code> (<code>s_k</code>)</td>
+            <td>Meta / <code>FedLA</code></td>
+            <td>Có</td>
+            <td><span class="badge b-bad">Vi phạm</span></td>
+            <td>Trực tiếp</td>
+            <td><code>0.0000</code></td>
+            <td>Lộ <code>100%</code> (<code>275/275</code>) phép thử hoán vị tên lớp; phơi bày <strong><code>587</code> ô <code>n_{k,c}=1</code></strong>, <strong><code>1,424</code> ô hiếm <code>1..4</code></strong> (<code>44.2%</code> số mẫu) và việc máy nào nắm riêng lớp hiếm.</td>
+            <td><span class="badge b-bad">Loại bỏ</span></td>
+          </tr>
+          <tr>
+            <td><code>Y1</code> (<code>d_k</code> L1 discrepancy)</td>
+            <td><code>FedDisco</code></td>
+            <td>Có</td>
+            <td><span class="badge b-unlbl">An toàn</span></td>
+            <td><code>2619.37</code></td>
+            <td><code>0.0000</code> (<code>p=1.0</code>)</td>
+            <td>Bất biến hoán vị tên lớp, nhiễu seed thấp (<code>0.66%</code>), nhưng mù tuyệt đối trước 4 phép biến đổi ảnh và bị lừa bởi nhiễu lật nhãn.</td>
+            <td>Thay bằng <code>HD_uniform</code> + <code>1B</code></td>
+          </tr>
+          <tr>
+            <td><code>Y2</code> (<code>S_k</code> Shannon entropy)</td>
+            <td><code>FedImp</code></td>
+            <td>Có</td>
+            <td><span class="badge b-unlbl">An toàn</span></td>
+            <td><code>1037.26</code></td>
+            <td><code>0.0000</code> (<code>p=1.0</code>)</td>
+            <td>An toàn riêng tư, đại diện tốt cho độ đa dạng nhãn cục bộ, nhưng mù miền ảnh và bị kéo lên cao giả <code>0.99954</code> khi lật 30% nhãn.</td>
+            <td><span class="badge b-unlbl">Giữ ở 1B</span> (<code>S_entropy</code>)</td>
+          </tr>
+          <tr>
+            <td><code>Y3</code> (<code>W(c_k)</code> label share)</td>
+            <td><code>FedLA</code></td>
+            <td>Có</td>
+            <td><span class="badge b-bad">Vi phạm</span></td>
+            <td><code>0.80</code> (mean)<br/><code>1016.35</code> (std)</td>
+            <td><code>0.0000</code> (<code>p=1.0</code>)</td>
+            <td>Bắt buộc client gửi trần <code>s_k</code> lên server; trung bình <code>mean(Y3) = 1.000000</code> cố định ở mọi mẫu có đủ 10 lớp toàn cục.</td>
+            <td><span class="badge b-bad">Loại bỏ</span> (thay bởi <code>1B-5</code>)</td>
+          </tr>
+          <tr>
+            <td><code>Y4</code> (<code>&eta;_k</code> trên <code>w_0</code>)</td>
+            <td><code>FedGBE</code></td>
+            <td>Không</td>
+            <td><span class="badge b-unlbl">An toàn</span></td>
+            <td><code>27.56</code></td>
+            <td><code>0.0026</code> (<code>p=0.9998</code>)</td>
+            <td>Đo trên trọng số ngẫu nhiên <code>w_0</code> chưa học: <strong><code>64.04%</code> tổng phương sai là nhiễu seed</strong> (<code>SNR = 0.56</code>), độ lệch xoay ảnh chỉ <code>0.00056</code>.</td>
+            <td><span class="badge b-bad">Loại bỏ</span></td>
+          </tr>
+          <tr>
+            <td><code>Y5</code> (<code>train_loss</code> Vòng 1)</td>
+            <td><code>FedA2W</code></td>
+            <td>Không</td>
+            <td><span class="badge b-unlbl">An toàn</span></td>
+            <td><code>586.17</code></td>
+            <td><code>0.0821</code> (<code>p=0.9698</code>)</td>
+            <td>Cần chạy huấn luyện SGD trên GPU qua Vòng 1, lệ thuộc kiến trúc <code>ResNet-20</code>, <code>lr</code>, <code>epochs</code>, vẫn không tách được 4 biến đổi ảnh.</td>
+            <td><span class="badge b-bad">Loại bỏ</span> (thay bởi <code>1C, 1D</code>)</td>
+          </tr>
+          <tr>
+            <td><code>Y6</code> (<code>||&nabla;F_k(w_0)||_2^2</code>)</td>
+            <td><code>FedAAW</code></td>
+            <td>Không</td>
+            <td><span class="badge b-unlbl">An toàn</span></td>
+            <td><code>480.94</code></td>
+            <td><code>0.0234</code> (<code>p=0.9951</code>)</td>
+            <td>Biến thiên mạnh theo khởi tạo <code>w_0</code> ngay trên dữ liệu IID sạch (<code>CV = 0.2209</code>, gấp <code>387</code> lần <code>mu_luminance</code>), mù góc xoay <code>90&deg;/180&deg;/270&deg;</code>.</td>
+            <td><span class="badge b-bad">Loại bỏ</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="callout-grid">
+      <div class="callout-card" style="border-top-color:var(--c-label);">
+        <strong>1. Đầu vào LLM: Chỉ nhận X_signals ở t = 0</strong><br/>
+        Trích xuất trực tiếp trên tập huấn luyện cục bộ sau biến đổi <code>(tr_imgs, tr_lbls)</code> trước khi khởi tạo mạng nơ-ron. Không lộ <code>s_k</code>, không bị nhiễu bởi <code>w_0</code> hay siêu tham số SGD.
+      </div>
+      <div class="callout-card" style="border-top-color:var(--c-feat);">
+        <strong>2. Không gian ứng viên: Giữ đủ 12 thuật toán</strong><br/>
+        LLM được quyền chọn trong trọn bộ <strong>12 thuật toán (<code>1..12</code> thuộc <code>T1..T6</code>)</strong>. Nhóm <code>T4, T5, T6</code> tính hình học trọng số tại server sau SGD nên không gửi tín hiệu đầu vào ở <code>t = 0</code>.
+      </div>
+      <div class="callout-card" style="border-top-color:var(--c-qty);">
+        <strong>3. Nhãn học ánh xạ: Vector A_mean 12 chiều</strong><br/>
+        Tập 550 mẫu cung cấp mô tả cơ chế của cả 12 thuật toán cùng độ chính xác hội tụ thực tế <code>A_mean = [A_1..A_12]</code>; riêng nhóm <code>T4..T6</code> thắng tuyệt đối ở <strong><code>219 / 550</code> mẫu (<code>39.82%</code>)</strong>.
+      </div>
+    </div>
+
+    <div class="visual-box">
+      <div class="visual-title">VISUAL 1: Kiến trúc tách bạch Đầu vào tín hiệu riêng tư X_signals (t = 0) và Không gian lựa chọn 12 thuật toán (T1..T6)</div>
+      <div class="visual-svg-wrap">
+        <svg viewBox="0 0 920 356" style="width:100%;height:auto;display:block;" role="img" aria-label="Kiến trúc tách bạch đầu vào X_signals tại t=0 và không gian lựa chọn 12 thuật toán T1..T6 cho LLM">
+          <!-- Left Box: Client Local Silo -->
+          <rect x="10" y="24" width="248" height="308" rx="11" fill="#EFF6FF" stroke="#1E3A8A" stroke-width="2"/>
+          <text x="134" y="48" text-anchor="middle" font-size="12" font-weight="800" fill="#1E3A8A">TẠI MỖI CLIENT k (THỜI ĐIỂM t = 0)</text>
+          <text x="134" y="66" text-anchor="middle" font-size="10.4" fill="#334155">Dữ liệu cục bộ D_k = {(x_i, y_i)}, i = 1..n_k</text>
+          <line x1="24" y1="77" x2="244" y2="77" stroke="#CBD5E1" stroke-width="1.2"/>
+
+          <rect x="22" y="88" width="224" height="44" rx="7" fill="#F5F3FF" stroke="#7C3AED" stroke-width="1.3"/>
+          <text x="32" y="106" font-size="10.4" font-weight="800" fill="#6D28D9">1A. Quy mô &amp; Trùng lặp (2 vô hướng)</text>
+          <text x="32" y="122" font-size="9.8" fill="#1E293B">log_n_eff, r_dup (MeanHash 8x8, không nhãn)</text>
+
+          <rect x="22" y="140" width="224" height="52" rx="7" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.3"/>
+          <text x="32" y="158" font-size="10.4" font-weight="800" fill="#1D4ED8">1B. Hình dạng Nhãn &amp; Haar Q (5 tín hiệu)</text>
+          <text x="32" y="173" font-size="9.7" fill="#1E293B">S_entropy, HD_uniform, m_missing_tau5,</text>
+          <text x="32" y="186" font-size="9.7" fill="#1E293B">log_IR_capped, label_peer_align (ẩn s_k 100%)</text>
+
+          <rect x="22" y="200" width="224" height="58" rx="7" fill="#F0FDFA" stroke="#0D9488" stroke-width="1.3"/>
+          <text x="32" y="218" font-size="10.4" font-weight="800" fill="#0F766E">1C. Hình học Miền ảnh P_k(X) (7 tín hiệu)</text>
+          <text x="32" y="233" font-size="9.7" fill="#1E293B">mu_lum, sigma_con, r_clip_sat, r_hf_noise,</text>
+          <text x="32" y="247" font-size="9.7" fill="#1E293B">edge_anisotropy, vendi_div, feat_mmd_peer</text>
+
+          <rect x="22" y="266" width="224" height="52" rx="7" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.3"/>
+          <text x="32" y="284" font-size="10.4" font-weight="800" fill="#B91C1C">1D. Độ trơn Nhãn k-NN P_k(X,Y) (1 tín hiệu)</text>
+          <text x="32" y="299" font-size="9.7" fill="#1E293B">r_knn_disagree (k = 5 trên 20-D chuẩn hóa)</text>
+          <text x="32" y="312" font-size="9.4" font-weight="700" fill="#15803D">✓ Sai số hoán vị tên lớp: 0.0 tuyệt đối</text>
+
+          <!-- Arrow Client -> LLM -->
+          <line x1="258" y1="178" x2="306" y2="178" stroke="#1E3A8A" stroke-width="2.2"/>
+          <polygon points="306,178 297,172 297,184" fill="#1E3A8A"/>
+          <text x="282" y="166" text-anchor="middle" font-size="9.5" font-weight="800" fill="#1E3A8A">t = 0</text>
+
+          <!-- Center Box: LLM Selector -->
+          <rect x="308" y="48" width="266" height="260" rx="12" fill="#FAFBFD" stroke="#2563EB" stroke-width="2"/>
+          <rect x="308" y="48" width="266" height="34" rx="12" fill="#1E3A8A"/>
+          <text x="441" y="70" text-anchor="middle" font-size="11.6" font-weight="800" fill="#FFFFFF">BỘ CHỌN THUẬT TOÁN LLM</text>
+
+          <text x="322" y="102" font-size="10.5" font-weight="800" fill="#0F172A">Đầu vào duy nhất của bài toán truy vấn:</text>
+          <text x="322" y="119" font-size="10" fill="#334155">• Ma trận X_signals [15 x 10] &amp; X_summary</text>
+          <text x="322" y="135" font-size="10" fill="#15803D" font-weight="700">• 0 client_label_counts · 0 Y_t123 cũ</text>
+          <text x="322" y="151" font-size="10" fill="#15803D" font-weight="700">• Không cần khởi tạo w_0 hay chạy GPU SGD</text>
+
+          <line x1="322" y1="163" x2="560" y2="163" stroke="#CBD5E1" stroke-width="1"/>
+          <text x="322" y="181" font-size="10.5" font-weight="800" fill="#0F172A">Tri thức hệ thống &amp; Few-shot 550 mẫu:</text>
+          <text x="322" y="198" font-size="10" fill="#334155">• Cơ chế gộp toán học của đủ 12 thuật toán</text>
+          <text x="322" y="214" font-size="10" fill="#334155">• Tương ứng [X_summary | A_mean(1..12)]</text>
+          <text x="322" y="230" font-size="10" fill="#1D4ED8" font-weight="700">• R² dự đoán 12 thuật toán: 0.8268 (vs 0.6719)</text>
+
+          <rect x="322" y="245" width="238" height="48" rx="8" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.2"/>
+          <text x="441" y="264" text-anchor="middle" font-size="10.2" font-weight="800" fill="#1E3A8A">Đầu ra JSON được kiểm chứng:</text>
+          <text x="441" y="281" text-anchor="middle" font-size="10" fill="#334155">selected_algo_id ∈ {1..12} + phân tích cơ chế</text>
+
+          <!-- Arrow LLM -> 12 Algorithms -->
+          <line x1="574" y1="178" x2="620" y2="178" stroke="#1E3A8A" stroke-width="2.2"/>
+          <polygon points="620,178 611,172 611,184" fill="#1E3A8A"/>
+
+          <!-- Right Box: 12 Candidate Algorithms -->
+          <rect x="622" y="16" width="288" height="324" rx="11" fill="#FFFFFF" stroke="#0F766E" stroke-width="2"/>
+          <rect x="622" y="16" width="288" height="32" rx="11" fill="#0F766E"/>
+          <text x="766" y="37" text-anchor="middle" font-size="11.4" font-weight="800" fill="#FFFFFF">KHÔNG GIAN ỨNG VIÊN: 12 THUẬT TOÁN</text>
+
+          <rect x="634" y="58" width="264" height="114" rx="8" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.2"/>
+          <text x="644" y="76" font-size="10.4" font-weight="800" fill="#1D4ED8">Nhánh T1..T3 (Thắng 330/550 mẫu = 60.00%)</text>
+          <text x="644" y="94" font-size="9.9" fill="#1E293B">• T1 Nhãn: 1. FedDisco (61) | 2. FedImp (48)</text>
+          <text x="692" y="109" font-size="9.9" fill="#1E293B">3. FedLA (46)</text>
+          <text x="644" y="126" font-size="9.9" fill="#1E293B">• T2 Loss: 4. FedGBE (37) | 5. FedA2W (57, TB #1)</text>
+          <text x="644" y="143" font-size="9.9" fill="#1E293B">• T3 Grad: 6. FedAAW (82 trận thắng, Top-1 #2)</text>
+          <text x="644" y="161" font-size="9.4" font-weight="700" fill="#1E3A8A">Oracle riêng T1..T3: 59.16%</text>
+
+          <rect x="634" y="182" width="264" height="146" rx="8" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1.2"/>
+          <text x="644" y="200" font-size="10.4" font-weight="800" fill="#0F766E">Nhánh T4..T6 (Thắng 219/550 mẫu = 39.82%)</text>
+          <text x="644" y="216" font-size="9.4" fill="#475569">(Tính hình học mô hình tại Server sau SGD cục bộ)</text>
+          <text x="644" y="234" font-size="9.9" fill="#1E293B">• T4 Align: 7. FedAWARE (9, #1 Pathological)</text>
+          <text x="692" y="249" font-size="9.9" fill="#1E293B">8. FedAWA (46, TB #2) | 9. FedMGDA+ (6)</text>
+          <text x="644" y="266" font-size="9.9" fill="#1E293B">• T5 Cloud: 10. RegSimAgg (90 trận thắng, #1!)</text>
+          <text x="694" y="281" font-size="9.9" fill="#1E293B">11. FedCW (10)</text>
+          <text x="644" y="298" font-size="9.9" fill="#1E293B">• T6 Layer: 12. ShapFed-WA (58 trận thắng)</text>
+          <text x="644" y="317" font-size="9.5" font-weight="800" fill="#15803D">Oracle gộp đủ 12 thuật toán: 59.95% (+4.45%)</text>
+        </svg>
+      </div>
+      <p class="visual-caption"><strong>Nguyên lý kiến trúc:</strong> Nhóm <code>T4, T5, T6</code> không phát sinh tín hiệu dữ liệu đầu vào tại <code>t = 0</code> vì chúng đo khoảng cách hoặc góc giữa các vector trọng số trên server sau khi client huấn luyện xong. Tuy vậy, hiệu năng hội tụ của chúng phụ thuộc trực tiếp vào cấu trúc Non-IID ban đầu (ví dụ <code>RegSimAgg</code> thắng áp đảo trên <code>balanced_iid</code>, <code>log_normal_quantity</code>, <code>fds_embedding</code> và <code>heterogeneous_label_noise</code>), nên LLM học trực tiếp ánh xạ từ <code>X_signals</code> sang cả 12 phần tử của <code>A_mean</code>.</p>
+    </div>
+  </section>
+
+  <!-- ==================== PHẦN 2 ==================== -->
+  <section id="phan-2">
+    <h2>Phần 2. Giải phẫu Toán học 15 Tín hiệu X_signals (1A..1D) &amp; 2 Nâng cấp Phá Điểm Mù</h2>
+    <p>Mô-đun <code>llm_selector/client_signals.py</code> chuẩn hóa danh mục <code>CLIENT_SIGNAL_SPECS</code> gồm <strong>15 tín hiệu vô hướng trên mỗi client</strong> (ma trận <code>[15 x K]</code>), trong đó <strong>9 tín hiệu không dùng nhãn</strong> và <strong>6 tín hiệu có nhãn đạt bất biến hoán vị tên lớp tuyệt đối</strong>:</p>
+
+    <!-- 1A -->
+    <div class="group-card" style="border-top-color:var(--c-qty);">
+      <h3>
+        <span style="color:var(--c-qty);">Phân nhóm 1A: Quy mô Mẫu Hiệu Dụng &amp; Tỷ Lệ Trùng Lặp (2 tín hiệu: 1A-1, 1A-2)</span>
+        <span><span class="badge b-unlbl">Không cần nhãn Y</span> <span class="badge b-qty">log_n_eff · r_dup</span></span>
+      </h3>
+      <p><strong>Ý nghĩa vật lý:</strong> Số dòng dữ liệu thô <code>n_k</code> dễ bị thổi phồng khi thiết bị ghi lặp khung hình hoặc nhân bản ảnh ảo. Mỗi client gộp trung bình không gian về lưới xám <code>8x8</code> (<code>F.avg_pool2d</code>), sinh mã băm cảm nhận 64-bit <code>MeanHash_8x8</code> để đếm số mẫu phân biệt thực tế <code>n_{eff,k}</code> rồi chuẩn hóa logarit theo mốc tham chiếu công khai <code>5,000</code> mẫu:</p>
+      <div class="formula-bar">
+        (1A-1) <b>log_n_eff<sub>k</sub></b> = ln(1 + n<sub>eff,k</sub>) / ln(1 + 5000), &nbsp; n<sub>eff,k</sub> = |unique(MeanHash<sub>8&times;8</sub>(X<sub>k</sub>))| &nbsp;&nbsp;|&nbsp;&nbsp;
+        (1A-2) <b>r_dup<sub>k</sub></b> = 1 &minus; (n<sub>eff,k</sub> / n<sub>k</sub>) &isin; [0, 1]
+      </div>
+      <div class="two-col-list">
+        <div class="mini-box rec-box">
+          <strong>Khả năng phân tách thực tế trên 550 mẫu:</strong>
+          <ul>
+            <li>Đạt <code>F_{11-part} = 1582.88</code> (trung bình) và <code>1732.92</code> (độ lệch chuẩn liên client).</li>
+            <li>Bắt tức thì các máy cực nhỏ <code>n_k = 32</code> trong <code>left_tail_overfit</code> (<code>log_n_eff</code> tụt xuống <code>0.4105</code> so với <code>0.9734</code> ở <code>balanced_iid</code>) và tách rõ <code>log_normal_quantity</code>, <code>coupled_qty_label</code>, <code>classwise_dirichlet</code>.</li>
+          </ul>
+        </div>
+        <div class="mini-box priv-box">
+          <strong>Độ nhạy DP &amp; Bảo mật:</strong>
+          <ul>
+            <li>Thêm hoặc bớt 1 ảnh chỉ làm đổi tối đa 2 nhóm băm nên <code>&Delta;_1(n_{eff,k}) &le; 2</code> và <code>&Delta;_1(r_{dup,k}) &le; 2 / n_k</code>.</li>
+            <li>Ở <code>n_k = 4,000</code>, độ nhạy của <code>log_n_eff</code> chỉ bằng <code>5.9 &times; 10^{-5}</code>, hoàn toàn không lộ điểm ảnh hay nhãn.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- 1B -->
+    <div class="group-card" style="border-top-color:var(--c-label);">
+      <h3>
+        <span style="color:var(--c-label);">Phân nhóm 1B: Hình dạng Nhãn Bất Biến Hoán Vị &amp; Tương Đồng Trực Giao Haar (5 tín hiệu: 1B-1..1B-5)</span>
+        <span><span class="badge b-needl">Giữ s_k nội bộ · Ngưỡng &tau; = 5</span> <span class="badge b-lbl">F = 4,632.74</span></span>
+      </h3>
+      <p><strong>Ý nghĩa vật lý &amp; Bảo vệ ca hiếm:</strong> Client giữ kín vector đếm lớp <code>s_k</code> trong bộ nhớ riêng, sắp xếp tăng dần để khử sai số dấu phẩy động, và áp dụng ngưỡng an toàn <code>&tau; = 5</code> mẫu trước khi báo khuyết lớp hoặc tính tỷ số mất cân bằng nội bộ. Để đo xem các client đang trùng lớp đa số hay bù trừ cho nhau mà không lộ tên lớp, các client nhân vector độ lệch nhãn với ma trận trực giao ngẫu nhiên Haar <code>Q &isin; O(C)</code> sinh từ khóa bí mật riêng giữa các client:</p>
+      <div class="formula-bar">
+        (1B-1) <b>S_entropy<sub>k</sub></b> = &minus;(1 / ln C) &Sigma;<sub>q&gt;0</sub> q<sub>k,c</sub> ln q<sub>k,c</sub> &nbsp;&nbsp;|&nbsp;&nbsp;
+        (1B-2) <b>HD_uniform<sub>k</sub></b> = (1 / &radic;2) ||&radic;q<sub>k</sub> &minus; &radic;u||<sub>2</sub>, &nbsp; u = (1/C)<b>1</b><sub>C</sub><br/>
+        (1B-3) <b>m_missing_tau5<sub>k</sub></b> = (1/C) &Sigma;<sub>c=1..C</sub> &#x1D540;[n<sub>k,c</sub> &lt; 5] &nbsp;&nbsp;|&nbsp;&nbsp;
+        (1B-4) <b>log_IR_capped<sub>k</sub></b> = (1/6) min( ln(max<sub>n&ge;5</sub> n<sub>k,c</sub> / min<sub>n&ge;5</sub> n<sub>k,c</sub>), 6.0 )<br/>
+        (1B-5) <b>label_peer_align<sub>k</sub></b> = (1 / (K&minus;1)) &Sigma;<sub>j&ne;k</sub> cos(q&#771;<sub>k</sub>, q&#771;<sub>j</sub>), &nbsp; với <b>q&#771;<sub>k</sub> = Q(q<sub>k</sub> &minus; u)</b>, &nbsp; Q &isin; O(C) Haar bí mật phía client
+      </div>
+      <div class="two-col-list">
+        <div class="mini-box rec-box">
+          <strong>Nâng cấp trọng tâm 1 (Phá điểm mù liên máy đạt 100.00%):</strong>
+          <ul>
+            <li>Nếu chỉ nhìn 4 vô hướng đầu, một máy có 2 lớp trong <code>majority_skew</code> trông giống hệt một máy có 2 lớp trong <code>pathological_k2</code>.</li>
+            <li>Nhờ <code>Q^T Q = I_C</code>, <code>label_peer_align</code> giữ nguyên góc thật giữa các máy và đạt <strong><code>F_{11-part} = 4632.74</code></strong>: tách sạch <code>pathological_k2</code> (đồng đều <code>&minus;0.1111 &plusmn; 0.0007</code>), <code>majority_skew</code> (nhóm 70% máy trùng lớp vọt lên <code>+0.3334</code>, nhóm 30% ở <code>&minus;0.5554</code>) và <code>rare_class_isolated</code> (máy giữ lớp hiếm ở <code>&minus;0.6044</code>, 8 máy phổ biến ở <code>+0.6288</code>).</li>
+          </ul>
+        </div>
+        <div class="mini-box priv-box">
+          <strong>Chứng minh bảo mật tuyệt đối trên 550 mẫu:</strong>
+          <ul>
+            <li>Ngưỡng <code>&tau; = 5</code> che chắn <strong><code>100.0%</code> (<code>1,424 / 1,424</code>)</strong> ô hiện diện hiếm <code>1 &le; n_{k,c} &le; 4</code> và giữ độ nhạy <code>&Delta;_1(log_IR_capped) &le; ln(6/5)/6 &approx; 0.0304</code>.</li>
+            <li>Vì server không biết <code>Q &isin; O(C)</code> (Mezzadri, 2007), mọi hoán vị tên lớp <code>P &isin; O(C)</code> cho cùng phân phối Haar <code>QP^T</code>: lượng thông tin tương hỗ về tên lớp bằng <code>0</code> và độ nhạy <code>&Delta;_2(q&#771;_k) = &radic;2 / n_k</code>.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- 1C -->
+    <div class="group-card" style="border-top-color:var(--c-feat);">
+      <h3>
+        <span style="color:var(--c-feat);">Phân nhóm 1C: Đặc trưng Vật lý &amp; Hình học Miền ảnh P<sub>k</sub>(X) (7 tín hiệu: 1C-1..1C-7)</span>
+        <span><span class="badge b-unlbl">100% Không cần nhãn</span> <span class="badge b-feat">Tách 4 biến đổi ảnh: 100.00%</span></span>
+      </h3>
+      <p><strong>Ý nghĩa vật lý:</strong> Bắt toàn bộ biến dạng quang học, nhiễu cảm biến, xoay hình học và co cụm kiểu hình ngay trên tensor ảnh <code>X_k &isin; [0, 1]</code> mà toàn bộ các chỉ số dựa trên nhãn (<code>Y1, Y2, Y3</code>) đều bỏ sót:</p>
+      <div class="formula-bar">
+        (1C-1) <b>mu_luminance</b> = E[X<sub>k</sub>] &nbsp;|&nbsp;
+        (1C-2) <b>sigma_contrast</b> = Std[X<sub>k</sub>] &nbsp;|&nbsp;
+        (1C-3) <b>r_clip_sat</b> = E[&#x1D540;[X<sub>k</sub> &le; 0.01 &or; X<sub>k</sub> &ge; 0.99]]<br/>
+        (1C-4) <b>r_hf_noise</b> = min( 0.5(E[dx<sup>2</sup>] + E[dy<sup>2</sup>]) / (Var(X<sub>k</sub>) + 10<sup>&minus;8</sup>), 2.0 ) &nbsp;|&nbsp;
+        (1C-5) <b>edge_anisotropy</b> = (E[dx<sup>2</sup>] &minus; E[dy<sup>2</sup>]) / (E[dx<sup>2</sup>] + E[dy<sup>2</sup>] + 10<sup>&minus;8</sup>)<br/>
+        (1C-6) <b>vendi_diversity</b> = ln(VS<sub>k</sub>) / ln(20) trên ma trận Gram 20&times;20 &nbsp;|&nbsp;
+        (1C-7) <b>feat_mmd_peer</b> = (1 / (K&minus;1)) &Sigma;<sub>j&ne;k</sub> ||&psi;<sub>k</sub> &minus; &psi;<sub>j</sub>||<sub>2</sub> (&psi;<sub>k</sub> &isin; R<sup>32</sup>)
+      </div>
+      <div class="two-col-list">
+        <div class="mini-box rec-box">
+          <strong>Nâng cấp trọng tâm 2 (Phá điểm mù xoay 90&deg; vs 270&deg; đạt 100.00%):</strong>
+          <ul>
+            <li>Bản phác thảo cũ chỉ lấy trung bình nửa trên/dưới (<code>f_top, f_bot</code>) nên lẫn góc xoay <code>90&deg;</code> và <code>270&deg;</code>.</li>
+            <li><code>edge_anisotropy</code> đảo dấu tức thì giữa <code>0&deg;/180&deg;</code> (<code>&minus;0.0711 / &minus;0.0771</code>) và <code>90&deg;/270&deg;</code> (<code>+0.0703 / +0.0752</code>). Kết hợp bộ mô tả <strong>20 chiều chia <code>2x2</code> góc phần tư</strong> (<code>TL, TR, BL, BR, CTR, STD, RMS_dx, RMS_dy</code>) chiếu qua <code>DP-RFF</code> 32 chiều, khoảng cách <code>||&psi;_{90} &minus; &psi;_{270}||_2</code> đạt <strong><code>0.1211</code></strong> (gấp <strong><code>6.28</code> lần</strong> nền cùng góc <code>0.0193</code>), phân loại đủ 4 góc <code>0&deg;, 90&deg;, 180&deg;, 270&deg;</code> đạt <strong><code>100.00%</code></strong>!</li>
+          </ul>
+        </div>
+        <div class="mini-box priv-box">
+          <strong>Độ nhạy DP chặt &amp; Độ phân giải biến đổi ảnh:</strong>
+          <ul>
+            <li><code>r_hf_noise</code> đạt <strong><code>F_{4-img} = 47,290.87</code></strong> (<code>SNR = 606.5</code>) cho nhiễu Gaussian; <code>r_clip_sat</code> đạt <strong><code>F_{4-img} = 4,587.29</code></strong> cho cắt biên sáng/tương phản.</li>
+            <li>Trên <code>fds_embedding</code>, <code>feat_mmd_peer</code> tăng vọt <strong><code>15.8</code> lần</strong> (<code>0.0192 &rarr; 0.3035</code>) với cận độ nhạy tuyệt đối <code>&Delta;_2(&psi;_k) = 2 / n_k</code> (Balog et al., ICML 2018).</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- 1D & 1E -->
+    <div class="group-card" style="border-top-color:var(--c-qual);">
+      <h3>
+        <span style="color:var(--c-qual);">Phân nhóm 1D: Độ Nhất Quán Nhãn Láng Giềng P<sub>k</sub>(X, Y) (1 tín hiệu: 1D-1) &amp; Mở rộng 1E</span>
+        <span><span class="badge b-qual">ROC-AUC = 1.0000 bắt máy nhiễu nhãn!</span> <span class="badge b-needl">r_knn_disagree</span></span>
+      </h3>
+      <p><strong>Ý nghĩa vật lý:</strong> Khi 30% nhãn trên 40% số máy bị lật ngẫu nhiên (<code>heterogeneous_label_noise</code>), histogram nhãn được san phẳng làm <code>S_entropy = 0.99954</code> (trông y hệt máy IID sạch <code>0.99957</code>). Để phá bẫy giả IID này ngay tại <code>t = 0</code> mà không cần mô hình, client lấy tối đa <code>n_s = 1,000</code> mẫu đại diện tất định (<code>np.linspace</code>), chuẩn hóa z-score trên không gian mô tả 20 chiều và kiểm tra tỷ lệ bất đồng nhãn với <code>k = 5</code> láng giềng cosine gần nhất:</p>
+      <div class="formula-bar">
+        (1D-1) <b>r_knn_disagree<sub>k</sub></b> = (1 / n<sub>s</sub>) &Sigma;<sub>i=1..n<sub>s</sub></sub> (1 / k) &Sigma;<sub>j &isin; N<sub>k</sub>(&phi;(x<sub>i</sub>))</sub> &#x1D540;[y<sub>j</sub> &ne; y<sub>i</sub>] &isin; [0, 1] &nbsp; (với k = 5, &Delta;<sub>1</sub> &le; 2(r<sub>max</sub> + 1) / n<sub>k</sub>)
+      </div>
+      <div class="two-col-list">
+        <div class="mini-box rec-box">
+          <strong>Kiểm chứng thực tế trên 550 mẫu:</strong>
+          <ul>
+            <li>Vì phép đo chỉ xét quan hệ bằng/khác <code>y_j &ne; y_i</code> nội bộ, sai số khi hoán vị tên lớp bằng <strong><code>0.0</code> tuyệt đối</strong>.</li>
+            <li>Trên <code>balanced_iid</code>, các máy bị lật nhãn có <code>r_knn_disagree</code> vọt lên <code>0.8377</code> (so với <code>0.7543</code> ở các máy sạch cùng tổ hợp), đạt <strong><code>ROC-AUC = 1.0000</code></strong> ở cấp client và <strong><code>99.09%</code></strong> khi phân biệt <code>heterogeneous_label_noise</code> với <code>identity</code> trên toàn bộ 11 cách chia!</li>
+          </ul>
+        </div>
+        <div class="mini-box" style="background:var(--bg-time);border-color:#FDE68A;">
+          <strong>Ghi chú mở rộng Nhánh 1E cho Dữ liệu Luồng (Streaming FL):</strong>
+          <ul>
+            <li>Tập 550 mẫu CIFAR-10 là dữ liệu phân hoạch tĩnh nên dùng gọn 15 tín hiệu <code>1A..1D</code>.</li>
+            <li>Khi chạy FL dữ liệu luồng đổi theo vòng <code>t</code>, client chỉ cần lưu bộ phác thảo <code>(q&#771;_k^{t-1}, &psi;_k^{t-1})</code> của chính mình để báo thêm độ trôi tự thân <code>&delta;_Y^t, &delta;_X^t</code> (<code>4..6 Bytes</code>).</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- VISUAL 2 -->
+    <div class="visual-box">
+      <div class="visual-title">VISUAL 2: Đối chiếu Hồ sơ Chữ ký Thực Nghiệm (Số liệu thật từ 550 mẫu) trên 4 Kịch bản Dễ Nhầm Nhất</div>
+      <div class="visual-svg-wrap">
+        <svg viewBox="0 0 900 282" style="width:100%;height:auto;display:block;" role="img" aria-label="Đối chiếu hồ sơ chữ ký thực nghiệm trên 4 kịch bản từ tập 550 mẫu">
+          <!-- Card 1: Balanced IID -->
+          <rect x="8" y="10" width="212" height="262" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+          <rect x="8" y="10" width="212" height="32" rx="10" fill="#E2E8F0"/>
+          <text x="114" y="30" text-anchor="middle" font-size="11" font-weight="800" fill="#1E293B">1. Balanced IID (Identity)</text>
+          <text x="20" y="60" font-size="10.1" fill="#334155">S_entropy (1B) : <tspan font-weight="800" fill="#2563EB">0.9996</tspan></text>
+          <rect x="20" y="66" width="188" height="7" rx="3.5" fill="#DBEAFE"/><rect x="20" y="66" width="187" height="7" rx="3.5" fill="#2563EB"/>
+          <text x="20" y="92" font-size="10.1" fill="#334155">label_peer_align : <tspan font-weight="800" fill="#15803D">&minus;0.10 &plusmn; 0.02</tspan></text>
+          <rect x="20" y="98" width="188" height="7" rx="3.5" fill="#DCFCE7"/><rect x="20" y="98" width="84" height="7" rx="3.5" fill="#16A34A"/>
+          <text x="20" y="124" font-size="10.1" fill="#334155">edge_anisotropy : <tspan font-weight="800" fill="#0D9488">&minus;0.071 (0&deg;)</tspan></text>
+          <rect x="20" y="130" width="188" height="7" rx="3.5" fill="#CCFBF1"/><rect x="20" y="130" width="76" height="7" rx="3.5" fill="#0D9488"/>
+          <text x="20" y="156" font-size="10.1" fill="#334155">feat_mmd_peer : <tspan font-weight="800" fill="#0D9488">0.0192 (Thấp)</tspan></text>
+          <rect x="20" y="162" width="188" height="7" rx="3.5" fill="#CCFBF1"/><rect x="20" y="162" width="14" height="7" rx="3.5" fill="#0D9488"/>
+          <text x="20" y="188" font-size="10.1" fill="#334155">r_knn_disagree : <tspan font-weight="800" fill="#15803D">0.7567 (Mốc sạch)</tspan></text>
+          <rect x="20" y="194" width="188" height="7" rx="3.5" fill="#DCFCE7"/><rect x="20" y="194" width="142" height="7" rx="3.5" fill="#16A34A"/>
+          <text x="114" y="226" text-anchor="middle" font-size="10.1" font-weight="800" fill="#15803D">✓ Đồng nhất &amp; Sạch</text>
+          <text x="114" y="246" text-anchor="middle" font-size="9.6" font-weight="700" fill="#475569">Top-1 thực tế: #10 RegSimAgg (67.2%)</text>
+
+          <!-- Card 2: Majority Skew vs Pathological -->
+          <rect x="232" y="10" width="212" height="262" rx="10" fill="#F8FAFC" stroke="#93C5FD" stroke-width="1.5"/>
+          <rect x="232" y="10" width="212" height="32" rx="10" fill="#DBEAFE"/>
+          <text x="338" y="30" text-anchor="middle" font-size="11" font-weight="800" fill="#1D4ED8">2. Majority Skew (70% trùng)</text>
+          <text x="244" y="60" font-size="10.1" fill="#334155">S_entropy (máy lệch) : <tspan font-weight="800" fill="#DC2626">0.3010</tspan></text>
+          <rect x="244" y="66" width="188" height="7" rx="3.5" fill="#FEE2E2"/><rect x="244" y="66" width="56" height="7" rx="3.5" fill="#2563EB"/>
+          <text x="244" y="92" font-size="10.1" fill="#334155">label_peer_align : <tspan font-weight="800" fill="#DC2626">+0.333 / &minus;0.555</tspan></text>
+          <rect x="244" y="98" width="188" height="7" rx="3.5" fill="#FEE2E2"/><rect x="244" y="98" width="160" height="7" rx="3.5" fill="#DC2626"/>
+          <text x="244" y="124" font-size="10.1" fill="#334155">m_missing_tau5 : <tspan font-weight="800" fill="#1D4ED8">0.80 (ở 7 máy)</tspan></text>
+          <rect x="244" y="130" width="188" height="7" rx="3.5" fill="#DBEAFE"/><rect x="244" y="130" width="150" height="7" rx="3.5" fill="#2563EB"/>
+          <text x="244" y="156" font-size="10.1" fill="#334155">feat_mmd_peer : <tspan font-weight="800" fill="#0D9488">0.168 (Lệch vừa)</tspan></text>
+          <rect x="244" y="162" width="188" height="7" rx="3.5" fill="#CCFBF1"/><rect x="244" y="162" width="64" height="7" rx="3.5" fill="#0D9488"/>
+          <text x="244" y="188" font-size="10.1" fill="#334155">r_knn_disagree : <tspan font-weight="800" fill="#15803D">0.338 (2 lớp sạch)</tspan></text>
+          <rect x="244" y="194" width="188" height="7" rx="3.5" fill="#DCFCE7"/><rect x="244" y="194" width="64" height="7" rx="3.5" fill="#16A34A"/>
+          <text x="338" y="226" text-anchor="middle" font-size="10.1" font-weight="800" fill="#1D4ED8">→ Tách 100% khỏi Pathological!</text>
+          <text x="338" y="246" text-anchor="middle" font-size="9.6" font-weight="700" fill="#475569">Top-1 thực tế: #6 FedAAW (71.2%)</text>
+
+          <!-- Card 3: Label Noise on Balanced IID -->
+          <rect x="456" y="10" width="212" height="262" rx="10" fill="#FEF2F2" stroke="#FCA5A5" stroke-width="1.5"/>
+          <rect x="456" y="10" width="212" height="32" rx="10" fill="#FECACA"/>
+          <text x="562" y="30" text-anchor="middle" font-size="11" font-weight="800" fill="#991B1B">3. Nhiễu Nhãn 30% (Bẫy IID!)</text>
+          <text x="468" y="60" font-size="10.1" fill="#334155">S_entropy (máy bẩn) : <tspan font-weight="800" fill="#B45309">0.9995 (Cao giả!)</tspan></text>
+          <rect x="468" y="66" width="188" height="7" rx="3.5" fill="#FEF3C7"/><rect x="468" y="66" width="187" height="7" rx="3.5" fill="#D97706"/>
+          <text x="468" y="92" font-size="10.1" fill="#334155">m_missing_tau5 : <tspan font-weight="800">0.00 (Đủ 10 lớp)</tspan></text>
+          <rect x="468" y="98" width="188" height="7" rx="3.5" fill="#E2E8F0"/><rect x="468" y="98" width="3" height="7" rx="3.5" fill="#64748B"/>
+          <text x="468" y="124" font-size="10.1" fill="#334155">r_hf_noise (1C) : <tspan font-weight="800" fill="#0D9488">0.141 (Ảnh sạch)</tspan></text>
+          <rect x="468" y="130" width="188" height="7" rx="3.5" fill="#CCFBF1"/><rect x="468" y="130" width="28" height="7" rx="3.5" fill="#0D9488"/>
+          <text x="468" y="156" font-size="10.1" fill="#334155">feat_mmd_peer : <tspan font-weight="800" fill="#0D9488">0.0192 (Ảnh đều)</tspan></text>
+          <rect x="468" y="162" width="188" height="7" rx="3.5" fill="#CCFBF1"/><rect x="468" y="162" width="14" height="7" rx="3.5" fill="#0D9488"/>
+          <text x="468" y="188" font-size="10.1" fill="#334155">r_knn_disagree : <tspan font-weight="800" fill="#DC2626">0.8377 (AUC=1.0!)</tspan></text>
+          <rect x="468" y="194" width="188" height="7" rx="3.5" fill="#FEE2E2"/><rect x="468" y="194" width="174" height="7" rx="3.5" fill="#DC2626"/>
+          <text x="562" y="226" text-anchor="middle" font-size="10.1" font-weight="800" fill="#DC2626">⚠ Bắt trúng 40% máy nhãn bẩn!</text>
+          <text x="562" y="246" text-anchor="middle" font-size="9.6" font-weight="700" fill="#475569">Top-1: #5 FedA2W / #10 RegSimAgg</text>
+
+          <!-- Card 4: Rotation Clusters & FDS Domain -->
+          <rect x="680" y="10" width="212" height="262" rx="10" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1.5"/>
+          <rect x="680" y="10" width="212" height="32" rx="10" fill="#99F6E4"/>
+          <text x="786" y="30" text-anchor="middle" font-size="11" font-weight="800" fill="#115E59">4. Xoay Góc 90&deg;/270&deg; (1C)</text>
+          <text x="692" y="60" font-size="10.1" fill="#334155">S_entropy (1B) : <tspan font-weight="800" fill="#2563EB">0.9996 (Y1..Y3 mù)</tspan></text>
+          <rect x="692" y="66" width="188" height="7" rx="3.5" fill="#DBEAFE"/><rect x="692" y="66" width="187" height="7" rx="3.5" fill="#2563EB"/>
+          <text x="692" y="92" font-size="10.1" fill="#334155">edge_anisotropy : <tspan font-weight="800" fill="#DC2626">+0.073 (Đảo dấu!)</tspan></text>
+          <rect x="692" y="98" width="188" height="7" rx="3.5" fill="#FEE2E2"/><rect x="692" y="98" width="142" height="7" rx="3.5" fill="#0D9488"/>
+          <text x="692" y="124" font-size="10.1" fill="#334155">||&psi;_90 &minus; &psi;_270||_2 : <tspan font-weight="800" fill="#0F766E">0.1211 (6.28&times; nền)</tspan></text>
+          <rect x="692" y="130" width="188" height="7" rx="3.5" fill="#CCFBF1"/><rect x="692" y="130" width="136" height="7" rx="3.5" fill="#0D9488"/>
+          <text x="692" y="156" font-size="10.1" fill="#334155">feat_mmd_peer : <tspan font-weight="800" fill="#0F766E">0.138 (Lệch hình học)</tspan></text>
+          <rect x="692" y="162" width="188" height="7" rx="3.5" fill="#CCFBF1"/><rect x="692" y="162" width="118" height="7" rx="3.5" fill="#0D9488"/>
+          <text x="692" y="188" font-size="10.1" fill="#334155">Tách đủ 4 góc xoay : <tspan font-weight="800" fill="#15803D">100.00% chính xác</tspan></text>
+          <rect x="692" y="194" width="188" height="7" rx="3.5" fill="#DCFCE7"/><rect x="692" y="194" width="188" height="7" rx="3.5" fill="#16A34A"/>
+          <text x="786" y="226" text-anchor="middle" font-size="10.1" font-weight="800" fill="#0F766E">→ Phá điểm mù xoay 90&deg; vs 270&deg;!</text>
+          <text x="786" y="246" text-anchor="middle" font-size="9.6" font-weight="700" fill="#475569">Top-1: #5 FedA2W / #10 RegSimAgg</text>
+        </svg>
+      </div>
+      <p class="visual-caption"><strong>Đối chiếu thực tế:</strong> Ở cả 3 kịch bản (1), (3) và (4) trên nền <code>balanced_iid</code>, các tín hiệu nhãn truyền thống (<code>Y1, Y2, Y3</code>) cho giá trị giống hệt nhau. Việc ghép thêm <code>label_peer_align</code> (<code>1B-5</code>), <code>edge_anisotropy</code> + <code>feat_mmd_peer</code> (<code>1C-5, 1C-7</code>) và <code>r_knn_disagree</code> (<code>1D-1</code>) tách rời từng kịch bản với độ chính xác gần như tuyệt đối ngay tại <code>t = 0</code>.</p>
+    </div>
+  </section>
+
+  <!-- ==================== PHẦN 3 ==================== -->
+  <section id="phan-3">
+    <h2>Phần 3. Bảng Đặc Tả Kỹ Thuật 15 Tín Hiệu, Độ Nhạy DP &amp; Thống Kê ANOVA 550 Mẫu</h2>
+    <p>Bảng dưới đây khớp chính xác 100% với thứ tự chỉ mục <code>0..14</code> của <code>CLIENT_SIGNAL_SPECS</code> trong <code>llm_selector/client_signals.py</code> và số liệu thực nghiệm trong <code>result/signal_validation_550.json</code>:</p>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Mã</th>
+            <th>Tên biến (<code>SIGNAL_NAMES</code>)</th>
+            <th>Nhánh</th>
+            <th>Nhãn?</th>
+            <th>Miền</th>
+            <th>Độ nhạy DP (&Delta; ở n_k = 4,000)</th>
+            <th>550 mẫu (Mean &plusmn; Std)</th>
+            <th>F (11 chia / 4 ảnh)</th>
+            <th>Chẩn đoán đặc tính gì?</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>1A-1</code></td>
+            <td><code>log_n_eff</code></td>
+            <td><span class="badge b-qty">1A</span></td>
+            <td>Không</td>
+            <td><code>[0, 1.27]</code></td>
+            <td><code>&Delta;_1(n_eff) &le; 2</code> (<code>5.9e-5</code>)</td>
+            <td><code>0.9426 &plusmn; 0.1020</code></td>
+            <td><code>1582.9</code> / <code>0.00</code></td>
+            <td>Quy mô mẫu hiệu dụng; bắt <code>left_tail_overfit</code> (<code>n=32</code>) &amp; lệch cỡ mẫu.</td>
+          </tr>
+          <tr>
+            <td><code>1A-2</code></td>
+            <td><code>r_dup</code></td>
+            <td><span class="badge b-qty">1A</span></td>
+            <td>Không</td>
+            <td><code>[0, 1]</code></td>
+            <td><code>&Delta;_1 &le; 2/n_k</code> (<code>5.0e-4</code>)</td>
+            <td><code>0.0052 &plusmn; 0.0060</code></td>
+            <td><code>101.8</code>(std) / <code>8.50</code></td>
+            <td>Tỷ lệ trùng mã băm cảm nhận 64-bit; phát hiện lặp/nhân bản ảnh.</td>
+          </tr>
+          <tr>
+            <td><code>1B-1</code></td>
+            <td><code>S_entropy</code></td>
+            <td><span class="badge b-lbl">1B</span></td>
+            <td>Có</td>
+            <td><code>[0, 1]</code></td>
+            <td><code>2 ln(n_k)/(n_k ln C)</code> (<code>1.8e-3</code>)</td>
+            <td><code>0.6773 &plusmn; 0.2883</code></td>
+            <td><code>1037.3</code> / <code>0.00</code></td>
+            <td>Độ đa dạng nhãn cục bộ bất biến hoán vị lớp.</td>
+          </tr>
+          <tr>
+            <td><code>1B-2</code></td>
+            <td><code>HD_uniform</code></td>
+            <td><span class="badge b-lbl">1B</span></td>
+            <td>Có</td>
+            <td><code>[0, 1]</code></td>
+            <td><code>&Delta;_1 &le; &radic;(2/n_k)</code> (<code>2.24e-2</code>)</td>
+            <td><code>0.4077 &plusmn; 0.2694</code></td>
+            <td><code>1759.9</code> / <code>0.00</code></td>
+            <td>Khoảng cách Hellinger tới phân phối đều <code>1/C</code> (luôn hữu hạn).</td>
+          </tr>
+          <tr>
+            <td><code>1B-3</code></td>
+            <td><code>m_missing_tau5</code></td>
+            <td><span class="badge b-lbl">1B</span></td>
+            <td>Có</td>
+            <td><code>[0, 1]</code></td>
+            <td><code>&le; 1/C</code> tại biên <code>{4,5}</code>, <code>0</code> nơi khác</td>
+            <td><code>0.2803 &plusmn; 0.3154</code></td>
+            <td><code>550.7</code> / <code>0.00</code></td>
+            <td>Tỷ lệ khuyết lớp ngưỡng an toàn <code>&tau;=5</code> (che 100% ca hiếm <code>1..4</code>).</td>
+          </tr>
+          <tr>
+            <td><code>1B-4</code></td>
+            <td><code>log_IR_capped</code></td>
+            <td><span class="badge b-lbl">1B</span></td>
+            <td>Có</td>
+            <td><code>[0, 1]</code></td>
+            <td><code>&le; ln(6/5)/6 &approx; 0.0304</code></td>
+            <td><code>0.3286 &plusmn; 0.3491</code></td>
+            <td><code>1222.9</code> / <code>0.00</code></td>
+            <td>Tách khuyết lớp cân bằng (<code>Pathological</code>) với đuôi dài (<code>Dirichlet</code>).</td>
+          </tr>
+          <tr>
+            <td><code>1B-5</code></td>
+            <td><code>label_peer_align</code></td>
+            <td><span class="badge b-lbl">1B</span></td>
+            <td>Có</td>
+            <td><code>[-1, 1]</code></td>
+            <td><code>&Delta;_2(q&#771;_k) = &radic;2/n_k</code> (<code>3.54e-4</code>)</td>
+            <td><code>&minus;0.0274 &plusmn; 0.2478</code></td>
+            <td><strong><code>4632.7</code></strong> / <code>0.00</code></td>
+            <td>Phác thảo trực giao Haar ẩn danh; tách 100% <code>Majority</code> vs <code>Pathological</code>.</td>
+          </tr>
+          <tr>
+            <td><code>1C-1</code></td>
+            <td><code>mu_luminance</code></td>
+            <td><span class="badge b-feat">1C</span></td>
+            <td>Không</td>
+            <td><code>[0, 1]</code></td>
+            <td><code>&Delta;_1 &le; 1/n_k</code> (<code>2.5e-4</code>)</td>
+            <td><code>0.4720 &plusmn; 0.0416</code></td>
+            <td><code>15.7</code> / <code>417.2</code>(std)</td>
+            <td>Độ sáng trung bình điểm ảnh; bắt dịch chuyển độ sáng cảm biến.</td>
+          </tr>
+          <tr>
+            <td><code>1C-2</code></td>
+            <td><code>sigma_contrast</code></td>
+            <td><span class="badge b-feat">1C</span></td>
+            <td>Không</td>
+            <td><code>[0, 0.5]</code></td>
+            <td><code>&Delta;_1(Var) &le; 1/n_k</code> (<code>2.5e-4</code>)</td>
+            <td><code>0.2510 &plusmn; 0.0196</code></td>
+            <td><code>5.07</code> / <code>745.8</code></td>
+            <td>Độ lệch chuẩn cường độ sáng; bắt lệch tương phản quang học.</td>
+          </tr>
+          <tr>
+            <td><code>1C-3</code></td>
+            <td><code>r_clip_sat</code></td>
+            <td><span class="badge b-feat">1C</span></td>
+            <td>Không</td>
+            <td><code>[0, 1]</code></td>
+            <td><code>&Delta;_1 &le; 1/n_k</code> (<code>2.5e-4</code>)</td>
+            <td><code>0.0356 &plusmn; 0.0289</code></td>
+            <td><code>0.04</code> / <strong><code>4587.3</code></strong></td>
+            <td>Tỷ lệ điểm ảnh chạm biên <code>[0.01, 0.99]</code>; bắt hiện tượng cắt bão hòa.</td>
+          </tr>
+          <tr>
+            <td><code>1C-4</code></td>
+            <td><code>r_hf_noise</code></td>
+            <td><span class="badge b-feat">1C</span></td>
+            <td>Không</td>
+            <td><code>[0, 2]</code></td>
+            <td><code>&Delta;_1 &le; 2/n_k</code> (<code>5.0e-4</code>)</td>
+            <td><code>0.1907 &plusmn; 0.1202</code></td>
+            <td><code>0.08</code> / <strong><code>47290.9</code></strong></td>
+            <td>Năng lượng vi phân tần số cao; định lượng nhiễu hạt Gaussian.</td>
+          </tr>
+          <tr>
+            <td><code>1C-5</code></td>
+            <td><code>edge_anisotropy</code></td>
+            <td><span class="badge b-feat">1C</span></td>
+            <td>Không</td>
+            <td><code>[-1, 1]</code></td>
+            <td><code>&Delta;_1 &le; 2/n_k</code> (<code>5.0e-4</code>)</td>
+            <td><code>&minus;0.0500 &plusmn; 0.0807</code></td>
+            <td><code>1.60</code> / <code>270.6</code></td>
+            <td>Đảo dấu tức thì khi ảnh xoay <code>90&deg;/270&deg;</code> so với <code>0&deg;/180&deg;</code>.</td>
+          </tr>
+          <tr>
+            <td><code>1C-6</code></td>
+            <td><code>vendi_diversity</code></td>
+            <td><span class="badge b-feat">1C</span></td>
+            <td>Không</td>
+            <td><code>[0, 1]</code></td>
+            <td><code>&Delta;_F(C_k) &le; 2/n_k</code> (<code>5.0e-4</code>)</td>
+            <td><code>0.6180 &plusmn; 0.0533</code></td>
+            <td><code>12.2</code> / <code>387.3</code>(std)</td>
+            <td>Entropy phổ trị riêng Gram 20&times;20; tụt rõ trên silo hẹp <code>fds_embedding</code>.</td>
+          </tr>
+          <tr>
+            <td><code>1C-7</code></td>
+            <td><code>feat_mmd_peer</code></td>
+            <td><span class="badge b-feat">1C</span></td>
+            <td>Không</td>
+            <td><code>[0, 2]</code></td>
+            <td><code>&Delta;_2(&psi;_k) = 2/n_k</code> tuyệt đối</td>
+            <td><code>0.1880 &plusmn; 0.0918</code></td>
+            <td><code>309.7</code>(ID) / <code>105.3</code></td>
+            <td>Khoảng cách miền <code>2x2</code> 20-D DP-RFF; tách đủ 4 góc xoay &amp; lệch miền.</td>
+          </tr>
+          <tr>
+            <td><code>1D-1</code></td>
+            <td><code>r_knn_disagree</code></td>
+            <td><span class="badge b-qual">1D</span></td>
+            <td>Có</td>
+            <td><code>[0, 1]</code></td>
+            <td><code>2(r_{max}+1)/n_k</code> (<code>~3.0e-3</code>)</td>
+            <td><code>0.5417 &plusmn; 0.2155</code></td>
+            <td><code>547.3</code> / <code>7.36</code>(5-tf)</td>
+            <td>Bất đồng nhãn <code>5</code>-NN nội bộ; vạch trần nhiễu lật nhãn (<code>AUC = 1.0000</code>).</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- VISUAL 3: EMPIRICAL COMPARISON BAR CHART -->
+    <div class="visual-box">
+      <div class="visual-title">VISUAL 3: Đối chiếu Thực Nghiệm trên 550 Mẫu (Leave-One-Seed-Out 10-Fold): X_signals (t=0) vs Y_t123 (Vòng 1) vs Y_safe_t0 (Y1, Y2)</div>
+      <div class="visual-svg-wrap">
+        <svg viewBox="0 0 890 296" style="width:100%;height:auto;display:block;" role="img" aria-label="Biểu đồ đối chiếu kết quả kiểm chứng 550 mẫu giữa X_signals, Y_t123 và Y_safe_t0">
+          <!-- Legend -->
+          <rect x="14" y="10" width="862" height="30" rx="6" fill="#F8FAFC" stroke="#E2E8F0"/>
+          <rect x="28" y="19" width="14" height="12" rx="3" fill="#15803D"/>
+          <text x="48" y="29" font-size="10.5" font-weight="800" fill="#15803D">X_signals mới (15 tín hiệu, t = 0, riêng tư 100%)</text>
+          <rect x="332" y="19" width="14" height="12" rx="3" fill="#2563EB"/>
+          <text x="352" y="29" font-size="10.5" font-weight="700" fill="#1D4ED8">Y_t123 cũ (6 tín hiệu Vòng 1, tốn GPU SGD + lộ s_k)</text>
+          <rect x="652" y="19" width="14" height="12" rx="3" fill="#94A3B8"/>
+          <text x="672" y="29" font-size="10.5" font-weight="700" fill="#475569">Y_safe_t0 cũ (chỉ Y1, Y2 ở t = 0)</text>
+
+          <!-- Metric 1: 11 Partitioners -->
+          <text x="18" y="65" font-size="11" font-weight="800" fill="#0F172A">1. Phân loại 11 Partitioners</text>
+          <text x="18" y="79" font-size="9.6" fill="#64748B">(550 mẫu, 10-Fold Leave-Seed-Out)</text>
+          <rect x="235" y="51" width="560" height="11" rx="4" fill="#F1F5F9"/><rect x="235" y="51" width="558" height="11" rx="4" fill="#15803D"/>
+          <text x="802" y="60" font-size="10.2" font-weight="800" fill="#15803D">99.64%</text>
+          <rect x="235" y="65" width="560" height="11" rx="4" fill="#F1F5F9"/><rect x="235" y="65" width="545" height="11" rx="4" fill="#2563EB"/>
+          <text x="802" y="74" font-size="10" font-weight="700" fill="#1D4ED8">97.27%</text>
+          <rect x="235" y="79" width="560" height="11" rx="4" fill="#F1F5F9"/><rect x="235" y="79" width="467" height="11" rx="4" fill="#94A3B8"/>
+          <text x="802" y="88" font-size="10" font-weight="700" fill="#475569">83.45%</text>
+
+          <!-- Metric 2: 4 Image Transforms -->
+          <text x="18" y="114" font-size="11" font-weight="800" fill="#0F172A">2. Phân loại 4 Biến đổi Ảnh</text>
+          <text x="18" y="128" font-size="9.6" fill="#64748B">(440 mẫu, đoán ngẫu nhiên 25.0%)</text>
+          <rect x="235" y="100" width="560" height="11" rx="4" fill="#F1F5F9"/><rect x="235" y="100" width="560" height="11" rx="4" fill="#15803D"/>
+          <text x="802" y="109" font-size="10.2" font-weight="800" fill="#15803D">100.00%</text>
+          <rect x="235" y="114" width="560" height="11" rx="4" fill="#F1F5F9"/><rect x="235" y="114" width="183" height="11" rx="4" fill="#2563EB"/>
+          <text x="802" y="123" font-size="10" font-weight="700" fill="#DC2626">32.73% (Mù ảnh)</text>
+          <rect x="235" y="128" width="560" height="11" rx="4" fill="#F1F5F9"/><rect x="235" y="128" width="140" height="11" rx="4" fill="#94A3B8"/>
+          <text x="802" y="137" font-size="10" font-weight="700" fill="#64748B">25.00% (Ngẫu nhiên)</text>
+
+          <!-- Metric 3: All 5 Transforms -->
+          <text x="18" y="163" font-size="11" font-weight="800" fill="#0F172A">3. Phân loại cả 5 Transforms</text>
+          <text x="18" y="177" font-size="9.6" fill="#64748B">(Gồm cả nhiễu lật nhãn 30%)</text>
+          <rect x="235" y="149" width="560" height="11" rx="4" fill="#F1F5F9"/><rect x="235" y="149" width="558" height="11" rx="4" fill="#15803D"/>
+          <text x="802" y="158" font-size="10.2" font-weight="800" fill="#15803D">99.64%</text>
+          <rect x="235" y="163" width="560" height="11" rx="4" fill="#F1F5F9"/><rect x="235" y="163" width="247" height="11" rx="4" fill="#2563EB"/>
+          <text x="802" y="172" font-size="10" font-weight="700" fill="#1D4ED8">44.18%</text>
+          <rect x="235" y="177" width="560" height="11" rx="4" fill="#F1F5F9"/><rect x="235" y="177" width="176" height="11" rx="4" fill="#94A3B8"/>
+          <text x="802" y="186" font-size="10" font-weight="700" fill="#475569">31.45%</text>
+
+          <!-- Metric 4: 55 Combos Joint ID -->
+          <text x="18" y="212" font-size="11" font-weight="800" fill="#0F172A">4. Định danh 55 Tổ hợp Non-IID</text>
+          <text x="18" y="226" font-size="9.6" fill="#64748B">(547/550 mẫu đúng, ngẫu nhiên 1.8%)</text>
+          <rect x="235" y="198" width="560" height="11" rx="4" fill="#F1F5F9"/><rect x="235" y="198" width="557" height="11" rx="4" fill="#15803D"/>
+          <text x="802" y="207" font-size="10.2" font-weight="800" fill="#15803D">99.45%</text>
+          <rect x="235" y="212" width="560" height="11" rx="4" fill="#F1F5F9"/><rect x="235" y="212" width="240" height="11" rx="4" fill="#2563EB"/>
+          <text x="802" y="221" font-size="10" font-weight="700" fill="#DC2626">42.91%</text>
+          <rect x="235" y="226" width="560" height="11" rx="4" fill="#F1F5F9"/><rect x="235" y="226" width="146" height="11" rx="4" fill="#94A3B8"/>
+          <text x="802" y="235" font-size="10" font-weight="700" fill="#475569">26.00%</text>
+
+          <!-- Metric 5: 12-Algo A_mean R2 -->
+          <text x="18" y="261" font-size="11" font-weight="800" fill="#0F172A">5. Dự đoán A_mean 12 thuật toán</text>
+          <text x="18" y="275" font-size="9.6" fill="#64748B">(Hệ số R² đa đầu ra [A_1..A_12])</text>
+          <rect x="235" y="247" width="560" height="11" rx="4" fill="#F1F5F9"/><rect x="235" y="247" width="463" height="11" rx="4" fill="#15803D"/>
+          <text x="802" y="256" font-size="10.2" font-weight="800" fill="#15803D">R² = 0.8268 (+15.5%)</text>
+          <rect x="235" y="261" width="560" height="11" rx="4" fill="#F1F5F9"/><rect x="235" y="261" width="376" height="11" rx="4" fill="#2563EB"/>
+          <text x="802" y="270" font-size="10" font-weight="700" fill="#1D4ED8">R² = 0.6719</text>
+          <rect x="235" y="275" width="560" height="11" rx="4" fill="#F1F5F9"/><rect x="235" y="275" width="355" height="11" rx="4" fill="#94A3B8"/>
+          <text x="802" y="284" font-size="10" font-weight="700" fill="#475569">R² = 0.6344</text>
+        </svg>
+      </div>
+      <p class="visual-caption"><strong>Ý nghĩa thực nghiệm:</strong> Dù không chạy bất kỳ bước huấn luyện mạng nơ-ron nào và không gửi bảng đếm lớp <code>s_k</code>, bộ 15 tín hiệu <code>X_signals</code> nâng độ chính xác nhận diện 55 tổ hợp Non-IID từ <code>42.91%</code> (của <code>Y_t123</code>) lên <strong><code>99.45%</code> (<code>547 / 550</code> mẫu đúng)</strong>, đồng thời tăng hệ số giải thích phương sai <code>R²</code> trên vector độ chính xác 12 thuật toán từ <code>0.6719</code> lên <strong><code>0.8268</code></strong>.</p>
+    </div>
+  </section>
+
+  <!-- ==================== PHẦN 4 ==================== -->
+  <section id="phan-4">
+    <h2>Phần 4. Kết Quả Validation 550 Seed, Bảng Xếp Hạng 12 Thuật Toán &amp; Schema Dữ Liệu</h2>
+
+    <div class="note-grid">
+      <div class="note-card" style="border-left-color:var(--c-ok);">
+        <strong>Kiểm chứng bảo mật &amp; Số học (Test 1 trên 275 phép thử hoán vị):</strong><br/>
+        Hoán vị ngẫu nhiên toàn bộ 10 nhãn lớp (<code>y &rarr; perm[y]</code>) cho sai số <strong><code>max |diff| = 0.0</code></strong> trên toàn bộ ma trận xuất <code>X_signals</code> (<code>3.33e-16</code> ở <code>float64</code> thô). Độ lệch giữa GPU CUDA full-batch và CPU chunked bằng <strong><code>0.0</code></strong>. Tỷ lệ che chắn <code>1,424</code> ô lớp hiếm <code>1..4</code> đạt <strong><code>100.0%</code></strong>.
+      </div>
+      <div class="note-card" style="border-left-color:var(--c-label);">
+        <strong>Dự đoán thuật toán tốt nhất &amp; Giảm Regret (Test 3 trên 550 mẫu):</strong><br/>
+        Chọn thuật toán từ dự đoán <code>A_mean</code> bằng <code>X_signals</code> đạt độ chính xác trung bình <strong><code>56.52%</code></strong> (<code>mean regret = 3.43%</code>, <strong><code>median regret = 0.85%</code></strong>, trúng Top-3 <strong><code>58.00%</code></strong>), vượt cả <code>Y_t123</code> Vòng 1 (<code>56.12%</code>) lẫn thuật toán cố định tốt nhất <code>#5 FedA2W</code> (<code>55.50%</code>, giảm <strong><code>22.9%</code></strong> regret tương đối). Trên tổ hợp mới chưa từng gặp (<code>Unseen-Combo 5-Fold</code>), <code>RidgeCV R²</code> đạt <strong><code>0.7266</code></strong> (so với <code>0.5890</code> của <code>Y_t123</code>).
+      </div>
+    </div>
+
+    <!-- VISUAL 4: DECISION FLOWCHART -->
+    <div class="visual-box">
+      <div class="visual-title">VISUAL 4: Cây Quyết Định Chẩn Đoán Cấu Trúc Non-IID &amp; Định Hướng Nhóm Thuật Toán Tại t = 0 Bằng X_signals</div>
+      <div class="visual-svg-wrap">
+        <svg viewBox="0 0 890 250" style="width:100%;height:auto;display:block;" role="img" aria-label="Cây quyết định chẩn đoán Non-IID bằng 15 tín hiệu X_signals">
+          <!-- Step 1 -->
+          <rect x="10" y="16" width="196" height="62" rx="9" fill="#F5F3FF" stroke="#7C3AED" stroke-width="1.6"/>
+          <text x="108" y="36" text-anchor="middle" font-size="10.6" font-weight="800" fill="#6D28D9">Bước 1: Quy mô 1A</text>
+          <text x="108" y="52" text-anchor="middle" font-size="9.8" fill="#1E293B">min(log_n_eff) &lt; 0.55 (Left-Tail)</text>
+          <text x="108" y="66" text-anchor="middle" font-size="9.8" fill="#1E293B">hoặc std(log_n_eff) &gt; 0.08?</text>
+
+          <line x1="108" y1="78" x2="108" y2="114" stroke="#7C3AED" stroke-width="1.6"/>
+          <rect x="10" y="114" width="196" height="64" rx="8" fill="#F5F3FF" stroke="#7C3AED" stroke-width="1.3"/>
+          <text x="108" y="133" text-anchor="middle" font-size="10.1" font-weight="800" fill="#6D28D9">Quantity / Left-Tail Skew</text>
+          <text x="108" y="149" text-anchor="middle" font-size="9.4" fill="#334155">Nhãn đều → #10 RegSimAgg (69.2%)</text>
+          <text x="108" y="164" text-anchor="middle" font-size="9.4" fill="#334155">Left-tail / Coupled → #8 FedAWA / #6 FedAAW</text>
+
+          <line x1="206" y1="47" x2="236" y2="47" stroke="#16A34A" stroke-width="1.6"/>
+
+          <!-- Step 2 -->
+          <rect x="236" y="16" width="196" height="62" rx="9" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.6"/>
+          <text x="334" y="36" text-anchor="middle" font-size="10.6" font-weight="800" fill="#B91C1C">Bước 2: Nhãn bẩn 1D</text>
+          <text x="334" y="52" text-anchor="middle" font-size="9.8" fill="#1E293B">r_knn_disagree tăng vọt cục bộ</text>
+          <text x="334" y="66" text-anchor="middle" font-size="9.8" fill="#1E293B">trên 40% máy (&gt; 0.80 khi S_k≈1)?</text>
+
+          <line x1="334" y1="78" x2="334" y2="114" stroke="#DC2626" stroke-width="1.6"/>
+          <rect x="236" y="114" width="196" height="64" rx="8" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.3"/>
+          <text x="334" y="133" text-anchor="middle" font-size="10.1" font-weight="800" fill="#991B1B">Heterogeneous Label Noise</text>
+          <text x="334" y="149" text-anchor="middle" font-size="9.4" fill="#334155">Bỏ qua S_entropy cao giả của 1B;</text>
+          <text x="334" y="164" text-anchor="middle" font-size="9.4" fill="#334155">Ưu tiên #5 FedA2W / #10 RegSimAgg / #4 FedGBE</text>
+
+          <line x1="432" y1="47" x2="462" y2="47" stroke="#16A34A" stroke-width="1.6"/>
+
+          <!-- Step 3 -->
+          <rect x="462" y="16" width="204" height="62" rx="9" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.6"/>
+          <text x="564" y="36" text-anchor="middle" font-size="10.6" font-weight="800" fill="#1D4ED8">Bước 3: Nhãn &amp; Haar 1B</text>
+          <text x="564" y="52" text-anchor="middle" font-size="9.8" fill="#1E293B">HD_uniform &gt; 0.20, m_missing_tau5,</text>
+          <text x="564" y="66" text-anchor="middle" font-size="9.8" fill="#1E293B">log_IR_capped &amp; label_peer_align?</text>
+
+          <line x1="564" y1="78" x2="564" y2="114" stroke="#2563EB" stroke-width="1.6"/>
+          <rect x="462" y="114" width="204" height="64" rx="8" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.3"/>
+          <text x="564" y="132" text-anchor="middle" font-size="9.9" font-weight="800" fill="#1D4ED8">Phân nhánh chính xác họ Label Skew:</text>
+          <text x="564" y="147" text-anchor="middle" font-size="9.2" fill="#334155">• peer_align ≈ &minus;0.11, m=0.8 → Patho (#7/#8/#1)</text>
+          <text x="564" y="160" text-anchor="middle" font-size="9.2" fill="#334155">• peer_align phân cực → Majority (#6) / Rare (#2,#1)</text>
+          <text x="564" y="173" text-anchor="middle" font-size="9.2" fill="#334155">• log_IR cao → Dirichlet (#5 FedA2W / #12 ShapFed)</text>
+
+          <line x1="666" y1="47" x2="694" y2="47" stroke="#16A34A" stroke-width="1.6"/>
+
+          <!-- Step 4 -->
+          <rect x="694" y="16" width="186" height="62" rx="9" fill="#F0FDFA" stroke="#0D9488" stroke-width="1.6"/>
+          <text x="787" y="36" text-anchor="middle" font-size="10.6" font-weight="800" fill="#0F766E">Bước 4: Miền ảnh 1C</text>
+          <text x="787" y="52" text-anchor="middle" font-size="9.7" fill="#1E293B">r_hf_noise, r_clip_sat, aniso,</text>
+          <text x="787" y="66" text-anchor="middle" font-size="9.7" fill="#1E293B">vendi_div hay feat_mmd_peer?</text>
+
+          <line x1="787" y1="78" x2="787" y2="114" stroke="#0D9488" stroke-width="1.6"/>
+          <rect x="694" y="114" width="186" height="64" rx="8" fill="#F0FDFA" stroke="#0D9488" stroke-width="1.3"/>
+          <text x="787" y="132" text-anchor="middle" font-size="9.9" font-weight="800" fill="#0F766E">Feature / Domain Shift</text>
+          <text x="787" y="147" text-anchor="middle" font-size="9.2" fill="#334155">• Sáng/Tương phản → #8 FedAWA (62.9%)</text>
+          <text x="787" y="160" text-anchor="middle" font-size="9.2" fill="#334155">• Nhiễu hạt / Xoay → #5 FedA2W / #6 FedAAW</text>
+          <text x="787" y="173" text-anchor="middle" font-size="9.2" fill="#334155">• FDS / IID sạch → #10 RegSimAgg (68.5%)</text>
+
+          <!-- Summary Strip -->
+          <rect x="10" y="192" width="870" height="48" rx="8" fill="#F0FDF4" stroke="#86EFAC" stroke-width="1.4"/>
+          <text x="24" y="211" font-size="10.5" font-weight="800" fill="#166534">✓ Đóng kín 2 điểm mù lớn nhất của bản cũ ngay trên dữ liệu kiểm chứng 550 mẫu:</text>
+          <text x="24" y="228" font-size="9.9" fill="#1E293B">1. Điểm mù liên máy (Majority Skew / Rare-Class vs Pathological) được giải quyết ở 1B-5 (100% chính xác) mà không lộ tên lớp.   2. Điểm mù xoay 90&deg; vs 270&deg; được giải quyết ở 1C-5 &amp; 1C-7 (100% chính xác).</text>
+        </svg>
+      </div>
+    </div>
+
+    <h3 class="sub-h3">Bảng Xếp Hạng Hiệu Năng Hội Tụ Của Cả 12 Thuật Toán (T1..T6) Trên Toàn Bộ 550 Mẫu</h3>
+    <p>Số liệu tổng hợp từ <code>result/llm_ClientSignals_All12_550_summary.json</code> (trần lý tưởng <strong>Oracle 12 thuật toán đạt <code>59.95%</code></strong>, vượt <strong><code>+4.45</code> điểm phần trăm</strong> so với thuật toán cố định tốt nhất <code>#5 FedA2W</code>):</p>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Thuật toán</th>
+            <th>Nhóm cơ chế</th>
+            <th>Nhánh tín hiệu</th>
+            <th>Mean Acc TB (&plusmn; Std)</th>
+            <th>Thắng Top-1 (550 mẫu)</th>
+            <th>Lọt Top-3 (550 mẫu)</th>
+            <th>Hạng TB</th>
+            <th>Sở trường nổi bật trên lưới 55 tổ hợp</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>1</code></td>
+            <td><strong>FedDisco</strong></td>
+            <td><code>T1</code> Nhãn</td>
+            <td>Client (<code>d_k</code>)</td>
+            <td><code>53.03% &plusmn; 16.64%</code></td>
+            <td><code>61</code> (<code>11.09%</code>)</td>
+            <td><code>169</code> (<code>30.73%</code>)</td>
+            <td><code>5.809</code></td>
+            <td>Thắng Top-1 nhiều nhất trên <code>rare_class_isolated</code> (<code>23/50</code>) và <code>brightness_contrast</code> (<code>19/110</code>).</td>
+          </tr>
+          <tr>
+            <td><code>2</code></td>
+            <td><strong>FedImp</strong></td>
+            <td><code>T1</code> Nhãn</td>
+            <td>Client (<code>S_k</code>)</td>
+            <td><code>54.46% &plusmn; 16.50%</code></td>
+            <td><code>48</code> (<code>8.73%</code>)</td>
+            <td><code>183</code> (<code>33.27%</code>)</td>
+            <td><code>5.362</code></td>
+            <td>Đạt <code>mean_acc</code> cao nhất trên <code>rare_class_isolated</code> (<code>57.43%</code>), hạng 4 toàn cục.</td>
+          </tr>
+          <tr>
+            <td><code>3</code></td>
+            <td><strong>FedLA</strong></td>
+            <td><code>T1</code> Nhãn</td>
+            <td>Client (<code>W_k</code>)</td>
+            <td><code>54.38% &plusmn; 16.48%</code></td>
+            <td><code>46</code> (<code>8.36%</code>)</td>
+            <td><code>153</code> (<code>27.82%</code>)</td>
+            <td><code>5.433</code></td>
+            <td>Thắng Top-1 nhiều nhất trên <code>left_tail_overfit</code> (<code>9/50</code>), hạng 2 trên <code>brightness_contrast</code> (<code>62.60%</code>).</td>
+          </tr>
+          <tr>
+            <td><code>4</code></td>
+            <td><strong>FedGBE</strong></td>
+            <td><code>T2</code> Loss</td>
+            <td>Client (<code>&eta;_k</code>)</td>
+            <td><code>52.37% &plusmn; 18.56%</code></td>
+            <td><code>37</code> (<code>6.73%</code>)</td>
+            <td><code>129</code> (<code>23.45%</code>)</td>
+            <td><code>6.282</code></td>
+            <td>Chống nhiễu nhãn tốt nhờ cận tổng quát hóa JSD (<code>19/110</code> trận thắng ở <code>heterogeneous_label_noise</code>).</td>
+          </tr>
+          <tr>
+            <td><code>5</code></td>
+            <td><strong>FedA2W</strong></td>
+            <td><code>T2</code> Loss</td>
+            <td>Client (<code>l_k</code>)</td>
+            <td><strong><code>55.50% &plusmn; 16.40%</code></strong></td>
+            <td><code>57</code> (<code>10.36%</code>)</td>
+            <td><code>188</code> (<code>34.18%</code>)</td>
+            <td><strong><code>5.029</code></strong></td>
+            <td><strong>Số 1 toàn bảng về <code>mean_acc</code> trung bình</strong>; dẫn đầu 3 họ Dirichlet và 4/5 phép biến đổi.</td>
+          </tr>
+          <tr>
+            <td><code>6</code></td>
+            <td><strong>FedAAW</strong></td>
+            <td><code>T3</code> Grad</td>
+            <td>Client (<code>||&nabla;F||^2</code>)</td>
+            <td><code>54.99% &plusmn; 16.97%</code></td>
+            <td><code>82</code> (<code>14.91%</code>)</td>
+            <td><strong><code>197</code> (<code>35.82%</code>)</strong></td>
+            <td><code>5.075</code></td>
+            <td><strong>Số 1 về tỷ lệ lọt Top-3</strong>; dẫn đầu <code>majority_skew</code> (<code>71.24%</code>) &amp; <code>coupled_qty_label</code> (<code>42.89%</code>).</td>
+          </tr>
+          <tr>
+            <td><code>7</code></td>
+            <td><strong>FedAWARE</strong></td>
+            <td><code>T4</code> Align</td>
+            <td><span class="badge b-srv">Server Geom</span></td>
+            <td><code>31.09% &plusmn; 17.99%</code></td>
+            <td><code>9</code> (<code>1.64%</code>)</td>
+            <td><code>32</code> (<code>5.82%</code>)</td>
+            <td><code>10.031</code></td>
+            <td><strong>Số 1 về <code>mean_acc</code> trên <code>pathological_k2</code> (<code>25.96%</code>)</strong> nhờ Frank-Wolfe động lượng.</td>
+          </tr>
+          <tr>
+            <td><code>8</code></td>
+            <td><strong>FedAWA</strong></td>
+            <td><code>T4</code> Align</td>
+            <td><span class="badge b-srv">Server Geom</span></td>
+            <td><code>55.20% &plusmn; 16.31%</code></td>
+            <td><code>46</code> (<code>8.36%</code>)</td>
+            <td><code>177</code> (<code>32.18%</code>)</td>
+            <td><code>5.078</code></td>
+            <td><strong>Số 2 toàn bảng về <code>mean_acc</code></strong>; số 1 trên <code>brightness_contrast_shift</code> (<code>62.92%</code>) &amp; <code>left_tail_overfit</code> (<code>52.75%</code>).</td>
+          </tr>
+          <tr>
+            <td><code>9</code></td>
+            <td><strong>FedMGDA+</strong></td>
+            <td><code>T4</code> Align</td>
+            <td><span class="badge b-srv">Server Geom</span></td>
+            <td><code>35.51% &plusmn; 20.13%</code></td>
+            <td><code>6</code> (<code>1.09%</code>)</td>
+            <td><code>21</code> (<code>3.82%</code>)</td>
+            <td><code>10.476</code></td>
+            <td>Tối ưu Pareto chuẩn hóa đơn vị; giữ hiệu năng ổn định trên <code>dirichlet_sinkhorn</code> (<code>51.18%</code>).</td>
+          </tr>
+          <tr>
+            <td><code>10</code></td>
+            <td><strong>RegSimAgg</strong></td>
+            <td><code>T5</code> Cloud</td>
+            <td><span class="badge b-srv">Server Geom</span></td>
+            <td><code>50.78% &plusmn; 19.72%</code></td>
+            <td><strong><code>90</code> (<code>16.36%</code>)</strong></td>
+            <td><code>164</code> (<code>29.82%</code>)</td>
+            <td><code>6.275</code></td>
+            <td><strong>Số 1 toàn bảng về số trận thắng Top-1 (<code>90</code>)</strong>; thống trị <code>balanced_iid</code>, <code>log_normal_qty</code>, <code>fds_embedding</code>.</td>
+          </tr>
+          <tr>
+            <td><code>11</code></td>
+            <td><strong>FedCW</strong></td>
+            <td><code>T5</code> Cloud</td>
+            <td><span class="badge b-srv">Server Geom</span></td>
+            <td><code>50.08% &plusmn; 18.10%</code></td>
+            <td><code>10</code> (<code>1.82%</code>)</td>
+            <td><code>44</code> (<code>8.00%</code>)</td>
+            <td><code>7.876</code></td>
+            <td>Chọn lọc theo độ phân kỳ Euclid; đạt hiệu năng cao trên <code>log_normal_quantity</code> (<code>67.23%</code>).</td>
+          </tr>
+          <tr>
+            <td><code>12</code></td>
+            <td><strong>ShapFed-WA</strong></td>
+            <td><code>T6</code> Layer</td>
+            <td><span class="badge b-srv">Server Geom</span></td>
+            <td><code>54.23% &plusmn; 16.79%</code></td>
+            <td><code>58</code> (<code>10.55%</code>)</td>
+            <td><code>193</code> (<code>35.09%</code>)</td>
+            <td><code>5.275</code></td>
+            <td>Thắng Top-1 nhiều nhất trên <code>identity</code> (<code>16</code>), <code>inner_dirichlet</code> (<code>11</code>) và <code>dirichlet_sinkhorn</code> (<code>11</code>).</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="mini-box priv-box" style="margin-bottom:14px;">
+      <strong>Cấu trúc tệp dữ liệu hợp nhất <code>result/llm_ClientSignals_All12_550.jsonl</code> (550 / 550 dòng sạch, 22 trường mỗi dòng):</strong>
+      <ul>
+        <li><strong>Nguồn hợp nhất chuẩn:</strong> <code>A_1..A_6</code> từ <code>550 / 550</code> dòng hoàn chỉnh của <code>T123-json/session_1..5.jsonl</code> (khớp sai số <code>0.0</code> trên <code>544</code> dòng đối chiếu và cập nhật <code>6</code> dòng chính thức <code>combo=54, seed 404..909</code> từ <code>session_5.jsonl</code>); <code>A_7..A_12</code> từ <code>550 / 550</code> dòng của <code>all12_550.jsonl</code>.</li>
+        <li><strong>Kiểm tra vệ sinh bảo mật:</strong> <code>nan_or_inf_count = 0</code>, <code>client_label_counts_present_count = 0</code>, <code>legacy_Y_t123_present_count = 0</code>.</li>
+        <li><strong>22 trường chuẩn:</strong> <code>sample_key, combo_id, session_id, partition_name, transform_name, seed, num_clients, model_name</code> | <code>signal_names</code> (len 15), <code>X_signals</code> (<code>[15 x 10]</code>), <code>X_summary</code> (<code>{mean, std, min, max}</code>) | <code>algo_index_map, A_mean</code> (len 12), <code>A_per_client</code> (<code>[12 x 10]</code>), <code>best_algo_id, best_algo_name, top3_algo_ids, top3_algo_names, algo_ranking_desc, best_algo_per_client, stopped_rounds, best_rounds</code>.</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- ==================== PHẦN 5 ==================== -->
+  <section id="phan-5">
+    <h2>Phần 5. Bộ Mô Phỏng Tương Tác 6 Kịch Bản Thực Nghiệm &amp; Code Python Chuẩn Hóa</h2>
+
+    <div class="sim-panel">
+      <div class="visual-title" style="margin-bottom:4px;">BỘ MÔ PHỎNG TƯƠNG TÁC X_signals (t = 0): Bấm chọn kịch bản từ tập 550 mẫu để quan sát phản ứng của 6 tín hiệu chủ lực</div>
+      <p style="font-size:12.4px;color:var(--muted);margin-bottom:6px;">Số liệu trích trực tiếp từ phân bố thực nghiệm CIFAR-10 (<code>C = 10</code> lớp, <code>K = 10</code> client, đã bật cả 2 nâng cấp Haar <code>1B-5</code> và <code>2x2</code> RFF + Anisotropy <code>1C-5/1C-7</code>):</p>
+      <div class="sim-btn-row" id="simButtons">
+        <button class="sim-btn active" data-preset="iid">1. Balanced IID (Chuẩn sạch)</button>
+        <button class="sim-btn" data-preset="majskew">2. Majority Skew (70% trùng 2 lớp)</button>
+        <button class="sim-btn" data-preset="patho">3. Pathological (#C = 2 xoay vòng)</button>
+        <button class="sim-btn" data-preset="lblnoise">4. Nhiễu Lật Nhãn 30% (Bẫy giả IID)</button>
+        <button class="sim-btn" data-preset="rotation">5. Rotation Clusters (Xoay 90&deg; vs 270&deg;)</button>
+        <button class="sim-btn" data-preset="fdsnoise">6. FDS Cụm Hẹp + Nhiễu Hạt Gaussian</button>
+      </div>
+
+      <div class="sim-bars" id="simBars"></div>
+      <div class="sim-verdict" id="simVerdict"></div>
+    </div>
+
+    <h3 class="sub-h3">Đoạn Mã Python Khớp 100% Với <code>llm_selector/client_signals.py</code> (Hỗ Trợ Cả GPU CUDA &amp; CPU)</h3>
+    <p>Đoạn mã dưới đây minh họa trọn vẹn thuật toán rút trích 15 tín hiệu của <code>extract_client_signals_from_splits</code> (gồm băm cảm nhận <code>8x8</code>, bộ mô tả 20 chiều chia <code>2x2</code> góc phần tư, <code>edge_anisotropy</code>, <code>vendi_diversity</code>, phác thảo <code>DP-RFF</code> 32 chiều, ngưỡng an toàn <code>&tau; = 5</code>, phép quay trực giao Haar <code>Q &isin; O(C)</code> cho <code>label_peer_align</code> và bất đồng nhãn <code>5</code>-NN):</p>
+
+<pre class="code-block">import math
+import numpy as np
+import torch
+import torch.nn.functional as F
+
+# Goi truc tiep API chinh thuc trong kho ma:
+# from llm_selector.client_signals import extract_sample_client_signals, CLIENT_SIGNAL_SPECS
+
+PUBLIC_20D_OFFSET = (0.50,) * 15 + (0.22, 0.22, 0.22, 0.08, 0.08)
+PUBLIC_20D_SCALE  = (4.0,)  * 15 + (6.0,  6.0,  6.0,  8.0,  8.0)
+
+def sample_haar_orthogonal(dim: int, secret_seed: int) -&gt; np.ndarray:
+    """Sinh ma tran truc giao ngau nhien Q in O(C) phan phoi Haar (Mezzadri, 2007)."""
+    rng = np.random.default_rng(secret_seed)
+    q_mat, r_mat = np.linalg.qr(rng.normal(0.0, 1.0, size=(dim, dim)))
+    signs = np.sign(np.diag(r_mat))
+    signs[signs == 0.0] = 1.0
+    return q_mat * signs[None, :]
+
+@torch.no_grad()
+def extract_15_privacy_safe_signals(
+    client_splits: list[tuple[torch.Tensor, np.ndarray]],
+    num_classes: int = 10,
+    public_rff_seed: int = 20260418,
+    client_sketch_seed: int = 20260818,
+    knn_k: int = 5,
+) -&gt; np.ndarray:
+    """Trich xuat ma tran X_signals [15, K] tai t = 0 khop 100% llm_selector/client_signals.py."""
+    K = len(client_splits)
+    X_mat = np.zeros((15, K), dtype=np.float64)
+    unif = np.full(num_classes, 1.0 / num_classes)
+    q_haar = sample_haar_orthogonal(num_classes, client_sketch_seed)
+    omega = np.random.default_rng(public_rff_seed).normal(0.0, 0.60, size=(20, 16))
+
+    offset = torch.tensor(PUBLIC_20D_OFFSET, dtype=torch.float64).unsqueeze(0)
+    scale = torch.tensor(PUBLIC_20D_SCALE, dtype=torch.float64).unsqueeze(0)
+    omega_t = torch.as_tensor(omega, dtype=torch.float64)
+
+    q_sketches = np.zeros((K, num_classes), dtype=np.float64)
+    rff_sketches = np.zeros((K, 32), dtype=np.float64)
+
+    for cid, (imgs_0_1, lbls) in enumerate(client_splits):
+        xb = imgs_0_1.float()  # [n_k, 3, 32, 32] trong [0, 1]
+        n_k = int(xb.shape[0])
+
+        # --- 1A &amp; 1C: MeanHash 8x8 + Bo mo ta 20-D chia 2x2 goc phan tu (TL, TR, BL, BR) ---
+        x8 = F.avg_pool2d(xb, kernel_size=4, stride=4)
+        tl, tr = x8[:, :, :4, :4].mean(dim=(2, 3)), x8[:, :, :4, 4:].mean(dim=(2, 3))
+        bl, br = x8[:, :, 4:, :4].mean(dim=(2, 3)), x8[:, :, 4:, 4:].mean(dim=(2, 3))
+        ctr = x8[:, :, 2:6, 2:6].mean(dim=(2, 3))
+        mean_rgb = 0.25 * (tl + tr + bl + br)
+        std_rgb = torch.sqrt(torch.clamp((xb * xb).mean(dim=(2, 3)) - mean_rgb ** 2, min=0.0))
+
+        gray8 = x8.mean(dim=1).reshape(n_k, 64)
+        bits = (gray8 &gt; gray8.mean(dim=1, keepdim=True)).cpu().numpy().astype(np.uint8)
+        n_unique = len(np.unique(np.packbits(bits, axis=1), axis=0))
+        r_dup = 1.0 - (n_unique / n_k)
+        log_n_eff = math.log1p(n_unique) / math.log1p(5000.0)
+
+        dx2 = ((xb[:, :, :, 1:] - xb[:, :, :, :-1]) ** 2).mean(dim=(1, 2, 3))
+        dy2 = ((xb[:, :, 1:, :] - xb[:, :, :-1, :]) ** 2).mean(dim=(1, 2, 3))
+        edx2, edy2 = float(dx2.double().mean()), float(dy2.double().mean())
+        mu_lum = float(xb.double().mean())
+        var_x = max(0.0, float((xb.double() ** 2).mean()) - mu_lum ** 2)
+        r_clip = float(((xb &lt;= 0.01) | (xb &gt;= 0.99)).double().mean())
+        r_hf = min(0.5 * (edx2 + edy2) / (var_x + 1e-8), 2.0)
+        aniso = (edx2 - edy2) / (edx2 + edy2 + 1e-8)
+
+        raw20 = torch.cat(
+            [tl, tr, bl, br, ctr, std_rgb, torch.sqrt(dx2 + 1e-8)[:, None], torch.sqrt(dy2 + 1e-8)[:, None]],
+            dim=1,
+        ).double()
+        phi = (raw20 - offset) * scale
+        phi_u = phi / (torch.norm(phi, dim=1, keepdim=True) + 1e-8)
+        eig = torch.clamp(torch.linalg.eigvalsh((phi_u.T @ phi_u) / n_k), min=1e-12)
+        eig = eig / eig.sum()
+        vendi_div = float((-torch.sum(eig * torch.log(eig)) / math.log(20.0)).item())
+
+        proj = phi @ omega_t
+        rff_sketches[cid] = (torch.cat([torch.cos(proj), torch.sin(proj)], dim=1) / math.sqrt(16.0)).mean(0).numpy()
+
+        # --- 1B: Vo huong nhan bat bien hoan vi (nguong tau = 5) &amp; Phac thao Haar Q ---
+        counts = np.bincount(np.asarray(lbls, dtype=np.int64), minlength=num_classes)[:num_classes].astype(np.float64)
+        c_sorted = np.sort(counts)
+        q_sorted = c_sorted / n_k
+        nz = q_sorted[q_sorted &gt; 0.0]
+        s_ent = float(-np.sum(nz * np.log(nz)) / math.log(num_classes))
+        hd_u = float(np.sqrt(0.5 * np.sum((np.sqrt(q_sorted) - np.sqrt(unif)) ** 2)))
+        m_tau5 = float(np.mean(c_sorted &lt; 5.0))
+        valid = c_sorted[c_sorted &gt;= 5.0]
+        log_ir = float(min(math.log(valid[-1] / valid[0]), 6.0) / 6.0) if valid.size &gt;= 1 else 0.0
+        q_sketches[cid] = q_haar @ ((counts / n_k) - unif)
+
+        # --- 1D: Bat dong nhan 5-NN tren khong gian 20-D chuan hoa ---
+        sub = np.linspace(0, n_k - 1, num=min(n_k, 1000), dtype=np.int64)
+        z = raw20[sub]
+        z = (z - z.mean(0, keepdim=True)) / (z.std(0, unbiased=False, keepdim=True) + 1e-6)
+        z = z / (torch.norm(z, dim=1, keepdim=True) + 1e-8)
+        sim = (z @ z.T) - torch.arange(len(sub), dtype=torch.float64).unsqueeze(0) * 1e-12
+        sim.fill_diagonal_(-10.0)
+        nn_idx = torch.topk(sim, k=min(knn_k, len(sub) - 1), dim=1).indices
+        y_sub = torch.as_tensor(lbls[sub], dtype=torch.long)
+        r_knn = float((y_sub[nn_idx] != y_sub.unsqueeze(1)).double().mean().item())
+
+        X_mat[[0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 14], cid] = [
+            log_n_eff, r_dup, s_ent, hd_u, m_tau5, log_ir,
+            mu_lum, math.sqrt(var_x), r_clip, r_hf, aniso, vendi_div, r_knn,
+        ]
+
+    # --- Gop tuong quan lien client an danh (1B-5 label_peer_align &amp; 1C-7 feat_mmd_peer) ---
+    norms = np.linalg.norm(q_sketches, axis=1)
+    for k in range(K):
+        X_mat[6, k] = 0.0 if norms[k] &lt; 1e-6 else float(np.mean([
+            0.0 if norms[j] &lt; 1e-6 else np.clip(np.dot(q_sketches[k], q_sketches[j]) / (norms[k] * norms[j]), -1.0, 1.0)
+            for j in range(K) if j != k
+        ]))
+        X_mat[13, k] = float(np.mean([np.linalg.norm(rff_sketches[k] - rff_sketches[j]) for j in range(K) if j != k]))
+    return np.round(X_mat, 6)</pre>
+  </section>
+
+  <!-- ==================== PHẦN 6 ==================== -->
+  <section id="phan-6">
+    <h2>Phần 6. Nguyên Tắc Thiết Kế Chốt &amp; Nguồn Tài Liệu Học Thuật</h2>
+    <ol>
+      <li><strong>Loại bỏ hoàn toàn bảng đếm lớp <code>client_label_counts</code> và ma trận Vòng 1 cũ <code>Y1..Y6</code> khỏi đầu vào LLM:</strong> Khắc phục triệt để lỗ hổng lộ <code>1,424</code> ô ca hiếm trên 550 mẫu của <code>Y3</code>, loại bỏ <code>64.04%</code> phương sai nhiễu trọng số ngẫu nhiên <code>w_0</code> của <code>Y4/Y6</code>, và tiết kiệm trọn vẹn chi phí huấn luyện GPU Vòng 1 của <code>Y5</code>.</li>
+      <li><strong>Sử dụng bộ 15 tín hiệu <code>X_signals</code> tại <code>t = 0</code> cho đầu vào, giữ nguyên cả 12 thuật toán (<code>T1..T6</code>) cho đầu ra:</strong> Đạt sai số hoán vị tên lớp bằng <code>0.0</code>, nhận diện 55 tổ hợp Non-IID đạt <code>99.45%</code>, giải thích <code>82.68%</code> phương sai của vector độ chính xác 12 thuật toán <code>A_mean</code> và khai thác trọn mức lợi ích <code>+4.45</code> điểm phần trăm của không gian ứng viên 12 thuật toán.</li>
+      <li><strong>Kết hợp phác thảo trực giao Haar <code>Q &isin; O(C)</code> và phác thảo <code>2x2</code> 20-D <code>DP-RFF</code> + <code>edge_anisotropy</code>:</strong> Xóa bỏ đồng thời điểm mù tương quan nhãn liên máy (<code>majority_skew</code> vs <code>pathological_k2</code>) và điểm mù đối xứng xoay ảnh (<code>90&deg;</code> vs <code>270&deg;</code>) với cận độ nhạy vi phân riêng tư tường minh <code>&Delta;_2 = &radic;2 / n_k</code> và <code>&Delta;_2 = 2 / n_k</code>.</li>
+    </ol>
+
+    <h3 class="sub-h3">Nguồn Tài Liệu Học Thuật Chuẩn Hóa</h3>
+    <ul class="sources-list">
+      <li><strong>Balog, Tolstikhin &amp; Schölkopf (2018):</strong> <em>Differentially Private Database Release via Kernel Mean Embeddings</em>, ICML 2018, PMLR 80 (<code>arXiv:1710.01641</code>). Chứng minh cận độ nhạy chính xác <code>&Delta;_2(&psi;_k) = 2/n_k</code> cho phác thảo hạt nhân RFF.</li>
+      <li><strong>Mezzadri (2007):</strong> <em>How to Generate Random Matrices from the Classical Compact Groups</em>, Notices of the AMS, 54(5):592-604 (<code>arXiv:math-ph/0609050</code>). Cơ sở sinh ma trận trực giao ngẫu nhiên Haar <code>Q &isin; O(C)</code> cho <code>label_peer_align</code>.</li>
+      <li><strong>Rahimi &amp; Recht (2007):</strong> <em>Random Features for Large-Scale Kernel Machines</em>, NeurIPS 2007. Định lý Bochner cho xấp xỉ khoảng cách miền MMD bằng Random Fourier Features.</li>
+      <li><strong>Friedman &amp; Dieng (2023):</strong> <em>The Vendi Score: A Diversity Evaluation Metric for Machine Learning</em>, TMLR (<code>arXiv:2210.02410</code>). Độ đa dạng phổ trị riêng <code>vendi_diversity</code>.</li>
+      <li><strong>Jiménez-Gutiérrez et al. (2024):</strong> <em>FedArtML: A Tool to Facilitate the Generation of Non-IID Datasets...</em>, IEEE Access, 12:81004-81016 (<code>DOI: 10.1109/ACCESS.2024.3410026</code>). Chuẩn hóa khoảng cách Hellinger <code>HD_uniform</code>.</li>
+      <li><strong>Li et al. (2022):</strong> <em>Federated Learning on Non-IID Data Silos: An Experimental Study (NIID-Bench)</em>, IEEE ICDE 2022 (<code>DOI: 10.1109/ICDE53745.2022.00077</code>).</li>
+      <li><strong>Chatalic et al. (2021):</strong> <em>Compressive Learning with Privacy Guarantees</em>, IMA Information and Inference (<code>DOI: 10.1093/imaiai/iaab005</code>).</li>
+      <li><strong>Ye et al. (2023):</strong> <em>FedDisco: Federated Learning with Discrepancy-Aware Collaboration</em>, ICML 2023, PMLR 202 (<code>arXiv:2305.19229</code>).</li>
+      <li><strong>Tran, Ta &amp; Tran (2025):</strong> <em>FedImp: Enhancing Federated Learning Convergence With Impurity-Based Weighting</em>, IEEE TAI (<code>DOI: 10.1109/TAI.2025.3605307</code>).</li>
+    </ul>
+  </section>
+
+</article>
+
+<script>
+(function () {
+  const PRESETS = {
+    iid: {
+      metrics: [
+        { name: "1A-1. Quy mô mẫu thực log_n_eff", bar: 0.97, text: "0.973 (4,000 mẫu/máy)", color: "#16A34A" },
+        { name: "1B-1. Entropy nhãn S_entropy", bar: 1.00, text: "0.9996 (Đều 10 lớp)", color: "#2563EB" },
+        { name: "1B-5. Tương đồng Haar label_peer_align", bar: 0.45, text: "-0.10 ± 0.02 (Đồng nhất)", color: "#2563EB" },
+        { name: "1C-5. Bất đẳng hướng cạnh edge_anisotropy", bar: 0.43, text: "-0.071 (Ảnh góc 0°)", color: "#0D9488" },
+        { name: "1C-7. Khoảng cách miền RFF feat_mmd_peer", bar: 0.04, text: "0.0192 (Miền đồng nhất)", color: "#0D9488" },
+        { name: "1D-1. Bất đồng nhãn 5-NN r_knn_disagree", bar: 0.76, text: "0.7567 (Mốc sạch 10 lớp)", color: "#16A34A" }
+      ],
+      verdict: "<strong>Chẩn đoán tại t = 0 (Balanced IID + Identity):</strong> Mọi client đều đầy mẫu (<code>log_n_eff = 0.973</code>), đủ 10 lớp cân bằng, khoảng cách miền RFF cực thấp (<code>0.0192</code>) và không có máy nào vọt <code>r_knn_disagree</code>. <strong>Thuật toán hội tụ mạnh nhất trên 550 mẫu:</strong> <code>#10 RegSimAgg</code> (<code>67.15%</code>, thắng <code>27/50</code> mẫu IID; riêng trên tổ hợp <code>balanced_iid__identity</code> đạt <code>76.31%</code>)."
+    },
+    majskew: {
+      metrics: [
+        { name: "1A-1. Quy mô mẫu thực log_n_eff", bar: 0.94, text: "0.89..1.07 (7 máy nhỏ, 3 máy lớn)", color: "#7C3AED" },
+        { name: "1B-1. Entropy nhãn S_entropy (7 máy đa số)", bar: 0.30, text: "0.3010 (Chỉ 2 lớp, m_tau5 = 0.80)", color: "#DC2626" },
+        { name: "1B-5. Tương đồng Haar label_peer_align", bar: 0.88, text: "+0.333 (7 máy trùng) / -0.555 (3 máy)", color: "#DC2626" },
+        { name: "1C-4. Nhiễu tần số cao r_hf_noise", bar: 0.14, text: "0.141 (Ảnh sạch chuẩn)", color: "#0D9488" },
+        { name: "1C-7. Khoảng cách miền RFF feat_mmd_peer", bar: 0.34, text: "0.168 (Lệch nhẹ theo cụm lớp)", color: "#0D9488" },
+        { name: "1D-1. Bất đồng nhãn 5-NN r_knn_disagree", bar: 0.34, text: "0.338 (2 lớp nội bộ rất sạch)", color: "#16A34A" }
+      ],
+      verdict: "<strong>Chẩn đoán tại t = 0 (Majority Skew):</strong> Dù 70% client có <code>S_entropy = 0.301</code> và <code>m_missing_tau5 = 0.80</code> giống hệt Pathological, phác thảo trực giao Haar <code>label_peer_align</code> phân cực mạnh (<code>+0.333</code> ở 7 máy đụng độ cùng 2 lớp vs <code>-0.555</code> ở 3 máy cân bằng) giúp tách khỏi Pathological đạt <strong><code>100.00%</code></strong> mà không lộ tên lớp. <strong>Thuật toán dẫn đầu 550 mẫu:</strong> <code>#6 FedAAW</code> (<code>71.24%</code>, thắng <code>19/50</code> mẫu) và <code>#5 FedA2W</code> (<code>70.35%</code>)."
+    },
+    patho: {
+      metrics: [
+        { name: "1A-1. Quy mô mẫu thực log_n_eff", bar: 0.97, text: "0.973 (Đều 4,000 mẫu/máy)", color: "#16A34A" },
+        { name: "1B-1. Entropy nhãn S_entropy", bar: 0.30, text: "0.3010 (m_tau5 = 0.80, log_IR = 0.00)", color: "#DC2626" },
+        { name: "1B-5. Tương đồng Haar label_peer_align", bar: 0.22, text: "-0.1111 ± 0.0007 (Đối xứng đều!)", color: "#2563EB" },
+        { name: "1C-4. Nhiễu tần số cao r_hf_noise", bar: 0.14, text: "0.141 (Ảnh sạch chuẩn)", color: "#0D9488" },
+        { name: "1C-7. Khoảng cách miền RFF feat_mmd_peer", bar: 0.31, text: "0.156 (Khác biệt theo cặp lớp)", color: "#0D9488" },
+        { name: "1D-1. Bất đồng nhãn 5-NN r_knn_disagree", bar: 0.31, text: "0.308 (Biên 2 lớp sạch)", color: "#16A34A" }
+      ],
+      verdict: "<strong>Chẩn đoán tại t = 0 (Pathological #C = 2):</strong> Khuyết cứng 8/10 lớp (<code>m_missing_tau5 = 0.80</code>), 2 lớp có mặt cân bằng tuyệt đối (<code>log_IR_capped = 0.0</code>), và đặc biệt <code>label_peer_align</code> đứng phẳng ở <code>-0.1111 ± 0.0007</code> trên mọi client chứng tỏ các cặp lớp được chia xoay vòng đối xứng. <strong>Thuật toán dẫn đầu 550 mẫu:</strong> <code>#7 FedAWARE</code> đạt trung bình cao nhất (<code>25.96%</code>), kế tiếp là <code>#8 FedAWA</code> (<code>23.33%</code>) và <code>#1 FedDisco</code> (<code>22.14%</code>, thắng <code>10/50</code> mẫu)."
+    },
+    lblnoise: {
+      metrics: [
+        { name: "1A-1. Quy mô mẫu thực log_n_eff", bar: 0.97, text: "0.973 (4,000 mẫu/máy)", color: "#16A34A" },
+        { name: "1B-1. Entropy nhãn S_entropy (máy nhiễu)", bar: 1.00, text: "0.99954 (CAO GIẢ y hệt IID!)", color: "#D97706" },
+        { name: "1B-3. Khuyết lớp m_missing_tau5", bar: 0.02, text: "0.00 (Lật nhãn rải đủ 10 lớp)", color: "#64748B" },
+        { name: "1C-4. Nhiễu tần số cao r_hf_noise", bar: 0.14, text: "0.141 (Bản thân ảnh hoàn toàn sạch)", color: "#0D9488" },
+        { name: "1C-7. Khoảng cách miền RFF feat_mmd_peer", bar: 0.04, text: "0.0192 (Miền ảnh không đổi)", color: "#0D9488" },
+        { name: "1D-1. Bất đồng nhãn 5-NN r_knn_disagree", bar: 0.94, text: "0.8377 ở 4 máy bẩn vs 0.7543 máy sạch!", color: "#DC2626" }
+      ],
+      verdict: "<strong>Chẩn đoán tại t = 0 (Heterogeneous Label Noise):</strong> Toàn bộ nhánh nhãn <code>1B</code> và <code>Y1..Y3</code> cũ bị đánh lừa vì <code>S_entropy = 0.99954</code>. Tuy nhiên <code>r_knn_disagree</code> bật tăng cục bộ trên đúng 40% client bị lật nhãn (đạt <strong><code>ROC-AUC = 1.0000</code></strong> cấp client và <strong><code>99.09%</code></strong> cấp mẫu). <strong>Thuật toán dẫn đầu 550 mẫu:</strong> <code>#5 FedA2W</code> đạt trung bình cao nhất (<code>51.59%</code>), trong khi <code>#10 RegSimAgg</code> (<code>32</code> trận thắng) và <code>#4 FedGBE</code> (<code>19</code> trận thắng) dẫn đầu số lần thắng Top-1."
+    },
+    rotation: {
+      metrics: [
+        { name: "1B-1. Entropy nhãn S_entropy", bar: 1.00, text: "0.9996 (Y1, Y2, Y3 mù hoàn toàn: F=0)", color: "#64748B" },
+        { name: "1C-4. Nhiễu tần số cao r_hf_noise", bar: 0.14, text: "0.141 (Bất biến với phép xoay 90°)", color: "#0D9488" },
+        { name: "1C-5. edge_anisotropy (cụm 0° / 180°)", bar: 0.28, text: "-0.0711 (0°) / -0.0771 (180°) [Âm]", color: "#2563EB" },
+        { name: "1C-5. edge_anisotropy (cụm 90° / 270°)", bar: 0.76, text: "+0.0703 (90°) / +0.0752 (270°) [Dương!]", color: "#DC2626" },
+        { name: "1C-7. Khoảng cách 2x2 RFF ||ψ_90 - ψ_270||", bar: 0.72, text: "0.1211 (Gấp 6.28× nền cùng góc 0.0193)", color: "#0F766E" },
+        { name: "1C-7. Khoảng cách miền RFF feat_mmd_peer", bar: 0.46, text: "0.138 (Phân tách 4 góc đạt 100.00%)", color: "#0F766E" }
+      ],
+      verdict: "<strong>Chẩn đoán tại t = 0 (Rotation Clusters 0°/90°/180°/270°):</strong> Nhờ kết hợp <code>edge_anisotropy</code> (đổi dấu âm sang dương khi xoay 90°/270°) với phác thảo <code>2x2</code>-quadrant 20-D <code>DP-RFF</code>, hệ thống tách rời cả 4 cụm góc xoay với độ chính xác <strong><code>100.00%</code></strong> (trong khi cả <code>Y1..Y6</code> cũ đều mù với <code>F &le; 0.082</code>). <strong>Thuật toán dẫn đầu 550 mẫu:</strong> <code>#5 FedA2W</code> đạt trung bình cao nhất (<code>44.97%</code>), <code>#10 RegSimAgg</code> thắng Top-1 nhiều nhất (<code>29/110</code> mẫu)."
+    },
+    fdsnoise: {
+      metrics: [
+        { name: "1A-1. Quy mô mẫu thực log_n_eff", bar: 0.96, text: "0.958 (Đủ mẫu, r_dup = 0.005)", color: "#16A34A" },
+        { name: "1B-1. Entropy nhãn S_entropy", bar: 0.93, text: "0.934 (Nhãn chỉ lệch nhẹ theo cụm ảnh)", color: "#2563EB" },
+        { name: "1C-3. Cắt biên bão hòa r_clip_sat", bar: 0.52, text: "0.056 (Tăng do nhiễu cộng chạm biên [0,1])", color: "#D97706" },
+        { name: "1C-4. Nhiễu tần số cao r_hf_noise", bar: 0.88, text: "0.418 trung bình, đỉnh 1.028 (F = 47,291!)", color: "#DC2626" },
+        { name: "1C-6. Đa dạng phổ Vendi vendi_diversity", bar: 0.46, text: "Tụt xuống 0.4656 ở silo FDS đơn cụm", color: "#7C3AED" },
+        { name: "1C-7. Khoảng cách miền RFF feat_mmd_peer", bar: 0.85, text: "0.3035 (Gấp 15.8× mức IID 0.0192!)", color: "#DC2626" }
+      ],
+      verdict: "<strong>Chẩn đoán tại t = 0 (FDS Feature Silo + Graded Gaussian Noise):</strong> Cặp <code>vendi_diversity</code> giảm thấp (<code>0.4656</code>) cùng <code>feat_mmd_peer</code> tăng gấp <code>15.8</code> lần nhận diện chính xác dữ liệu bị gom cụm kiểu hình không nhãn (<code>fds_embedding</code>), đồng thời <code>r_hf_noise</code> định lượng thẳng độ nhiễu cảm biến theo từng client. <strong>Thuật toán dẫn đầu 550 mẫu:</strong> Trên <code>fds_embedding</code> là <code>#10 RegSimAgg</code> (<code>68.46%</code>) và <code>#8 FedAWA</code> (<code>68.00%</code>); khi kèm nhiễu hạt nặng là <code>#5 FedA2W</code> (<code>55.73%</code>) và <code>#6 FedAAW</code> (<code>22</code> trận thắng)."
+    }
+  };
+
+  const barsEl = document.getElementById("simBars");
+  const verdictEl = document.getElementById("simVerdict");
+  const btns = document.querySelectorAll("#simButtons .sim-btn");
+
+  function renderPreset(key) {
+    const data = PRESETS[key];
+    barsEl.innerHTML = data.metrics.map(m => {
+      const pct = Math.max(3, Math.min(100, Math.round(m.bar * 100)));
+      return `
+        <div class="metric-meter">
+          <div class="meter-top">
+            <span>${m.name}</span>
+            <span style="color:${m.color}">${m.text}</span>
+          </div>
+          <div class="meter-track">
+            <div class="meter-fill" style="width:${pct}%;background:${m.color};"></div>
+          </div>
+        </div>`;
+    }).join("");
+    verdictEl.innerHTML = data.verdict;
+  }
+
+  btns.forEach(btn => {
+    btn.addEventListener("click", () => {
+      btns.forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      renderPreset(btn.getAttribute("data-preset"));
+    });
+  });
+
+  renderPreset("iid");
+})();
+</script>
+
+</body>
+</html>
