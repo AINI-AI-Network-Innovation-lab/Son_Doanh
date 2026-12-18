@@ -1,5 +1,7 @@
 """Standard CNN backbones shared across FL algorithm experiments."""
 
+from typing import Any
+
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -171,14 +173,44 @@ MODEL_REGISTRY: dict[str, type[nn.Module]] = {
     "splitcnn": SplitLayerCNN,
     "resnet20": ResNet20,
     "resnet18": ResNet18CIFAR,
+    "contrastivecnn": ContrastiveCNN,
 }
 
 
-def get_model_class(name: str = "simplecnn") -> type[nn.Module]:
-    """Resolve model class by case-insensitive key in ``MODEL_REGISTRY``."""
+class BoundModelFactory:
+    """Zero-arg callable returning a fresh `model_cls(num_classes=num_classes)` instance."""
+
+    def __init__(self, base_cls: type[nn.Module], num_classes: int = 10) -> None:
+        self.base_cls = base_cls
+        self.num_classes = int(num_classes)
+        self.__name__ = f"{base_cls.__name__}(C={self.num_classes})"
+
+    def __call__(self) -> nn.Module:
+        return self.base_cls(num_classes=self.num_classes)
+
+
+def get_model_class(name: str = "simplecnn", num_classes: int | None = None) -> Any:
+    """Resolve model class by case-insensitive key in ``MODEL_REGISTRY``.
+
+    When ``num_classes`` is provided and ``!= 10``, returns a ``BoundModelFactory`` callable so
+    existing ``model_cls()`` call sites automatically build a ``num_classes``-way classifier head.
+    """
     key = name.strip().lower()
     if key not in MODEL_REGISTRY:
         raise ValueError(
             f"Unknown model '{name}'. Choose from: {list(MODEL_REGISTRY.keys())}"
         )
-    return MODEL_REGISTRY[key]
+    cls = MODEL_REGISTRY[key]
+    if num_classes is not None and int(num_classes) != 10:
+        return BoundModelFactory(cls, num_classes=int(num_classes))
+    return cls
+
+
+def build_model(name: str = "simplecnn", num_classes: int = 10) -> nn.Module:
+    """Instantiate ``name`` from ``MODEL_REGISTRY`` with ``num_classes`` output logits."""
+    key = name.strip().lower()
+    if key not in MODEL_REGISTRY:
+        raise ValueError(
+            f"Unknown model '{name}'. Choose from: {list(MODEL_REGISTRY.keys())}"
+        )
+    return MODEL_REGISTRY[key](num_classes=int(num_classes))

@@ -44,10 +44,13 @@ import torch
 from common.dynamic_data import (
     PARTITION_REGISTRY,
     TRANSFORM_REGISTRY,
+    get_dataset_num_classes,
     load_base_cifar10_train,
+    normalize_dataset_name,
     validate_partition_output,
     validate_transform_output,
 )
+from common.dynamic_data.dataset import active_num_classes_scope
 from experiments.merge_final_llm_dataset import compute_x_summary, merge_final_dataset
 from llm_selector.algo_catalog import DEFAULT_10_SEEDS, build_55_combos
 from llm_selector.client_signals import (
@@ -128,8 +131,11 @@ def invoke_client_signal_extractor(
     subsample_ratio: float = 1.0,
     device: torch.device | str = "cpu",
     precomputed_tr_indices: list[np.ndarray] | None = None,
+    dataset_name: str = "cifar10",
 ) -> dict[str, Any]:
     """Extract validated 15 privacy-safe client signals (`[15 x K]`) matching `extract_sample_client_signals` bit-for-bit."""
+    ds_name = normalize_dataset_name(dataset_name)
+    num_classes = get_dataset_num_classes(ds_name)
     dev_obj = torch.device(device) if isinstance(device, str) else device
     if precomputed_tr_indices is None:
         res = extract_sample_client_signals(
@@ -140,25 +146,28 @@ def invoke_client_signal_extractor(
             alpha=float(alpha),
             test_size=float(test_size),
             subsample_ratio=float(subsample_ratio),
+            num_classes=num_classes,
             device=dev_obj,
+            dataset_name=ds_name,
         )
     else:
-        imgs_all, y_all, _ = load_base_cifar10_train()
+        imgs_all, y_all, _ = load_base_cifar10_train(dataset_name=ds_name)
         tf_fn = TRANSFORM_REGISTRY[transform_name]
         splits: list[tuple[torch.Tensor, np.ndarray]] = []
-        for cid, tr_idx in enumerate(precomputed_tr_indices):
-            raw_tr_imgs = imgs_all[tr_idx].clone()
-            raw_tr_lbls = y_all[tr_idx].copy()
-            tr_imgs, tr_lbls = validate_transform_output(
-                *tf_fn(raw_tr_imgs, raw_tr_lbls, cid, int(num_partitions), int(seed)),
-                expected_shape=tuple(raw_tr_imgs.shape),
-                name=transform_name,
-            )
-            splits.append((tr_imgs, tr_lbls))
+        with active_num_classes_scope(num_classes):
+            for cid, tr_idx in enumerate(precomputed_tr_indices):
+                raw_tr_imgs = imgs_all[tr_idx].clone()
+                raw_tr_lbls = y_all[tr_idx].copy()
+                tr_imgs, tr_lbls = validate_transform_output(
+                    *tf_fn(raw_tr_imgs, raw_tr_lbls, cid, int(num_partitions), int(seed)),
+                    expected_shape=tuple(raw_tr_imgs.shape),
+                    name=transform_name,
+                )
+                splits.append((tr_imgs, tr_lbls))
 
         res = extract_client_signals_from_splits(
             client_splits=splits,
-            num_classes=10,
+            num_classes=num_classes,
             device=dev_obj,
             public_rff_seed=PUBLIC_RFF_SEED,
             client_sketch_seed=DEFAULT_CLIENT_SKETCH_SEED + int(seed),

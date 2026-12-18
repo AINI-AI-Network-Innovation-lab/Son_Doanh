@@ -22,10 +22,13 @@ import torch.nn.functional as F
 from common.dynamic_data import (
     PARTITION_REGISTRY,
     TRANSFORM_REGISTRY,
+    get_dataset_num_classes,
     load_base_cifar10_train,
+    normalize_dataset_name,
     validate_partition_output,
     validate_transform_output,
 )
+from common.dynamic_data.dataset import active_num_classes_scope
 
 PUBLIC_RFF_SEED: int = 20260418
 DEFAULT_CLIENT_SKETCH_SEED: int = 20260818
@@ -344,9 +347,11 @@ def build_client_train_splits(
     alpha: float = 0.3,
     test_size: float = 0.2,
     subsample_ratio: float = 1.0,
+    dataset_name: str = "cifar10",
 ) -> list[tuple[torch.Tensor, np.ndarray]]:
     """Build exact `(tr_imgs_0_1, tr_lbls)` client splits matching `build_combo_client_data`."""
-    imgs_all, y_all, feats_all = load_base_cifar10_train()
+    ds_name = normalize_dataset_name(dataset_name)
+    imgs_all, y_all, feats_all = load_base_cifar10_train(dataset_name=ds_name)
     raw_parts = PARTITION_REGISTRY[partition_name](
         y_all, feats_all, int(num_partitions), int(seed), {"alpha": float(alpha)}
     )
@@ -372,11 +377,12 @@ def build_client_train_splits(
         # Fancy indexing imgs_all[tr_idx] already returns a freshly allocated tensor copy
         raw_tr_imgs = imgs_all[tr_idx]
         raw_tr_lbls = y_all[tr_idx].copy()
-        tr_imgs, tr_lbls = validate_transform_output(
-            *tf_fn(raw_tr_imgs, raw_tr_lbls, cid, int(num_partitions), int(seed)),
-            expected_shape=tuple(raw_tr_imgs.shape),
-            name=transform_name,
-        )
+        with active_num_classes_scope(get_dataset_num_classes(ds_name)):
+            tr_imgs, tr_lbls = validate_transform_output(
+                *tf_fn(raw_tr_imgs, raw_tr_lbls, cid, int(num_partitions), int(seed)),
+                expected_shape=tuple(raw_tr_imgs.shape),
+                name=transform_name,
+            )
         splits.append((tr_imgs, tr_lbls))
     return splits
 
@@ -751,7 +757,7 @@ def extract_sample_client_signals(
     alpha: float = 0.3,
     test_size: float = 0.2,
     subsample_ratio: float = 1.0,
-    num_classes: int = 10,
+    num_classes: int | None = None,
     device: torch.device | str | None = None,
     public_rff_seed: int = PUBLIC_RFF_SEED,
     client_sketch_seed: int | None = None,
@@ -760,8 +766,13 @@ def extract_sample_client_signals(
     round_digits: int = 6,
     summary_digits: int = 4,
     include_diagnostics: bool = False,
+    dataset_name: str = "cifar10",
 ) -> dict[str, Any]:
     """Build `(partition_name, transform_name, seed)` train splits and extract privacy-safe `X_signals`."""
+    ds_name = normalize_dataset_name(dataset_name)
+    eff_num_classes = (
+        int(num_classes) if num_classes is not None else get_dataset_num_classes(ds_name)
+    )
     splits = build_client_train_splits(
         partition_name=partition_name,
         transform_name=transform_name,
@@ -770,6 +781,7 @@ def extract_sample_client_signals(
         alpha=float(alpha),
         test_size=float(test_size),
         subsample_ratio=float(subsample_ratio),
+        dataset_name=ds_name,
     )
     eff_sketch_seed = (
         int(client_sketch_seed)
@@ -778,7 +790,7 @@ def extract_sample_client_signals(
     )
     extracted = extract_client_signals_from_splits(
         client_splits=splits,
-        num_classes=int(num_classes),
+        num_classes=eff_num_classes,
         device=device,
         public_rff_seed=int(public_rff_seed),
         client_sketch_seed=eff_sketch_seed,

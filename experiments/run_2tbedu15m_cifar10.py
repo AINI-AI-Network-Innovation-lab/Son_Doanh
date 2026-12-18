@@ -1,22 +1,16 @@
-"""Trial benchmark script on CIFAR-10 for Selected algorithms uploaded by 2tbedu15m@gmail.com.
+"""CIFAR-10 / CIFAR-100 FL benchmark runner supporting all 12 (`T1..T6`) algorithms, FedAvg, MOON, and GeminiSelector.
 
-Selected algorithms (8 CHON) authored/uploaded by 2tbedu15m@gmail.com:
-  1. FedImp     (T1_Data_Label_Distribution/FedImp)
-  2. FedLA      (T1_Data_Label_Distribution/FedLA)
-  3. FedGBE     (T2_Loss_Based/FedGBE)
-  4. FedA2W     (T2_Loss_Based/FedA2W)
-  5. FedAAW     (T3_Pre_Update_Gradient/FedAAW)
-  6. FedAWARE   (T4_Update_Gradient_Alignment/FedAWARE)
-  7. FedMGDA+   (T4_Update_Gradient_Alignment/FedMGDA+)
-  8. RegSimAgg  (T5_Parameter_Cloud/RegSimAgg)
-
-Optional baseline uploaded by 2tbedu15m@gmail.com (--include-fedadp):
-  9. FedAdp     (Baseline/FedAdp)
-
-Default "max option" uses CIFAR-10 ResNet-18, RandomCrop+Flip augmentation,
-CIFAR-10 per-channel normalization, weight_decay=5e-4, batch_size=64,
-local_epochs=3, 60 rounds with cosine LR decay (0.05 -> 0.001), and cached RAM
-tensors for high-throughput GPU runs.
+Supports all 12 candidate algorithms across `T1..T6` on shared backbones (`resnet18`, `resnet20`,
+`simplecnn`, `splitcnn`, `contrastivecnn`) and on both **CIFAR-10 (`10` classes)** and
+**CIFAR-100 (`100` classes)**:
+  - Baselines                  : `FedAvg` (`--include-fedavg`), `MOON` (`--include-moon`), or both (`--include-baselines`)
+  - T1_Data_Label_Distribution : 1. FedDisco, 2. FedImp, 3. FedLA
+  - T2_Loss_Based              : 4. FedGBE,   5. FedA2W
+  - T3_Pre_Update_Gradient     : 6. FedAAW
+  - T4_Update_Gradient_Alignment: 7. FedAWARE, 8. FedAWA, 9. FedMGDA+
+  - T5_Parameter_Cloud         : 10. RegSimAgg, 11. FedCW
+  - T6_Last_Layer_Geometry     : 12. ShapFed-WA
+  - LLM Meta-Selector          : `GeminiSelector` (`--include-gemini`)
 """
 
 from __future__ import annotations
@@ -32,7 +26,6 @@ import random
 import sys
 import time
 import tomllib
-from dataclasses import dataclass
 from typing import Any
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -48,124 +41,44 @@ if "--offline" in sys.argv:
 import numpy as np
 import torch
 from flwr.app import ArrayRecord, ConfigRecord, Context, Message, RecordDict
-from flwr.serverapp.strategy import FedAvg
 from flwr.supercore.task_identity import TaskIdentity
 
-from common.app_utils import standard_client_train
 from common.data import load_cifar10_centralized
-from common.dynamic_partition import select_round_strategy
+from common.dynamic_partition import (
+    SUPPORTED_DATASETS,
+    get_dataset_num_classes,
+    normalize_dataset_name,
+    select_round_strategy,
+)
 from common.models import MODEL_REGISTRY, get_model_class
 from common.training import get_device, test_model
-
-
-@dataclass(frozen=True)
-class AlgoSpec:
-    """Metadata and strategy factory configuration for a repo algorithm."""
-
-    name: str
-    rel_dir: str
-    strategy_class: str
-    group: str
-    strategy_kwargs_from_cfg: dict[str, str]
-    uses_common_client: bool = True
-
-
-SELECTED_2TBEDU15M_ALGOS: list[AlgoSpec] = [
-    AlgoSpec(
-        name="FedImp",
-        rel_dir="algo/T1_Data_Label_Distribution/FedImp",
-        strategy_class="FedImp",
-        group="T1_Data_Label_Distribution",
-        strategy_kwargs_from_cfg={"tau": "impurity-tau"},
-    ),
-    AlgoSpec(
-        name="FedLA",
-        rel_dir="algo/T1_Data_Label_Distribution/FedLA",
-        strategy_class="FedLA",
-        group="T1_Data_Label_Distribution",
-        strategy_kwargs_from_cfg={"num_classes": "num-classes"},
-    ),
-    AlgoSpec(
-        name="FedGBE",
-        rel_dir="algo/T2_Loss_Based/FedGBE",
-        strategy_class="FedGBE",
-        group="T2_Loss_Based",
-        strategy_kwargs_from_cfg={"gbe_eps": "gbe-eps"},
-    ),
-    AlgoSpec(
-        name="FedA2W",
-        rel_dir="algo/T2_Loss_Based/FedA2W",
-        strategy_class="FedA2W",
-        group="T2_Loss_Based",
-        strategy_kwargs_from_cfg={
-            "push_factor": "push-factor",
-            "skew_threshold": "skew-threshold",
-        },
-    ),
-    AlgoSpec(
-        name="FedAAW",
-        rel_dir="algo/T3_Pre_Update_Gradient/FedAAW",
-        strategy_class="FedAAW",
-        group="T3_Pre_Update_Gradient",
-        strategy_kwargs_from_cfg={
-            "beta": "aaw-beta",
-            "gamma": "aaw-gamma",
-            "eps": "aaw-eps",
-        },
-    ),
-    AlgoSpec(
-        name="FedAWARE",
-        rel_dir="algo/T4_Update_Gradient_Alignment/FedAWARE",
-        strategy_class="FedAWARE",
-        group="T4_Update_Gradient_Alignment",
-        strategy_kwargs_from_cfg={
-            "momentum_alpha": "momentum-alpha",
-            "server_lr": "server-lr",
-            "frank_wolfe_iters": "frank-wolfe-iters",
-        },
-    ),
-    AlgoSpec(
-        name="FedMGDA+",
-        rel_dir="algo/T4_Update_Gradient_Alignment/FedMGDA+",
-        strategy_class="FedMGDAPlus",
-        group="T4_Update_Gradient_Alignment",
-        strategy_kwargs_from_cfg={
-            "epsilon": "epsilon",
-            "server_lr": "server-lr",
-        },
-    ),
-    AlgoSpec(
-        name="RegSimAgg",
-        rel_dir="algo/T5_Parameter_Cloud/RegSimAgg",
-        strategy_class="RegSimAgg",
-        group="T5_Parameter_Cloud",
-        strategy_kwargs_from_cfg={
-            "window_size": "window-size",
-            "reg_start_round": "reg-start-round",
-            "reg_eps": "reg-eps",
-            "seed": "seed",
-        },
-    ),
-]
-
-FEDADP_SPEC = AlgoSpec(
-    name="FedAdp",
-    rel_dir="algo/Baseline/FedAdp",
-    strategy_class="FedAdp",
-    group="Baseline",
-    strategy_kwargs_from_cfg={"decrease_speed": "decrease-speed"},
-    uses_common_client=False,
+from experiments.algo12_executor import (
+    DynamicGeminiStrategyRouter,
+    LocalFlowerGrid,
+    build_algo12_strategy_and_cfg,
+    build_client_train_fn_for_algo,
+    build_fedavg_baseline,
+    build_moon_baseline,
+    build_moon_client_train_fn,
 )
+from llm_selector.algo_catalog import ALL12_CATALOG, AlgoEntry
+from llm_selector.claude_client import (
+    DEFAULT_CLAUDE_MODEL,
+    create_llm_selector,
+    resolve_llm_provider_and_model,
+)
+from llm_selector.gemini_client import DEFAULT_GEMINI_MODEL
 
-
-class LocalSimulationGrid:
-    """Minimal synchronous Flower Grid for single-process GPU simulation."""
-
-    def __init__(self, num_partitions: int) -> None:
-        self._node_ids = list(range(num_partitions))
-
-    def get_node_ids(self) -> list[int]:
-        return list(self._node_ids)
+LEGACY_8_NAMES = {
+    "FedImp",
+    "FedLA",
+    "FedGBE",
+    "FedA2W",
+    "FedAAW",
+    "FedAWARE",
+    "FedMGDA+",
+    "RegSimAgg",
+}
 
 
 def set_global_seed(seed: int) -> None:
@@ -183,7 +96,7 @@ def _clear_source_modules() -> None:
             sys.modules.pop(mod_name, None)
 
 
-def _load_app_modules(app_dir: pathlib.Path):
+def _load_legacy_app_modules(app_dir: pathlib.Path):
     app_str = str(app_dir)
     sys.path.insert(0, app_str)
     _clear_source_modules()
@@ -197,20 +110,29 @@ def _load_app_modules(app_dir: pathlib.Path):
             sys.path.remove(app_str)
 
 
-def _read_app_config(app_dir: pathlib.Path) -> dict[str, Any]:
-    toml_path = app_dir / "pyproject.toml"
-    data = tomllib.loads(toml_path.read_text(encoding="utf-8"))
-    return dict(data["tool"]["flwr"]["app"].get("config", {}))
-
-
-def _make_context(node_id: int, num_partitions: int, run_cfg: dict[str, Any]) -> Context:
-    return Context(
-        run_id=1,
-        node_id=node_id,
-        node_config={"partition-id": node_id, "num-partitions": num_partitions},
-        state=RecordDict(),
-        run_config=run_cfg,
-    )
+def _make_base_run_cfg(args: argparse.Namespace) -> dict[str, Any]:
+    ds_name = normalize_dataset_name(args.dataset_name)
+    return {
+        "dataset-name": ds_name,
+        "num-classes": get_dataset_num_classes(ds_name),
+        "num-server-rounds": args.rounds,
+        "num-partitions": args.num_partitions,
+        "fraction-train": args.fraction_train,
+        "fraction-evaluate": args.fraction_evaluate,
+        "local-epochs": args.local_epochs,
+        "learning-rate": args.lr,
+        "batch-size": args.batch_size,
+        "dataset-alpha": args.alpha,
+        "seed": args.seed,
+        "model-name": args.model,
+        "weight-decay": args.weight_decay,
+        "data-augment": args.augment,
+        "cifar-stats": args.augment,
+        "dynamic-partition": args.dynamic_partition,
+        "dynamic-schedule-mode": args.dynamic_schedule_mode,
+        "moon-mu": args.moon_mu,
+        "moon-temperature": args.moon_temp,
+    }
 
 
 def _round_lr(srv_round: int, args: argparse.Namespace) -> float:
@@ -231,17 +153,18 @@ def _run_rounds(
     name: str,
     group: str,
     rel_dir: str,
-    strategy,
-    client_train_fn,
-    model_cls: type[torch.nn.Module],
+    strategy: Any,
+    client_train_fn: Any,
+    model_cls: Any,
     initial_state_dict: dict[str, torch.Tensor],
-    central_testloader,
+    central_testloader: Any,
     run_cfg: dict[str, Any],
     args: argparse.Namespace,
 ) -> dict[str, Any]:
-    """Execute ``args.rounds`` synchronous FL rounds and evaluate on central CIFAR-10 test set."""
-    grid = LocalSimulationGrid(args.num_partitions)
+    """Execute `args.rounds` synchronous FL rounds and evaluate on central test set."""
+    grid = LocalFlowerGrid(args.num_partitions)
     device = get_device()
+    node_states = {cid: RecordDict() for cid in range(args.num_partitions)}
 
     model = model_cls()
     cur_sd = {k: v.clone() for k, v in initial_state_dict.items()}
@@ -273,7 +196,13 @@ def _run_rounds(
                 msg.content["config"]["server-round"] = srv_round
             nid = int(msg.metadata.dst_node_id)
             TaskIdentity.node_id = nid
-            ctx = _make_context(nid, args.num_partitions, run_cfg)
+            ctx = Context(
+                run_id=1,
+                node_id=nid,
+                node_config={"partition-id": nid, "num-partitions": args.num_partitions},
+                state=node_states[nid],
+                run_config=run_cfg,
+            )
             replies.append(client_train_fn(msg, ctx))
 
         TaskIdentity.node_id = 0
@@ -327,64 +256,40 @@ def _run_rounds(
     }
 
 
-def run_algorithm_trial(
-    spec: AlgoSpec,
+def _resolve_bound_model_cls(args: argparse.Namespace) -> Any:
+    num_classes = get_dataset_num_classes(args.dataset_name)
+    return get_model_class(args.model, num_classes=num_classes)
+
+
+def run_algo12_trial(
+    entry: AlgoEntry,
     initial_state_dict: dict[str, torch.Tensor],
-    common_testloader,
-    legacy_testloader,
+    common_testloader: Any,
     args: argparse.Namespace,
 ) -> dict[str, Any]:
-    """Run one CIFAR-10 FL trial for ``spec`` and return metrics history."""
-    app_dir = REPO_ROOT / spec.rel_dir
-    base_cfg = _read_app_config(app_dir)
-    run_cfg = {
-        **base_cfg,
-        "num-server-rounds": args.rounds,
-        "num-partitions": args.num_partitions,
-        "fraction-train": args.fraction_train,
-        "fraction-evaluate": args.fraction_evaluate,
-        "local-epochs": args.local_epochs,
-        "learning-rate": args.lr,
-        "batch-size": args.batch_size,
-        "dataset-alpha": args.alpha,
-        "seed": args.seed,
-        "model-name": args.model,
-        "weight-decay": args.weight_decay,
-        "data-augment": args.augment,
-        "cifar-stats": args.augment,
-        "dynamic-partition": args.dynamic_partition,
-        "dynamic-schedule-mode": args.dynamic_schedule_mode,
-    }
-
-    if spec.name == "RegSimAgg" and args.reg_window_size is not None:
-        run_cfg["window-size"] = args.reg_window_size
-    if spec.name == "FedMGDA+" and args.mgda_server_lr is not None:
-        run_cfg["server-lr"] = args.mgda_server_lr
-
+    """Run one CIFAR-10 / CIFAR-100 FL trial for one of the 12 `T1..T6` algorithms."""
+    base_run_cfg = _make_base_run_cfg(args)
     set_global_seed(args.seed)
-    cli_mod, strat_mod, task_mod = _load_app_modules(app_dir)
-    strategy_cls = getattr(strat_mod, spec.strategy_class)
-
-    strat_kwargs: dict[str, Any] = {
-        "fraction_train": float(run_cfg["fraction-train"]),
-        "fraction_evaluate": float(run_cfg["fraction-evaluate"]),
-    }
-    for param_name, cfg_key in spec.strategy_kwargs_from_cfg.items():
-        if cfg_key in run_cfg:
-            strat_kwargs[param_name] = run_cfg[cfg_key]
-
-    model_cls = get_model_class(args.model) if spec.uses_common_client else task_mod.Net
-    eval_loader = common_testloader if spec.uses_common_client else legacy_testloader
-
+    model_cls = _resolve_bound_model_cls(args)
+    strategy, run_cfg = build_algo12_strategy_and_cfg(
+        entry,
+        base_run_cfg,
+        seed=args.seed,
+        fraction_train=args.fraction_train,
+        fraction_evaluate=args.fraction_evaluate,
+        reg_window_size=args.reg_window_size,
+        mgda_server_lr=args.mgda_server_lr,
+    )
+    train_fn = build_client_train_fn_for_algo(entry.algo_id, model_cls=model_cls)
     return _run_rounds(
-        name=spec.name,
-        group=spec.group,
-        rel_dir=spec.rel_dir,
-        strategy=strategy_cls(**strat_kwargs),
-        client_train_fn=cli_mod.train,
+        name=entry.name,
+        group=entry.group,
+        rel_dir=entry.rel_dir,
+        strategy=strategy,
+        client_train_fn=train_fn,
         model_cls=model_cls,
         initial_state_dict=initial_state_dict,
-        central_testloader=eval_loader,
+        central_testloader=common_testloader,
         run_cfg=run_cfg,
         args=args,
     )
@@ -392,39 +297,22 @@ def run_algorithm_trial(
 
 def run_fedavg_reference(
     initial_state_dict: dict[str, torch.Tensor],
-    central_testloader,
+    central_testloader: Any,
     args: argparse.Namespace,
 ) -> dict[str, Any]:
-    """Run standard FedAvg using shared ``common.app_utils.standard_client_train``."""
-    run_cfg = {
-        "num-server-rounds": args.rounds,
-        "num-partitions": args.num_partitions,
-        "fraction-train": args.fraction_train,
-        "fraction-evaluate": args.fraction_evaluate,
-        "local-epochs": args.local_epochs,
-        "learning-rate": args.lr,
-        "batch-size": args.batch_size,
-        "dataset-alpha": args.alpha,
-        "seed": args.seed,
-        "model-name": args.model,
-        "weight-decay": args.weight_decay,
-        "data-augment": args.augment,
-        "cifar-stats": args.augment,
-        "dynamic-partition": args.dynamic_partition,
-        "dynamic-schedule-mode": args.dynamic_schedule_mode,
-    }
+    """Run standard FedAvg on the shared backbone."""
+    run_cfg = _make_base_run_cfg(args)
     set_global_seed(args.seed)
-    strategy = FedAvg(
-        fraction_train=float(args.fraction_train),
-        fraction_evaluate=float(args.fraction_evaluate),
-    )
+    model_cls = _resolve_bound_model_cls(args)
+    strategy = build_fedavg_baseline(args.fraction_train, args.fraction_evaluate)
+    train_fn = build_client_train_fn_for_algo(None, model_cls=model_cls)
     return _run_rounds(
         name="FedAvg",
         group="Baseline",
         rel_dir="common/FedAvg",
         strategy=strategy,
-        client_train_fn=standard_client_train,
-        model_cls=get_model_class(args.model),
+        client_train_fn=train_fn,
+        model_cls=model_cls,
         initial_state_dict=initial_state_dict,
         central_testloader=central_testloader,
         run_cfg=run_cfg,
@@ -432,100 +320,246 @@ def run_fedavg_reference(
     )
 
 
+def run_moon_reference(
+    initial_state_dict: dict[str, torch.Tensor],
+    central_testloader: Any,
+    args: argparse.Namespace,
+) -> dict[str, Any]:
+    """Run canonical MOON (Li et al., CVPR 2021) on the shared backbone."""
+    run_cfg = _make_base_run_cfg(args)
+    set_global_seed(args.seed)
+    model_cls = _resolve_bound_model_cls(args)
+    strategy = build_moon_baseline(
+        moon_mu=args.moon_mu,
+        temperature=args.moon_temp,
+        fraction_train=args.fraction_train,
+        fraction_evaluate=args.fraction_evaluate,
+    )
+    train_fn = build_moon_client_train_fn(model_cls=model_cls)
+    return _run_rounds(
+        name="MOON",
+        group=f"Baseline(mu={args.moon_mu:g})",
+        rel_dir="algo/Baseline/MOON",
+        strategy=strategy,
+        client_train_fn=train_fn,
+        model_cls=model_cls,
+        initial_state_dict=initial_state_dict,
+        central_testloader=central_testloader,
+        run_cfg=run_cfg,
+        args=args,
+    )
+
+
+def run_fedadp_legacy_trial(
+    initial_state_dict: dict[str, torch.Tensor],
+    legacy_testloader: Any,
+    args: argparse.Namespace,
+) -> dict[str, Any]:
+    """Run optional `Baseline/FedAdp` using its built-in LeNet-5 `Net` (CIFAR-10 only)."""
+    if normalize_dataset_name(args.dataset_name) != "cifar10":
+        raise ValueError("Legacy FedAdp built-in LeNet-5 only supports CIFAR-10 (10 classes)")
+    rel_dir = "algo/Baseline/FedAdp"
+    app_dir = REPO_ROOT / rel_dir
+    base_cfg = dict(
+        tomllib.loads((app_dir / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["flwr"]["app"].get("config", {})
+    )
+    run_cfg = {**base_cfg, **_make_base_run_cfg(args)}
+    set_global_seed(args.seed)
+    cli_mod, strat_mod, task_mod = _load_legacy_app_modules(app_dir)
+    strat = strat_mod.FedAdp(
+        fraction_train=float(args.fraction_train),
+        fraction_evaluate=float(args.fraction_evaluate),
+        decrease_speed=float(run_cfg.get("decrease-speed", 5.0)),
+    )
+    return _run_rounds(
+        name="FedAdp",
+        group="Baseline",
+        rel_dir=rel_dir,
+        strategy=strat,
+        client_train_fn=cli_mod.train,
+        model_cls=task_mod.Net,
+        initial_state_dict=initial_state_dict,
+        central_testloader=legacy_testloader,
+        run_cfg=run_cfg,
+        args=args,
+    )
+
+
+def run_llm_selector_trial(
+    provider: str,
+    req_model: str | None,
+    initial_state_dict: dict[str, torch.Tensor],
+    central_testloader: Any,
+    args: argparse.Namespace,
+) -> dict[str, Any]:
+    """Run Claude/Gemini-selected FL trial (1 selection at t=0 for static, or per-round for --dynamic-partition)."""
+    base_run_cfg = _make_base_run_cfg(args)
+    set_global_seed(args.seed)
+    model_cls = _resolve_bound_model_cls(args)
+    device = get_device()
+    grid = LocalFlowerGrid(args.num_partitions)
+    node_states = {cid: RecordDict() for cid in range(args.num_partitions)}
+
+    cur_arrays = ArrayRecord({k: v.clone() for k, v in initial_state_dict.items()})
+    eff_prov, eff_m = resolve_llm_provider_and_model(provider, req_model)
+    sel_label = "ClaudeSelector" if eff_prov == "claude" else "GeminiSelector"
+    selector = create_llm_selector(
+        provider=eff_prov,
+        model=eff_m,
+        use_cache=not args.no_cache,
+    )
+    router = DynamicGeminiStrategyRouter(
+        base_run_cfg=base_run_cfg,
+        model_cls=model_cls,
+        selector=selector,
+        llm_provider=eff_prov,
+        llm_model=selector.model,
+        dataset_path=args.dataset,
+        retrieval_mode=args.retrieval_mode,
+        top_k_examples=args.top_k_examples,
+        reselect_every_round=bool(args.dynamic_partition),
+        seed=args.seed,
+        fraction_train=args.fraction_train,
+        fraction_evaluate=args.fraction_evaluate,
+        reg_window_size=args.reg_window_size,
+        mgda_server_lr=args.mgda_server_lr,
+    )
+
+    TaskIdentity.run_id = 1
+    TaskIdentity.task_id = 1
+    history: list[dict[str, Any]] = []
+    t_start = time.perf_counter()
+
+    for srv_round in range(1, args.rounds + 1):
+        t0 = time.perf_counter()
+        cur_lr = _round_lr(srv_round, args)
+        cur_arrays, agg_metrics, decision = router.run_one_round(
+            server_round=srv_round,
+            arrays=cur_arrays,
+            lr=cur_lr,
+            grid=grid,
+            node_states=node_states,
+            task_identity_cls=TaskIdentity,
+        )
+        eval_model = model_cls()
+        eval_model.load_state_dict(cur_arrays.to_torch_state_dict())
+        test_loss, test_acc = test_model(eval_model, central_testloader, device)
+        elapsed = time.perf_counter() - t0
+        train_loss = float(agg_metrics.get("train_loss", 0.0)) if agg_metrics else 0.0
+
+        chosen_id = decision["selected_algo_id"]
+        chosen_name = decision["selected_algo_name"]
+        history.append(
+            {
+                "round": srv_round,
+                "lr": round(cur_lr, 6),
+                "selected_algo_id": chosen_id,
+                "selected_algo_name": chosen_name,
+                "partition_name": decision["partition_name"],
+                "transform_name": decision["transform_name"],
+                "train_loss": train_loss,
+                "test_loss": float(test_loss),
+                "test_acc": float(test_acc),
+                "round_time_sec": round(elapsed, 3),
+            }
+        )
+        print(
+            f"[{sel_label}->{chosen_name}] Round {srv_round:02d}/{args.rounds} | lr={cur_lr:.4f} | "
+            f"train_loss={train_loss:.4f} | test_acc={test_acc * 100:.2f}% | "
+            f"test_loss={test_loss:.4f} | {elapsed:.2f}s"
+        )
+
+    total_time = time.perf_counter() - t_start
+    return {
+        "name": sel_label,
+        "group": f"LLM_Selector({selector.model})",
+        "rel_dir": f"llm_selector/{eff_prov}_client.py",
+        "final_test_acc": history[-1]["test_acc"],
+        "best_test_acc": max(r["test_acc"] for r in history),
+        "final_test_loss": history[-1]["test_loss"],
+        "total_time_sec": round(total_time, 2),
+        "history": history,
+    }
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="CIFAR-10 trial runner for Selected algorithms uploaded by 2tbedu15m@gmail.com"
+        description="CIFAR-10 / CIFAR-100 FL benchmark runner across all 12 (T1..T6) algorithms + FedAvg + MOON + GeminiSelector"
+    )
+    parser.add_argument(
+        "--dataset-name",
+        choices=list(SUPPORTED_DATASETS),
+        default="cifar10",
+        help="Target vision benchmark dataset: cifar10 (10 classes) or cifar100 (100 classes)",
     )
     parser.add_argument(
         "--algos",
         nargs="+",
         default=None,
-        help="Subset of algorithm names to run (default: all 8 selected 2tbedu15m algorithms)",
+        help="Subset of algorithm names to run (default: all 12 T1..T6 algorithms)",
     )
+    parser.add_argument("--all-12", action="store_true", help="Run all 12 T1..T6 algorithms")
+    parser.add_argument("--legacy-8", action="store_true", help="Restrict default list to earlier 8 subset")
+    parser.add_argument("--include-fedavg", action="store_true", help="Also include standard FedAvg baseline")
+    parser.add_argument("--include-moon", action="store_true", help="Also include canonical MOON baseline")
     parser.add_argument(
-        "--include-fedadp",
+        "--include-baselines",
         action="store_true",
-        help="Also include Baseline FedAdp (uses its own LeNet-5 Net architecture)",
+        help="Shortcut enabling both --include-fedavg and --include-moon",
     )
+    parser.add_argument("--provider", choices=["claude", "anthropic", "gemini", "auto"], default="claude")
+    parser.add_argument("--include-fedadp", action="store_true", help="Also include legacy FedAdp (CIFAR-10 only)")
     parser.add_argument(
-        "--include-fedavg",
+        "--include-claude",
+        "--include-llm",
+        dest="include_claude",
         action="store_true",
-        help="Also include standard FedAvg baseline for reference comparison",
+        help="Also include ClaudeSelector using ANTHROPIC_API_KEY",
     )
-    parser.add_argument(
-        "--model",
-        choices=sorted(MODEL_REGISTRY.keys()),
-        default="resnet18",
-        help="Backbone model (default: resnet18 for max CIFAR-10 accuracy)",
-    )
-    parser.add_argument("--rounds", type=int, default=60, help="Number of FL rounds")
-    parser.add_argument("--num-partitions", type=int, default=10, help="Total clients")
-    parser.add_argument("--fraction-train", type=float, default=1.0, help="Client sample fraction")
-    parser.add_argument("--fraction-evaluate", type=float, default=1.0, help="Eval sample fraction")
-    parser.add_argument("--local-epochs", type=int, default=3, help="Local SGD epochs per round")
-    parser.add_argument("--lr", type=float, default=0.05, help="Initial client SGD learning rate")
-    parser.add_argument(
-        "--lr-schedule",
-        choices=["constant", "cosine", "exp"],
-        default="cosine",
-        help="Per-round learning rate schedule",
-    )
-    parser.add_argument("--min-lr", type=float, default=0.001, help="Minimum LR for cosine/exp")
-    parser.add_argument("--lr-decay", type=float, default=0.99, help="Decay factor for exp schedule")
-    parser.add_argument("--weight-decay", type=float, default=5e-4, help="SGD weight decay")
-    parser.add_argument("--batch-size", type=int, default=64, help="Local mini-batch size")
-    parser.add_argument("--alpha", type=float, default=0.5, help="Dirichlet Non-IID alpha")
-    parser.add_argument(
-        "--no-augment",
-        dest="augment",
-        action="store_false",
-        help="Disable RandomCrop(32, padding=4) + RandomHorizontalFlip + CIFAR-10 stats norm",
-    )
+    parser.add_argument("--include-gemini", action="store_true", help="Also include GeminiSelector using GEMINI_API_KEY")
+    parser.add_argument("--moon-mu", type=float, default=1.0, help="MOON contrastive loss weight mu (default: 1.0)")
+    parser.add_argument("--moon-temp", type=float, default=0.5, help="MOON contrastive temperature tau (default: 0.5)")
+    parser.add_argument("--llm-model", "--claude-model", dest="llm_model", type=str, default=None)
+    parser.add_argument("--gemini-model", type=str, default=DEFAULT_GEMINI_MODEL)
+    parser.add_argument("--dataset", type=str, default=None, help="Reference 550-sample JSONL path")
+    parser.add_argument("--retrieval-mode", choices=["knn", "all", "stratified"], default="knn")
+    parser.add_argument("--top-k-examples", type=int, default=60)
+    parser.add_argument("--no-cache", action="store_true")
+    parser.add_argument("--model", choices=sorted(MODEL_REGISTRY.keys()), default="resnet18")
+    parser.add_argument("--rounds", type=int, default=60)
+    parser.add_argument("--num-partitions", type=int, default=10)
+    parser.add_argument("--fraction-train", type=float, default=1.0)
+    parser.add_argument("--fraction-evaluate", type=float, default=1.0)
+    parser.add_argument("--local-epochs", type=int, default=3)
+    parser.add_argument("--lr", type=float, default=0.05)
+    parser.add_argument("--lr-schedule", choices=["constant", "cosine", "exp"], default="cosine")
+    parser.add_argument("--min-lr", type=float, default=0.001)
+    parser.add_argument("--lr-decay", type=float, default=0.99)
+    parser.add_argument("--weight-decay", type=float, default=5e-4)
+    parser.add_argument("--batch-size", type=int, default=64)
+    parser.add_argument("--alpha", type=float, default=0.5)
+    parser.add_argument("--no-augment", dest="augment", action="store_false")
     parser.set_defaults(augment=True)
-    parser.add_argument(
-        "--reg-window-size",
-        type=int,
-        default=None,
-        help="Override RegSimAgg sliding-window size (default: 5 from pyproject.toml)",
-    )
-    parser.add_argument(
-        "--mgda-server-lr",
-        type=float,
-        default=None,
-        help="Override FedMGDA+ server learning rate (default: 1.0 from pyproject.toml)",
-    )
-    parser.add_argument(
-        "--dynamic-partition",
-        action="store_true",
-        help="Pick a fresh (partition, transform) pair per round from the 11x5 registries",
-    )
-    parser.add_argument(
-        "--dynamic-schedule-mode",
-        choices=["random", "cyclic", "phased"],
-        default="random",
-        help="Per-round selection schedule when --dynamic-partition is enabled (default: random)",
-    )
-    parser.add_argument("--seed", type=int, default=42, help="Random seed")
-    parser.add_argument(
-        "--offline",
-        action="store_true",
-        help="Force offline HuggingFace cache without network access",
-    )
-    parser.add_argument(
-        "--require-gpu",
-        action="store_true",
-        help="Abort immediately if CUDA GPU is not available",
-    )
-    parser.add_argument(
-        "--dry-run",
-        action="store_true",
-        help="Validate environment, GPU status, CIFAR-10 cache, and imports without running training",
-    )
+    parser.add_argument("--reg-window-size", type=int, default=None)
+    parser.add_argument("--mgda-server-lr", type=float, default=None)
+    parser.add_argument("--dynamic-partition", action="store_true")
+    parser.add_argument("--dynamic-schedule-mode", choices=["random", "cyclic", "phased"], default="random")
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--offline", action="store_true")
+    parser.add_argument("--require-gpu", action="store_true")
+    parser.add_argument("--dry-run", action="store_true")
     return parser.parse_args()
 
 
 def main() -> None:
     args = parse_args()
+    ds_name = normalize_dataset_name(args.dataset_name)
+    num_classes = get_dataset_num_classes(ds_name)
+
+    run_fedavg = bool(args.include_fedavg or args.include_baselines)
+    run_moon = bool(args.include_moon or args.include_baselines)
+    run_claude = bool(args.include_claude)
+    run_gemini = bool(args.include_gemini)
 
     cuda_ok = torch.cuda.is_available()
     device_desc = torch.cuda.get_device_name(0) if cuda_ok else "CPU only (no CUDA device)"
@@ -534,72 +568,96 @@ def main() -> None:
         f"dynamic({args.dynamic_schedule_mode})" if args.dynamic_partition else f"alpha={args.alpha}"
     )
     print(
-        f"Config: model={args.model} | rounds={args.rounds} | epochs={args.local_epochs} | "
-        f"bs={args.batch_size} | lr={args.lr} ({args.lr_schedule}) | wd={args.weight_decay} | "
-        f"augment={args.augment} | {dyn_desc}"
+        f"Config: dataset={ds_name.upper()} (C={num_classes}) | model={args.model} | rounds={args.rounds} | "
+        f"epochs={args.local_epochs} | bs={args.batch_size} | lr={args.lr} ({args.lr_schedule}) | "
+        f"wd={args.weight_decay} | augment={args.augment} | {dyn_desc}"
     )
 
-    specs = list(SELECTED_2TBEDU15M_ALGOS)
-    if args.include_fedadp:
-        specs.append(FEDADP_SPEC)
+    if args.legacy_8 and not args.all_12:
+        entries = [e for e in ALL12_CATALOG if e.name in LEGACY_8_NAMES]
+    else:
+        entries = list(ALL12_CATALOG)
+
     if args.algos:
         wanted = {a.lower() for a in args.algos}
-        specs = [s for s in specs if s.name.lower() in wanted]
+        if "fedavg" in wanted:
+            run_fedavg = True
+        if "moon" in wanted:
+            run_moon = True
+        if "claudeselector" in wanted or "llmselector" in wanted:
+            run_claude = True
+        if "geminiselector" in wanted:
+            run_gemini = True
+        entries = [e for e in ALL12_CATALOG if e.name.lower() in wanted]
 
-    print(f"Selected 2tbedu15m@gmail.com algorithms ({len(specs)}):")
-    for idx, s in enumerate(specs, 1):
-        note = " (uses built-in LeNet-5)" if not s.uses_common_client and args.model != "simplecnn" else ""
-        print(f"  {idx}. {s.name:<10s} [{s.rel_dir}]{note}")
-    if args.include_fedavg:
+    print(f"Selected T1..T6 algorithms ({len(entries)}):")
+    for idx, e in enumerate(entries, 1):
+        print(f"  {idx:2d}. #{e.algo_id:02d} {e.name:<11s} [{e.rel_dir}] ({e.group})")
+    if run_fedavg:
         print("  + FedAvg reference baseline")
+    if run_moon:
+        print(f"  + MOON reference baseline (mu={args.moon_mu:g}, tau={args.moon_temp:g})")
+    if args.include_fedadp:
+        print("  + FedAdp legacy baseline (LeNet-5)")
+    if run_claude:
+        print(f"  + ClaudeSelector ({args.llm_model or DEFAULT_CLAUDE_MODEL}, retrieval={args.retrieval_mode})")
+    if run_gemini:
+        print(f"  + GeminiSelector ({args.gemini_model}, retrieval={args.retrieval_mode})")
 
     if args.require_gpu and not cuda_ok:
         raise RuntimeError(
             "CUDA GPU is required (--require-gpu) but torch.cuda.is_available() is False."
         )
 
+    model_cls = _resolve_bound_model_cls(args)
     if args.dry_run:
-        central_loader = load_cifar10_centralized(batch_size=128, cifar_stats=args.augment)
-        for spec in specs:
-            _load_app_modules(REPO_ROOT / spec.rel_dir)
-        model_params = sum(p.numel() for p in get_model_class(args.model)().parameters())
+        central_loader = load_cifar10_centralized(
+            batch_size=128, cifar_stats=args.augment, dataset_name=ds_name
+        )
+        base_cfg = _make_base_run_cfg(args)
+        for e in entries:
+            build_algo12_strategy_and_cfg(e, base_cfg, seed=args.seed)
+        model_params = sum(p.numel() for p in model_cls().parameters())
         print(
-            f"Dry-run OK: model={args.model} ({model_params:,} params) | "
-            f"CIFAR-10 central test={len(central_loader.dataset)} samples | "
-            f"{len(specs)} algorithms imported cleanly."
+            f"Dry-run OK: dataset={ds_name.upper()} (C={num_classes}) | model={args.model} ({model_params:,} params) | "
+            f"central test={len(central_loader.dataset)} samples | "
+            f"{len(entries)} T1..T6 strategies instantiated cleanly."
         )
         return
 
     set_global_seed(args.seed)
-    model_cls = get_model_class(args.model)
     initial_sd = {k: v.detach().cpu().clone() for k, v in model_cls().state_dict().items()}
-    common_testloader = load_cifar10_centralized(batch_size=256, cifar_stats=args.augment)
+    common_testloader = load_cifar10_centralized(
+        batch_size=256, cifar_stats=args.augment, dataset_name=ds_name
+    )
     legacy_testloader = (
-        load_cifar10_centralized(batch_size=256, cifar_stats=False)
-        if args.augment and any(not s.uses_common_client for s in specs)
+        load_cifar10_centralized(batch_size=256, cifar_stats=False, dataset_name=ds_name)
+        if args.augment and args.include_fedadp
         else common_testloader
     )
 
     all_results: list[dict[str, Any]] = []
-    if args.include_fedavg:
+    if run_fedavg:
         all_results.append(run_fedavg_reference(initial_sd, common_testloader, args))
-
-    for spec in specs:
-        res = run_algorithm_trial(
-            spec, initial_sd, common_testloader, legacy_testloader, args
-        )
-        all_results.append(res)
+    if run_moon:
+        all_results.append(run_moon_reference(initial_sd, common_testloader, args))
+    if run_claude:
+        all_results.append(run_llm_selector_trial(args.provider, args.llm_model, initial_sd, common_testloader, args))
+    if run_gemini:
+        all_results.append(run_llm_selector_trial("gemini", args.gemini_model, initial_sd, common_testloader, args))
+    for entry in entries:
+        all_results.append(run_algo12_trial(entry, initial_sd, common_testloader, args))
+    if args.include_fedadp:
+        all_results.append(run_fedadp_legacy_trial(initial_sd, legacy_testloader, args))
 
     stamp = time.strftime("%Y%m%d_%H%M%S")
     regime_tag = f"dyn_{args.dynamic_schedule_mode}" if args.dynamic_partition else f"alpha{args.alpha}"
-    out_dir = (
-        REPO_ROOT / "outputs" / f"2tbedu15m_cifar10_{args.model}_{regime_tag}_{stamp}"
-    )
+    out_dir = REPO_ROOT / "outputs" / f"all12_{ds_name}_{args.model}_{regime_tag}_{stamp}"
     out_dir.mkdir(parents=True, exist_ok=True)
 
     json_path = out_dir / "results.json"
     json_path.write_text(
-        json.dumps({"args": vars(args), "results": all_results}, indent=2),
+        json.dumps({"args": vars(args), "results": all_results}, indent=2, ensure_ascii=False),
         encoding="utf-8",
     )
 

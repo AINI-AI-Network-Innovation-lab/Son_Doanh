@@ -12,11 +12,21 @@ from flwr_datasets.partitioner import DirichletPartitioner
 from torch.utils.data import DataLoader, Dataset
 from torchvision.transforms import Compose, Normalize, ToTensor
 
+from common.dynamic_data.dataset import (
+    CIFAR100_STATS_NORM,
+    get_dataset_stats_norm,
+    load_base_cifar10_train,
+    load_cifar10_test_fast,
+    normalize_dataset_name,
+)
+from common.dynamic_data.partitioners import part_classwise_dirichlet
+
 _FDS_CACHE: dict[tuple[int, float, int], FederatedDataset] = {}
 _PARTITION_CACHE: dict[
-    tuple[int, int, float, int, float, bool, bool], tuple[Dataset, Dataset, list[int]]
+    tuple[str, int, int, float, int, float, bool, bool], tuple[Dataset, Dataset, list[int]]
 ] = {}
 _CENTRAL_TEST_CACHE: dict[bool, Dataset] = {}
+_STATIC_DIRICHLET_IDX_CACHE: dict[tuple[str, int, float, int], dict[int, np.ndarray]] = {}
 
 CIFAR10_STD_NORM = ((0.5, 0.5, 0.5), (0.5, 0.5, 0.5))
 CIFAR10_STATS_NORM = ((0.4914, 0.4822, 0.4465), (0.2023, 0.1994, 0.2010))
@@ -111,34 +121,57 @@ def load_cifar10_partition(
     test_size: float = 0.2,
     augment: bool = False,
     cifar_stats: bool = False,
+    dataset_name: str = "cifar10",
 ) -> tuple[DataLoader, DataLoader, list[int]]:
-    """Load cached Dirichlet Non-IID CIFAR-10 partition ``(trainloader, testloader, train_labels)``."""
-    fds_key = (num_partitions, alpha, seed)
-    if fds_key not in _FDS_CACHE:
-        partitioner = DirichletPartitioner(
-            num_partitions=num_partitions,
-            partition_by="label",
-            alpha=alpha,
-            min_partition_size=10,
-            self_balancing=False,
-            shuffle=True,
-            seed=seed,
-        )
-        _FDS_CACHE[fds_key] = FederatedDataset(
-            dataset="uoft-cs/cifar10",
-            partitioners={"train": partitioner},
-        )
-
+    """Load cached Dirichlet Non-IID CIFAR-10 / CIFAR-100 partition ``(trainloader, testloader, train_labels)``."""
+    ds_name = normalize_dataset_name(dataset_name)
     use_stats = cifar_stats or augment
-    part_key = (partition_id, num_partitions, alpha, seed, test_size, augment, use_stats)
-    if part_key not in _PARTITION_CACHE:
-        partition = _FDS_CACHE[fds_key].load_partition(partition_id)
-        split = partition.train_test_split(test_size=test_size, seed=seed)
-        train_labels = list(split["train"]["label"])
+    part_key = (ds_name, partition_id, num_partitions, alpha, seed, test_size, augment, use_stats)
 
-        norm_mean, norm_std = CIFAR10_STATS_NORM if use_stats else CIFAR10_STD_NORM
-        tr_imgs, tr_lbls = _hf_split_to_tensors(split["train"])
-        te_imgs, te_lbls = _hf_split_to_tensors(split["test"])
+    if part_key not in _PARTITION_CACHE:
+        if ds_name == "cifar10":
+            fds_key = (num_partitions, alpha, seed)
+            if fds_key not in _FDS_CACHE:
+                partitioner = DirichletPartitioner(
+                    num_partitions=num_partitions,
+                    partition_by="label",
+                    alpha=alpha,
+                    min_partition_size=10,
+                    self_balancing=False,
+                    shuffle=True,
+                    seed=seed,
+                )
+                _FDS_CACHE[fds_key] = FederatedDataset(
+                    dataset="uoft-cs/cifar10",
+                    partitioners={"train": partitioner},
+                )
+            partition = _FDS_CACHE[fds_key].load_partition(partition_id)
+            split = partition.train_test_split(test_size=test_size, seed=seed)
+            train_labels = list(split["train"]["label"])
+            norm_mean, norm_std = CIFAR10_STATS_NORM if use_stats else CIFAR10_STD_NORM
+            tr_imgs, tr_lbls = _hf_split_to_tensors(split["train"])
+            te_imgs, te_lbls = _hf_split_to_tensors(split["test"])
+        else:
+            imgs_all, y_all, _ = load_base_cifar10_train(dataset_name=ds_name)
+            idx_key = (ds_name, num_partitions, float(alpha), int(seed))
+            if idx_key not in _STATIC_DIRICHLET_IDX_CACHE:
+                _STATIC_DIRICHLET_IDX_CACHE[idx_key] = part_classwise_dirichlet(
+                    y_all, None, num_partitions, int(seed), {"alpha": float(alpha), "min_size": 10}
+                )
+            c_idx = _STATIC_DIRICHLET_IDX_CACHE[idx_key][partition_id]
+            rng_sp = np.random.default_rng(int(seed) + partition_id * 17)
+            perm = rng_sp.permutation(c_idx)
+            n_val = max(1, int(round(len(perm) * test_size)))
+            if len(perm) - n_val < 2:
+                n_val = max(0, len(perm) - 2)
+            te_idx, tr_idx = perm[:n_val], perm[n_val:]
+            tr_imgs = imgs_all[tr_idx].clone()
+            tr_lbls = torch.as_tensor(y_all[tr_idx], dtype=torch.long)
+            te_imgs = imgs_all[te_idx].clone()
+            te_lbls = torch.as_tensor(y_all[te_idx], dtype=torch.long)
+            train_labels = y_all[tr_idx].tolist()
+            norm_mean, norm_std = get_dataset_stats_norm(ds_name) if use_stats else CIFAR10_STD_NORM
+
         train_ds = _CachedTensorDictDataset(
             tr_imgs, tr_lbls, norm_mean, norm_std, augment=augment
         )
@@ -165,8 +198,9 @@ def load_data(
     dynamic_partition: bool = False,
     server_round: int = 1,
     schedule_mode: str = "random",
+    dataset_name: str = "cifar10",
 ) -> tuple[DataLoader, DataLoader, list[int]]:
-    """Unified CIFAR-10 loader supporting both static and per-round dynamic partitioning."""
+    """Unified CIFAR-10 / CIFAR-100 loader supporting both static and per-round dynamic partitioning."""
     if dynamic_partition:
         from common.dynamic_data import load_dynamic_cifar10_partition
 
@@ -181,6 +215,7 @@ def load_data(
             test_size=test_size,
             augment=augment,
             cifar_stats=cifar_stats,
+            dataset_name=dataset_name,
         )
         return trainloader, testloader, train_labels
 
@@ -193,13 +228,21 @@ def load_data(
         test_size=test_size,
         augment=augment,
         cifar_stats=cifar_stats,
+        dataset_name=dataset_name,
     )
 
 
 def load_cifar10_centralized(
-    batch_size: int = 128, cifar_stats: bool = False
+    batch_size: int = 128,
+    cifar_stats: bool = False,
+    dataset_name: str = "cifar10",
 ) -> DataLoader:
-    """Load cached centralized CIFAR-10 test set for global server evaluation."""
+    """Load cached centralized CIFAR-10 / CIFAR-100 test set for global server evaluation."""
+    ds_name = normalize_dataset_name(dataset_name)
+    if ds_name != "cifar10":
+        return load_cifar10_test_fast(
+            batch_size=batch_size, cifar_stats=cifar_stats, dataset_name=ds_name
+        )
     if cifar_stats not in _CENTRAL_TEST_CACHE:
         test_dataset = load_dataset("uoft-cs/cifar10", split="test")
         norm_mean, norm_std = CIFAR10_STATS_NORM if cifar_stats else CIFAR10_STD_NORM

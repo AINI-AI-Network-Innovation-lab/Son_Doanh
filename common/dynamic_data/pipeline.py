@@ -16,12 +16,16 @@ from common.dynamic_data.dataset import (
     CIFAR10_STATS_NORM,
     CIFAR10_STD_NORM,
     RoundDynamicDataset,
+    active_num_classes_scope,
+    get_dataset_num_classes,
+    get_dataset_stats_norm,
     load_base_cifar10_train,
+    normalize_dataset_name,
 )
 from common.dynamic_data.partitioners import PARTITION_REGISTRY
 from common.dynamic_data.transforms import TRANSFORM_REGISTRY
 
-_ROUND_INDEX_CACHE: dict[tuple[int, int, str, int], dict[int, np.ndarray]] = {}
+_ROUND_INDEX_CACHE: dict[tuple[str, int, int, str, int], dict[int, np.ndarray]] = {}
 
 
 def select_round_strategy(
@@ -69,9 +73,11 @@ def load_dynamic_cifar10_partition(
     cifar_stats: bool = False,
     partition_name_override: Optional[str] = None,
     transform_name_override: Optional[str] = None,
+    dataset_name: str = "cifar10",
 ) -> tuple[DataLoader, DataLoader, list[int], dict[str, Any]]:
     """Run Step 1 (Partition + Validate) -> Step 2 (Transform + Validate) -> Step 3 (DataLoader)."""
-    imgs_all, y_all, feats_all = load_base_cifar10_train()
+    ds_name = normalize_dataset_name(dataset_name)
+    imgs_all, y_all, feats_all = load_base_cifar10_train(dataset_name=ds_name)
 
     p_name, t_name, round_seed = select_round_strategy(
         server_round=server_round,
@@ -84,7 +90,7 @@ def load_dynamic_cifar10_partition(
         t_name = transform_name_override
 
     # Step 1: Partition indices + validate output contract
-    cache_key = (server_round, num_partitions, p_name, round_seed)
+    cache_key = (ds_name, server_round, num_partitions, p_name, round_seed)
     if cache_key not in _ROUND_INDEX_CACHE:
         _ROUND_INDEX_CACHE.clear()
         raw_parts = PARTITION_REGISTRY[p_name](
@@ -120,20 +126,23 @@ def load_dynamic_cifar10_partition(
         round_seed=round_seed,
     )
     tf_fn = TRANSFORM_REGISTRY[t_name]
-    tr_imgs, tr_lbls = validate_transform_output(
-        *tf_fn(tr_raw.images_0_1, tr_raw.labels, tr_raw.partition_id, tr_raw.num_partitions, tr_raw.round_seed),
-        expected_shape=tuple(tr_raw.images_0_1.shape),
-        name=t_name,
-    )
-    val_imgs, val_lbls = validate_transform_output(
-        *tf_fn(val_raw.images_0_1, val_raw.labels, val_raw.partition_id, val_raw.num_partitions, val_raw.round_seed),
-        expected_shape=tuple(val_raw.images_0_1.shape),
-        name=t_name,
-    )
+    with active_num_classes_scope(get_dataset_num_classes(ds_name)):
+        tr_imgs, tr_lbls = validate_transform_output(
+            *tf_fn(tr_raw.images_0_1, tr_raw.labels, tr_raw.partition_id, tr_raw.num_partitions, tr_raw.round_seed),
+            expected_shape=tuple(tr_raw.images_0_1.shape),
+            name=t_name,
+        )
+        val_imgs, val_lbls = validate_transform_output(
+            *tf_fn(val_raw.images_0_1, val_raw.labels, val_raw.partition_id, val_raw.num_partitions, val_raw.round_seed),
+            expected_shape=tuple(val_raw.images_0_1.shape),
+            name=t_name,
+        )
 
     # Step 3: Normalize & wrap into unified DataLoaders
     use_stats = cifar_stats or augment
-    norm_mean, norm_std = CIFAR10_STATS_NORM if use_stats else CIFAR10_STD_NORM
+    norm_mean, norm_std = (
+        get_dataset_stats_norm(ds_name) if use_stats else CIFAR10_STD_NORM
+    )
     train_ds = RoundDynamicDataset(tr_imgs, tr_lbls, norm_mean, norm_std, augment=augment)
     val_ds = RoundDynamicDataset(val_imgs, val_lbls, norm_mean, norm_std, augment=False)
 
@@ -141,6 +150,7 @@ def load_dynamic_cifar10_partition(
     valloader = DataLoader(val_ds, batch_size=batch_size, shuffle=False)
 
     round_meta = {
+        "dataset_name": ds_name,
         "server_round": int(server_round),
         "partition_name": p_name,
         "transform_name": t_name,

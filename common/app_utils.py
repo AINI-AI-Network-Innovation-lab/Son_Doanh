@@ -7,7 +7,11 @@ from flwr.app import ArrayRecord, ConfigRecord, Context, Message, MetricRecord, 
 from flwr.serverapp import Grid
 
 from common.data import load_cifar10_centralized, load_cifar10_partition
-from common.dynamic_data import load_dynamic_cifar10_partition
+from common.dynamic_data import (
+    get_dataset_num_classes,
+    load_dynamic_cifar10_partition,
+    normalize_dataset_name,
+)
 from common.models import SimpleCNN, get_model_class
 from common.training import get_device, test_model, train_ce
 
@@ -17,10 +21,16 @@ SignalFn = Callable[
 
 
 def _resolve_model_cls(
-    context: Context, fallback: type[torch.nn.Module] = SimpleCNN
-) -> type[torch.nn.Module]:
+    context: Context, fallback: Any = SimpleCNN
+) -> Any:
+    ds_name = normalize_dataset_name(str(context.run_config.get("dataset-name", "cifar10")))
+    num_classes = int(context.run_config.get("num-classes", get_dataset_num_classes(ds_name)))
     model_name = context.run_config.get("model-name")
-    return get_model_class(str(model_name)) if model_name else fallback
+    if model_name:
+        return get_model_class(str(model_name), num_classes=num_classes)
+    if num_classes != 10 and isinstance(fallback, type):
+        return lambda: fallback(num_classes=num_classes)
+    return fallback
 
 
 def _load_client_loaders(
@@ -28,13 +38,14 @@ def _load_client_loaders(
     context: Context,
     augment: bool,
 ):
-    """Load either per-round dynamic or static CIFAR-10 loaders based on run_config."""
+    """Load either per-round dynamic or static CIFAR-10 / CIFAR-100 loaders based on run_config."""
     partition_id = context.node_config["partition-id"]
     num_partitions = context.node_config["num-partitions"]
     batch_size = context.run_config["batch-size"]
     alpha = context.run_config.get("dataset-alpha", 0.5)
     seed = context.run_config.get("seed", 42)
     cifar_stats = bool(context.run_config.get("cifar-stats", augment))
+    dataset_name = normalize_dataset_name(str(context.run_config.get("dataset-name", "cifar10")))
 
     if bool(context.run_config.get("dynamic-partition", False)):
         server_round = int(msg.content["config"].get("server-round", 1))
@@ -49,6 +60,7 @@ def _load_client_loaders(
             alpha=alpha,
             augment=augment,
             cifar_stats=cifar_stats,
+            dataset_name=dataset_name,
         )
         return trainloader, valloader, train_labels
 
@@ -60,6 +72,7 @@ def _load_client_loaders(
         seed=seed,
         augment=augment,
         cifar_stats=cifar_stats,
+        dataset_name=dataset_name,
     )
 
 

@@ -92,15 +92,18 @@ def part_pathological_k2(
     y: np.ndarray, feats: Optional[np.ndarray], K: int, seed: int, params: dict[str, Any]
 ) -> dict[int, np.ndarray]:
     del feats
-    k_classes = int(params.get("classes_per_client", 2))
     rng = np.random.default_rng(seed)
     classes = rng.permutation(np.unique(y))
     C = len(classes)
+    # 20% active classes per client: exact k_classes=2 on CIFAR-10 (C=10) and k_classes=20 on CIFAR-100 (C=100)
+    default_k = 2 if C <= 10 else max(2, int(round(0.2 * C)))
+    k_classes = int(params.get("classes_per_client", default_k))
+    stride = 1 if C <= 10 else max(1, C // max(1, K))
 
     client_classes: dict[int, list[int]] = {k: [] for k in range(K)}
     for k in range(K):
         for j in range(k_classes):
-            client_classes[k].append(int(classes[(k + j) % C]))
+            client_classes[k].append(int(classes[(k * stride + j) % C]))
 
     class_owners: dict[int, list[int]] = {int(c): [] for c in classes}
     for k, cls_list in client_classes.items():
@@ -121,11 +124,12 @@ def part_pathological_k2(
 def part_majority_skew(
     y: np.ndarray, feats: Optional[np.ndarray], K: int, seed: int, params: dict[str, Any]
 ) -> dict[int, np.ndarray]:
-    """Scenario S3: 70% clients share the exact same 2 classes; 30% are balanced."""
+    """Scenario S3: 70% clients share the exact same 20% classes (2 on CIFAR-10, 20 on CIFAR-100); 30% are balanced."""
     del feats, params
     rng = np.random.default_rng(seed)
     classes = rng.permutation(np.unique(y))
-    maj_classes = {int(classes[0]), int(classes[1])}
+    n_maj_cls = 2 if len(classes) <= 10 else max(2, int(round(0.2 * len(classes))))
+    maj_classes = {int(c) for c in classes[:n_maj_cls]}
     n_maj = max(1, int(round(0.7 * K)))
     maj_clients = list(range(n_maj))
     bal_clients = list(range(n_maj, K)) or [K - 1]
@@ -148,12 +152,13 @@ def part_majority_skew(
 def part_rare_class_isolated(
     y: np.ndarray, feats: Optional[np.ndarray], K: int, seed: int, params: dict[str, Any]
 ) -> dict[int, np.ndarray]:
-    """Scenario S4: 20% clients hold exclusive ownership of 2 rare classes."""
+    """Scenario S4: 20% clients hold exclusive ownership of 20% rare classes (2 on CIFAR-10, 20 on CIFAR-100)."""
     del feats, params
     rng = np.random.default_rng(seed)
     classes = rng.permutation(np.unique(y))
-    rare_classes = [int(classes[0]), int(classes[1])]
-    common_classes = [int(c) for c in classes[2:]]
+    n_rare_cls = 2 if len(classes) <= 10 else max(2, int(round(0.2 * len(classes))))
+    rare_classes = [int(c) for c in classes[:n_rare_cls]]
+    common_classes = [int(c) for c in classes[n_rare_cls:]]
 
     n_rare_clients = max(1, min(2, int(round(0.2 * K))))
     rare_clients = list(range(n_rare_clients))

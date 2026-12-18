@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import math
+import pathlib
 import re
 from typing import Any
 
@@ -23,6 +24,7 @@ import numpy as np
 from llm_selector.algo_catalog import (
     ALGO_CATALOG,
     ALL12_CATALOG,
+    REPO_ROOT,
     AlgoEntry,
     get_algo_index_map,
 )
@@ -129,6 +131,143 @@ def _compute_summary_from_matrix(
             "max": round(float(np.max(arr)), digits),
         }
     return out
+
+
+def resolve_default_dataset_path(
+    explicit_path: str | pathlib.Path | None = None,
+) -> pathlib.Path:
+    """Resolve the 550-sample 12-algorithm dataset path across local workspace, git repo, and Google Colab Drive."""
+    if explicit_path is not None and str(explicit_path).strip():
+        return pathlib.Path(explicit_path)
+
+    candidates = [
+        REPO_ROOT / "experiments" / "result" / "llm_ClientSignals_All12_550.jsonl",
+        REPO_ROOT / "result" / "llm_ClientSignals_All12_550.jsonl",
+        pathlib.Path("/content/drive/MyDrive/FL_Prep_All12_550/llm_ClientSignals_All12_550.jsonl"),
+    ]
+    for cand in candidates:
+        if cand.is_file():
+            return cand
+    return candidates[0]
+
+
+def _summary_feature_vector_from_dict(
+    x_summary: dict[str, dict[str, float]],
+    signal_names: list[str],
+) -> np.ndarray:
+    vals: list[float] = []
+    for s_name in signal_names:
+        st = x_summary[s_name]
+        vals.extend(
+            [
+                float(st["mean"]),
+                float(st["std"]),
+                float(st["min"]),
+                float(st["max"]),
+            ]
+        )
+    return np.asarray(vals, dtype=np.float64)
+
+
+def select_reference_examples(
+    examples_samples: list[dict[str, Any]],
+    *,
+    query_X: list[list[float]] | None = None,
+    signal_names: list[str] | None = None,
+    query_X_summary: dict[str, dict[str, float]] | None = None,
+    retrieval_mode: str = "all",
+    top_k: int = 60,
+    exclude_sample_key: str | None = None,
+    exclude_combo_id: int | None = None,
+    exclude_partition_transform: tuple[str, str] | None = None,
+) -> list[dict[str, Any]]:
+    """Filter reference `[X | A_mean(12)]` examples with strict holdout exclusion and `all`/`knn`/`stratified` retrieval."""
+    filtered: list[dict[str, Any]] = []
+    for s in examples_samples:
+        if exclude_sample_key is not None and str(s.get("sample_key")) == str(exclude_sample_key):
+            continue
+        if (
+            exclude_combo_id is not None
+            and s.get("combo_id") is not None
+            and int(s["combo_id"]) == int(exclude_combo_id)
+        ):
+            continue
+        if exclude_partition_transform is not None:
+            p_ex, t_ex = exclude_partition_transform
+            if str(s.get("partition_name")) == str(p_ex) and str(s.get("transform_name")) == str(t_ex):
+                continue
+        filtered.append(s)
+
+    if not filtered:
+        return []
+
+    mode = str(retrieval_mode).strip().lower()
+    if mode == "all":
+        return filtered
+
+    k_cap = max(1, int(top_k))
+    if k_cap >= len(filtered) and mode != "knn":
+        return filtered
+
+    if mode == "stratified":
+        by_combo: dict[Any, list[dict[str, Any]]] = {}
+        for idx, s in enumerate(filtered):
+            key = s.get("combo_id", (s.get("partition_name"), s.get("transform_name"), idx))
+            by_combo.setdefault(key, []).append(s)
+        selected: list[dict[str, Any]] = []
+        round_idx = 0
+        combo_keys = sorted(by_combo.keys(), key=lambda x: str(x))
+        while len(selected) < min(k_cap, len(filtered)):
+            added = False
+            for ck in combo_keys:
+                bucket = by_combo[ck]
+                if round_idx < len(bucket):
+                    selected.append(bucket[round_idx])
+                    added = True
+                    if len(selected) >= k_cap:
+                        break
+            if not added:
+                break
+            round_idx += 1
+        return selected
+
+    if mode != "knn":
+        raise ValueError(
+            f"Unsupported retrieval_mode='{retrieval_mode}', expected 'all', 'knn', or 'stratified'"
+        )
+
+    sig_list = (
+        [str(x) for x in signal_names]
+        if signal_names is not None
+        else [str(x) for x in filtered[0].get("signal_names", [])]
+    )
+    if not sig_list:
+        return filtered[:k_cap]
+
+    if query_X_summary is not None:
+        q_sum = query_X_summary
+    elif query_X is not None:
+        q_sum = _compute_summary_from_matrix(query_X, sig_list, digits=6)
+    else:
+        raise ValueError("retrieval_mode='knn' requires query_X_summary or query_X")
+
+    ref_vecs: list[np.ndarray] = []
+    for s in filtered:
+        if "X_summary" in s and isinstance(s["X_summary"], dict):
+            ref_vecs.append(_summary_feature_vector_from_dict(s["X_summary"], sig_list))
+        else:
+            s_sum = _compute_summary_from_matrix(s["X_signals"], sig_list, digits=6)
+            ref_vecs.append(_summary_feature_vector_from_dict(s_sum, sig_list))
+
+    mat = np.vstack(ref_vecs)
+    q_vec = _summary_feature_vector_from_dict(q_sum, sig_list)
+    mu = np.mean(mat, axis=0)
+    sd = np.maximum(np.std(mat, axis=0, ddof=0), 1e-6)
+    z_mat = (mat - mu) / sd
+    z_q = (q_vec - mu) / sd
+    dists = np.linalg.norm(z_mat - z_q[None, :], axis=1)
+    nearest_order = np.argsort(dists, kind="mergesort")[: min(k_cap, len(filtered))]
+    return [filtered[int(i)] for i in nearest_order]
 
 
 def _compact_summary_rows(

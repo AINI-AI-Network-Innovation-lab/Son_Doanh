@@ -6,6 +6,7 @@ import numpy as np
 import torch
 
 from common.dynamic_data.contracts import TransformFn
+from common.dynamic_data.dataset import get_active_num_classes
 
 
 def tf_identity(
@@ -46,7 +47,12 @@ def tf_brightness_contrast_shift(
 
 
 def tf_heterogeneous_label_noise(
-    imgs: torch.Tensor, labels: np.ndarray, cid: int, K: int, seed: int
+    imgs: torch.Tensor,
+    labels: np.ndarray,
+    cid: int,
+    K: int,
+    seed: int,
+    num_classes: int | None = None,
 ) -> tuple[torch.Tensor, np.ndarray]:
     """Flip 30% of labels randomly on 40% of clients (FedNoisy / S7)."""
     if cid >= max(1, int(round(0.4 * K))):
@@ -55,10 +61,12 @@ def tf_heterogeneous_label_noise(
     mod = labels.copy()
     n_flip = int(round(0.30 * len(mod)))
     if n_flip > 0:
+        inferred_cls = 100 if (len(mod) > 0 and int(np.max(mod)) >= 10) else 10
+        n_cls = int(num_classes) if num_classes is not None else max(get_active_num_classes(), inferred_cls)
         flip_idx = rng.choice(len(mod), size=n_flip, replace=False)
         for i in flip_idx:
             old = int(mod[i])
-            new = int(rng.integers(0, 9))
+            new = int(rng.integers(0, n_cls - 1))
             mod[i] = new if new < old else new + 1
     return imgs, mod
 
