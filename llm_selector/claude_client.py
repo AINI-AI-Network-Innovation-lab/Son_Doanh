@@ -43,6 +43,19 @@ DEFAULT_CLAUDE_CACHE_PATH = REPO_ROOT / "experiments" / "result" / "claude_api_c
 TOOL_NAME_SELECT_ALGO = "select_fl_algorithm"
 
 
+def normalize_anthropic_base_url(base_url: str | None = None) -> str:
+    """Resolve and normalize Anthropic-compatible base URL (supports `ANTHROPIC_BASE_URL` env)."""
+    raw = str(
+        base_url
+        or os.environ.get("ANTHROPIC_BASE_URL")
+        or os.environ.get("CLAUDE_BASE_URL")
+        or ANTHROPIC_API_BASE_URL
+    ).strip().rstrip("/")
+    if not raw.endswith("/v1"):
+        raw = f"{raw}/v1"
+    return raw
+
+
 class ClaudeAPIError(RuntimeError):
     """Raised when the Anthropic Claude API returns an unrecoverable HTTP or schema error."""
 
@@ -347,7 +360,7 @@ class ClaudeAlgoSelector:
         retry_base_delay_sec: float = 2.0,
         min_interval_sec: float = 0.0,
         timeout_sec: float = 120.0,
-        base_url: str = ANTHROPIC_API_BASE_URL,
+        base_url: str | None = None,
         http_transport: httpx.BaseTransport | None = None,
     ) -> None:
         self.model = str(model or DEFAULT_CLAUDE_MODEL).strip()
@@ -363,7 +376,7 @@ class ClaudeAlgoSelector:
         self.retry_base_delay_sec = max(0.05, float(retry_base_delay_sec))
         self.min_interval_sec = max(0.0, float(min_interval_sec))
         self.timeout_sec = max(5.0, float(timeout_sec))
-        self.base_url = str(base_url).rstrip("/")
+        self.base_url = normalize_anthropic_base_url(base_url)
         self._transport = http_transport
         self._last_network_call_ts: float = 0.0
         self._auto_resolved_model: bool = False

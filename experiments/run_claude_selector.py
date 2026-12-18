@@ -137,7 +137,7 @@ def run_check_env(args: argparse.Namespace) -> None:
         strat, _ = build_algo12_strategy_and_cfg(entry, dummy_cfg, seed=42)
         assert strat is not None
     print(f"T1..T6 + Baselines: 12 / 12 strategies + FedAvg + MOON OK ({', '.join(ALL12_NAMES)})")
-    print(f"Active Selector   : ClaudeSelector (model={args.claude_model})")
+    print(f"Active Selector   : ClaudeSelector (model={args.claude_model}, base_url={ClaudeAlgoSelector(model=args.claude_model, base_url=args.claude_base_url).base_url})")
     print(f"ANTHROPIC_API_KEY : configured={claude_ok} (source={claude_src})")
 
 
@@ -162,6 +162,7 @@ def run_offline_eval(args: argparse.Namespace) -> dict[str, Any]:
 
     selector = ClaudeAlgoSelector(
         model=args.claude_model,
+        base_url=args.claude_base_url,
         entries=ALL12_CATALOG,
         temperature=args.temperature,
         thinking_budget=args.thinking_budget,
@@ -582,6 +583,7 @@ def run_live_fl_benchmark(args: argparse.Namespace, dynamic: bool) -> dict[str, 
         if low == "claudeselector":
             selector = ClaudeAlgoSelector(
                 model=args.claude_model,
+                base_url=args.claude_base_url,
                 temperature=args.temperature,
                 thinking_budget=args.thinking_budget,
                 use_cache=not args.no_cache,
@@ -767,6 +769,12 @@ def parse_args() -> argparse.Namespace:
         type=str,
         default=DEFAULT_CLAUDE_MODEL,
         help=f"Anthropic Claude model ID (default: {DEFAULT_CLAUDE_MODEL}, or 'auto' to query /v1/models)",
+    )
+    parser.add_argument(
+        "--claude-base-url",
+        type=str,
+        default=None,
+        help="Optional Anthropic-compatible Base URL (e.g. https://api.miraiapi.com or ANTHROPIC_BASE_URL env)",
     )
     parser.add_argument(
         "--dataset",
