@@ -127,7 +127,7 @@ def parse_args() -> argparse.Namespace:
         "--output",
         type=str,
         default=None,
-        help="Output .jsonl path (default: result/prep_sessions/session_<id>.jsonl)",
+        help="Output .jsonl path (default: results/raw_runs/t123_sessions/session_<id>.jsonl)",
     )
     parser.add_argument(
         "--checkpoint-dir",
@@ -179,9 +179,9 @@ def main() -> None:
     if args.output:
         out_path = pathlib.Path(args.output)
     elif args.session_id is not None:
-        out_path = REPO_ROOT / "result" / "prep_sessions" / f"session_{args.session_id}.jsonl"
+        out_path = REPO_ROOT / "results" / "raw_runs" / "t123_sessions" / f"session_{args.session_id}.jsonl"
     else:
-        out_path = REPO_ROOT / "result" / "prep_sessions" / "prep_samples.jsonl"
+        out_path = REPO_ROOT / "results" / "raw_runs" / "t123_sessions" / "prep_samples.jsonl"
 
     ckpt_dir = pathlib.Path(args.checkpoint_dir) if args.checkpoint_dir else (out_path.parent / "checkpoints")
     if args.no_resume and out_path.exists():

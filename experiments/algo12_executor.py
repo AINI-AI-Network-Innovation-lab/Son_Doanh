@@ -599,6 +599,12 @@ def extract_live_client_signals_for_run(
             device=dev_obj,
             dataset_name=ds_name,
         )
+        sig_mat = extracted["data_signals"] if "data_signals" in extracted else extracted["X_signals"]
+        sig_sum = (
+            extracted["data_signals_summary"]
+            if "data_signals_summary" in extracted
+            else extracted["X_summary"]
+        )
         return {
             "dataset_name": ds_name,
             "num_classes": num_classes,
@@ -606,8 +612,8 @@ def extract_live_client_signals_for_run(
             "transform_name": t_name,
             "round_seed": r_seed,
             "signal_names": extracted["signal_names"],
-            "X_signals": extracted["X_signals"],
-            "X_summary": extracted["X_summary"],
+            "data_signals": sig_mat,
+            "data_signals_summary": sig_sum,
         }
 
     # Case 2: Static combo partition from 11x5 registry
@@ -630,6 +636,12 @@ def extract_live_client_signals_for_run(
             device=dev_obj,
             dataset_name=ds_name,
         )
+        sig_mat = extracted["data_signals"] if "data_signals" in extracted else extracted["X_signals"]
+        sig_sum = (
+            extracted["data_signals_summary"]
+            if "data_signals_summary" in extracted
+            else extracted["X_summary"]
+        )
         return {
             "dataset_name": ds_name,
             "num_classes": num_classes,
@@ -637,8 +649,8 @@ def extract_live_client_signals_for_run(
             "transform_name": t_name,
             "round_seed": eff_seed,
             "signal_names": extracted["signal_names"],
-            "X_signals": extracted["X_signals"],
-            "X_summary": extracted["X_summary"],
+            "data_signals": sig_mat,
+            "data_signals_summary": sig_sum,
         }
 
     # Case 3: Standard static Dirichlet loader (`common.data.load_cifar10_partition`)
@@ -673,6 +685,8 @@ def extract_live_client_signals_for_run(
         round_digits=6,
         summary_digits=4,
     )
+    raw_sig = res["data_signals"] if "data_signals" in res else res["X_signals"]
+    raw_sum = res["data_signals_summary"] if "data_signals_summary" in res else res["X_summary"]
     return {
         "dataset_name": ds_name,
         "num_classes": num_classes,
@@ -680,8 +694,8 @@ def extract_live_client_signals_for_run(
         "transform_name": "identity",
         "round_seed": base_seed,
         "signal_names": [str(s) for s in res.get("signal_names", SIGNAL_NAMES)],
-        "X_signals": [[round(float(v), 6) for v in row] for row in res["X_signals"]],
-        "X_summary": res["X_summary"],
+        "data_signals": [[round(float(v), 6) for v in row] for row in raw_sig],
+        "data_signals_summary": raw_sum,
     }
 
 
@@ -773,9 +787,9 @@ class DynamicClaudeStrategyRouter:
         )
         choice = self.selector.select_algorithm(
             reference_examples=self.reference_examples,
-            query_X=sig_bundle["X_signals"],
+            query_X=sig_bundle["data_signals"],
             signal_names=sig_bundle["signal_names"],
-            query_X_summary=sig_bundle["X_summary"],
+            query_X_summary=sig_bundle["data_signals_summary"],
             retrieval_mode=self.retrieval_mode,
             top_k_examples=self.top_k_examples,
             signal_repr=self.signal_repr,

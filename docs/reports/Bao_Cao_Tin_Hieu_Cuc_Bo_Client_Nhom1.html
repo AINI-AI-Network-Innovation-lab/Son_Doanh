@@ -410,16 +410,16 @@
   <header class="report-header">
     <span class="kicker">Báo cáo kiểm toán &amp; đặc tả tín hiệu dữ liệu · Nhóm I (t = 0, Model-Free, 550 mẫu CIFAR-10)</span>
     <h1>Kiểm Toán Ma Trận Y Cũ &amp; Thiết Kế Bộ 15 Tín Hiệu Cục Bộ Bảo Đảm Riêng Tư Cho Bộ Chọn Thuật Toán FL Bằng LLM</h1>
-    <p class="subtitle">Đánh giá định lượng rủi ro lộ phân phối nhãn và nhiễu khởi tạo ngẫu nhiên của ma trận Vòng 1 cũ <code>Y = [Y1..Y6]</code> trên toàn bộ <strong>550 mẫu thực nghiệm</strong> (<code>55</code> tổ hợp Non-IID &times; <code>10</code> seed gốc <code>[42..909]</code>, hợp nhất chuẩn từ <code>550 / 550</code> dòng <code>T123-json/session_1..5.jsonl</code> và <code>550 / 550</code> dòng <code>all12_550.jsonl</code>), đồng thời chuẩn hóa bộ <strong>15 tín hiệu dữ liệu cục bộ <code>X_signals</code></strong> tính ngay tại <code>t = 0</code> để dự đoán thuật toán tối ưu trong không gian đủ <strong>12 thuật toán (<code>T1..T6</code>)</strong>.</p>
+    <p class="subtitle">Đánh giá định lượng rủi ro lộ phân phối nhãn và nhiễu khởi tạo ngẫu nhiên của ma trận Vòng 1 cũ <code>Y = [Y1..Y6]</code> trên toàn bộ <strong>550 mẫu thực nghiệm</strong> (<code>55</code> tổ hợp Non-IID &times; <code>10</code> seed gốc <code>[42..909]</code>, hợp nhất chuẩn từ <code>550 / 550</code> dòng <code>results/raw_runs/t123_sessions/session_1..5.jsonl</code> và <code>550 / 550</code> dòng <code>all12_550.jsonl</code>), đồng thời chuẩn hóa bộ <strong>15 tín hiệu dữ liệu cục bộ <code>data_signals</code></strong> tính ngay tại <code>t = 0</code> để dự đoán thuật toán tối ưu trong không gian đủ <strong>12 thuật toán (<code>T1..T6</code>)</strong>.</p>
   </header>
 
   <div class="verdict-banner">
     <strong class="v-head">Kết luận kiểm toán cho đầu vào LLM: KHÔNG nạp nguyên ma trận Y cũ (Y1..Y6 kèm client_label_counts) vào LLM.</strong><br/>
-    Trên <code>5,500</code> silo dữ liệu cục bộ của tập 550 mẫu, bảng đếm <code>client_label_counts</code> và <code>Y3</code> (<code>FedLA</code>) làm lộ trực tiếp <strong><code>587</code> ô ca hiếm đơn lẻ (<code>n_{k,c} = 1</code>)</strong> và <strong><code>1,424</code> ô hiện diện hiếm (<code>1 &le; n_{k,c} &le; 4</code>)</strong>; <code>Y4</code> (<code>FedGBE</code>) chứa tới <strong><code>64.04%</code> phương sai là nhiễu trọng số ngẫu nhiên <code>w_0</code></strong> (<code>SNR = 0.56</code>); cả 6 hàng <code>Y1..Y6</code> đều mù trước 4 phép biến đổi miền ảnh (<code>F = 0.0</code> đến <code>0.0821</code>, phân loại chỉ đạt <code>32.73%</code>). Hệ thống thay đầu vào LLM bằng <strong>15 tín hiệu riêng tư <code>X_signals</code> tại <code>t = 0</code></strong> (sai số hoán vị tên lớp bằng <strong><code>0.0</code></strong>, nhận diện 55 tổ hợp đạt <strong><code>99.45%</code></strong>), trong khi vẫn giữ nguyên đủ <strong>12 thuật toán (<code>1..12</code> qua <code>T1..T6</code>)</strong> ở không gian ứng viên và nhãn mục tiêu <code>A_mean</code>.
+    Trên <code>5,500</code> silo dữ liệu cục bộ của tập 550 mẫu, bảng đếm <code>client_label_counts</code> và <code>Y3</code> (<code>FedLA</code>) làm lộ trực tiếp <strong><code>587</code> ô ca hiếm đơn lẻ (<code>n_{k,c} = 1</code>)</strong> và <strong><code>1,424</code> ô hiện diện hiếm (<code>1 &le; n_{k,c} &le; 4</code>)</strong>; <code>Y4</code> (<code>FedGBE</code>) chứa tới <strong><code>64.04%</code> phương sai là nhiễu trọng số ngẫu nhiên <code>w_0</code></strong> (<code>SNR = 0.56</code>); cả 6 hàng <code>Y1..Y6</code> đều mù trước 4 phép biến đổi miền ảnh (<code>F = 0.0</code> đến <code>0.0821</code>, phân loại chỉ đạt <code>32.73%</code>). Hệ thống thay đầu vào LLM bằng <strong>15 tín hiệu riêng tư <code>data_signals</code> tại <code>t = 0</code></strong> (sai số hoán vị tên lớp bằng <strong><code>0.0</code></strong>, nhận diện 55 tổ hợp đạt <strong><code>99.45%</code></strong>), trong khi vẫn giữ nguyên đủ <strong>12 thuật toán (<code>1..12</code> qua <code>T1..T6</code>)</strong> ở không gian ứng viên và nhãn mục tiêu <code>accuracy_mean</code>.
   </div>
 
   <div class="skew-legend">
-    <strong>4 Nhánh Tín Hiệu X_signals (t = 0) &amp; Mở Rộng Luồng:</strong>
+    <strong>4 Nhánh Tín Hiệu data_signals (t = 0) &amp; Mở Rộng Luồng:</strong>
     <span class="skew-pill" style="background:var(--bg-qty);color:var(--c-qty);"><span class="dot" style="background:var(--c-qty);"></span>1A. Quy mô &amp; Trùng lặp (2)</span>
     <span class="skew-pill" style="background:var(--bg-label);color:var(--c-label);"><span class="dot" style="background:var(--c-label);"></span>1B. Hình dạng Nhãn &amp; Phác thảo Haar (5)</span>
     <span class="skew-pill" style="background:var(--bg-feat);color:var(--c-feat);"><span class="dot" style="background:var(--c-feat);"></span>1C. Hình học Miền ảnh P_k(X) (7)</span>
@@ -431,7 +431,7 @@
     <div class="toc-title">Mục Lục Báo Cáo</div>
     <ol class="toc-grid">
       <li><a href="#phan-1">Phần 1. Kiểm toán ma trận Y cũ &amp; Kiến trúc tách bạch 12 thuật toán</a></li>
-      <li><a href="#phan-2">Phần 2. Giải phẫu 15 tín hiệu X_signals (1A..1D) &amp; 2 nâng cấp phá điểm mù</a></li>
+      <li><a href="#phan-2">Phần 2. Giải phẫu 15 tín hiệu data_signals (1A..1D) &amp; 2 nâng cấp phá điểm mù</a></li>
       <li><a href="#phan-3">Phần 3. Bảng đặc tả DP, thống kê ANOVA 550 mẫu &amp; Biểu đồ đối chiếu</a></li>
       <li><a href="#phan-4">Phần 4. Kết quả Validation 550 Seed, Bảng xếp hạng 12 thuật toán &amp; Schema</a></li>
       <li><a href="#phan-5">Phần 5. Bộ mô phỏng tương tác 6 kịch bản &amp; Code Python chuẩn hóa</a></li>
@@ -442,7 +442,7 @@
   <!-- ==================== PHẦN 1 ==================== -->
   <section id="phan-1">
     <h2>Phần 1. Kiểm toán ma trận Y cũ (Y1..Y6) &amp; Kiến trúc tách bạch cho LLM</h2>
-    <p>Để LLM chọn đúng thuật toán gộp trước khi chạy huấn luyện liên kết, bộ đặc trưng đầu vào phải phản ánh trung thực cấu trúc dữ liệu cục bộ <code>D_k = {(x_i, y_i)}</code> mà không vi phạm nguyên tắc bảo mật của Học Liên Kết. Phép kiểm toán định lượng trên toàn bộ <strong>550 mẫu</strong> trong <code>result/signal_validation_550.json</code> chỉ rõ lý do loại bỏ hoặc kế thừa từng thành phần của ma trận Vòng 1 cũ:</p>
+    <p>Để LLM chọn đúng thuật toán gộp trước khi chạy huấn luyện liên kết, bộ đặc trưng đầu vào phải phản ánh trung thực cấu trúc dữ liệu cục bộ <code>D_k = {(x_i, y_i)}</code> mà không vi phạm nguyên tắc bảo mật của Học Liên Kết. Phép kiểm toán định lượng trên toàn bộ <strong>550 mẫu</strong> trong <code>results/signal_validation_550.json</code> chỉ rõ lý do loại bỏ hoặc kế thừa từng thành phần của ma trận Vòng 1 cũ:</p>
 
     <div class="table-wrap">
       <table>
@@ -535,7 +535,7 @@
 
     <div class="callout-grid">
       <div class="callout-card" style="border-top-color:var(--c-label);">
-        <strong>1. Đầu vào LLM: Chỉ nhận X_signals ở t = 0</strong><br/>
+        <strong>1. Đầu vào LLM: Chỉ nhận data_signals ở t = 0</strong><br/>
         Trích xuất trực tiếp trên tập huấn luyện cục bộ sau biến đổi <code>(tr_imgs, tr_lbls)</code> trước khi khởi tạo mạng nơ-ron. Không lộ <code>s_k</code>, không bị nhiễu bởi <code>w_0</code> hay siêu tham số SGD.
       </div>
       <div class="callout-card" style="border-top-color:var(--c-feat);">
@@ -543,15 +543,15 @@
         LLM được quyền chọn trong trọn bộ <strong>12 thuật toán (<code>1..12</code> thuộc <code>T1..T6</code>)</strong>. Nhóm <code>T4, T5, T6</code> tính hình học trọng số tại server sau SGD nên không gửi tín hiệu đầu vào ở <code>t = 0</code>.
       </div>
       <div class="callout-card" style="border-top-color:var(--c-qty);">
-        <strong>3. Nhãn học ánh xạ: Vector A_mean 12 chiều</strong><br/>
-        Tập 550 mẫu cung cấp mô tả cơ chế của cả 12 thuật toán cùng độ chính xác hội tụ thực tế <code>A_mean = [A_1..A_12]</code>; riêng nhóm <code>T4..T6</code> thắng tuyệt đối ở <strong><code>219 / 550</code> mẫu (<code>39.82%</code>)</strong>.
+        <strong>3. Nhãn học ánh xạ: Vector accuracy_mean 12 chiều</strong><br/>
+        Tập 550 mẫu cung cấp mô tả cơ chế của cả 12 thuật toán cùng độ chính xác hội tụ thực tế <code>accuracy_mean = [A_1..A_12]</code>; riêng nhóm <code>T4..T6</code> thắng tuyệt đối ở <strong><code>219 / 550</code> mẫu (<code>39.82%</code>)</strong>.
       </div>
     </div>
 
     <div class="visual-box">
-      <div class="visual-title">VISUAL 1: Kiến trúc tách bạch Đầu vào tín hiệu riêng tư X_signals (t = 0) và Không gian lựa chọn 12 thuật toán (T1..T6)</div>
+      <div class="visual-title">VISUAL 1: Kiến trúc tách bạch Đầu vào tín hiệu riêng tư data_signals (t = 0) và Không gian lựa chọn 12 thuật toán (T1..T6)</div>
       <div class="visual-svg-wrap">
-        <svg viewBox="0 0 920 356" style="width:100%;height:auto;display:block;" role="img" aria-label="Kiến trúc tách bạch đầu vào X_signals tại t=0 và không gian lựa chọn 12 thuật toán T1..T6 cho LLM">
+        <svg viewBox="0 0 920 356" style="width:100%;height:auto;display:block;" role="img" aria-label="Kiến trúc tách bạch đầu vào data_signals tại t=0 và không gian lựa chọn 12 thuật toán T1..T6 cho LLM">
           <!-- Left Box: Client Local Silo -->
           <rect x="10" y="24" width="248" height="308" rx="11" fill="#EFF6FF" stroke="#1E3A8A" stroke-width="2"/>
           <text x="134" y="48" text-anchor="middle" font-size="12" font-weight="800" fill="#1E3A8A">TẠI MỖI CLIENT k (THỜI ĐIỂM t = 0)</text>
@@ -588,14 +588,14 @@
           <text x="441" y="70" text-anchor="middle" font-size="11.6" font-weight="800" fill="#FFFFFF">BỘ CHỌN THUẬT TOÁN LLM</text>
 
           <text x="322" y="102" font-size="10.5" font-weight="800" fill="#0F172A">Đầu vào duy nhất của bài toán truy vấn:</text>
-          <text x="322" y="119" font-size="10" fill="#334155">• Ma trận X_signals [15 x 10] &amp; X_summary</text>
+          <text x="322" y="119" font-size="10" fill="#334155">• Ma trận data_signals [15 x 10] &amp; data_signals_summary</text>
           <text x="322" y="135" font-size="10" fill="#15803D" font-weight="700">• 0 client_label_counts · 0 Y_t123 cũ</text>
           <text x="322" y="151" font-size="10" fill="#15803D" font-weight="700">• Không cần khởi tạo w_0 hay chạy GPU SGD</text>
 
           <line x1="322" y1="163" x2="560" y2="163" stroke="#CBD5E1" stroke-width="1"/>
           <text x="322" y="181" font-size="10.5" font-weight="800" fill="#0F172A">Tri thức hệ thống &amp; Few-shot 550 mẫu:</text>
           <text x="322" y="198" font-size="10" fill="#334155">• Cơ chế gộp toán học của đủ 12 thuật toán</text>
-          <text x="322" y="214" font-size="10" fill="#334155">• Tương ứng [X_summary | A_mean(1..12)]</text>
+          <text x="322" y="214" font-size="10" fill="#334155">• Tương ứng [data_signals_summary | accuracy_mean(1..12)]</text>
           <text x="322" y="230" font-size="10" fill="#1D4ED8" font-weight="700">• R² dự đoán 12 thuật toán: 0.8268 (vs 0.6719)</text>
 
           <rect x="322" y="245" width="238" height="48" rx="8" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.2"/>
@@ -630,13 +630,13 @@
           <text x="644" y="317" font-size="9.5" font-weight="800" fill="#15803D">Oracle gộp đủ 12 thuật toán: 59.95% (+4.45%)</text>
         </svg>
       </div>
-      <p class="visual-caption"><strong>Nguyên lý kiến trúc:</strong> Nhóm <code>T4, T5, T6</code> không phát sinh tín hiệu dữ liệu đầu vào tại <code>t = 0</code> vì chúng đo khoảng cách hoặc góc giữa các vector trọng số trên server sau khi client huấn luyện xong. Tuy vậy, hiệu năng hội tụ của chúng phụ thuộc trực tiếp vào cấu trúc Non-IID ban đầu (ví dụ <code>RegSimAgg</code> thắng áp đảo trên <code>balanced_iid</code>, <code>log_normal_quantity</code>, <code>fds_embedding</code> và <code>heterogeneous_label_noise</code>), nên LLM học trực tiếp ánh xạ từ <code>X_signals</code> sang cả 12 phần tử của <code>A_mean</code>.</p>
+      <p class="visual-caption"><strong>Nguyên lý kiến trúc:</strong> Nhóm <code>T4, T5, T6</code> không phát sinh tín hiệu dữ liệu đầu vào tại <code>t = 0</code> vì chúng đo khoảng cách hoặc góc giữa các vector trọng số trên server sau khi client huấn luyện xong. Tuy vậy, hiệu năng hội tụ của chúng phụ thuộc trực tiếp vào cấu trúc Non-IID ban đầu (ví dụ <code>RegSimAgg</code> thắng áp đảo trên <code>balanced_iid</code>, <code>log_normal_quantity</code>, <code>fds_embedding</code> và <code>heterogeneous_label_noise</code>), nên LLM học trực tiếp ánh xạ từ <code>data_signals</code> sang cả 12 phần tử của <code>accuracy_mean</code>.</p>
     </div>
   </section>
 
   <!-- ==================== PHẦN 2 ==================== -->
   <section id="phan-2">
-    <h2>Phần 2. Giải phẫu Toán học 15 Tín hiệu X_signals (1A..1D) &amp; 2 Nâng cấp Phá Điểm Mù</h2>
+    <h2>Phần 2. Giải phẫu Toán học 15 Tín hiệu data_signals (1A..1D) &amp; 2 Nâng cấp Phá Điểm Mù</h2>
     <p>Mô-đun <code>llm_selector/client_signals.py</code> chuẩn hóa danh mục <code>CLIENT_SIGNAL_SPECS</code> gồm <strong>15 tín hiệu vô hướng trên mỗi client</strong> (ma trận <code>[15 x K]</code>), trong đó <strong>9 tín hiệu không dùng nhãn</strong> và <strong>6 tín hiệu có nhãn đạt bất biến hoán vị tên lớp tuyệt đối</strong>:</p>
 
     <!-- 1A -->
@@ -843,7 +843,7 @@
   <!-- ==================== PHẦN 3 ==================== -->
   <section id="phan-3">
     <h2>Phần 3. Bảng Đặc Tả Kỹ Thuật 15 Tín Hiệu, Độ Nhạy DP &amp; Thống Kê ANOVA 550 Mẫu</h2>
-    <p>Bảng dưới đây khớp chính xác 100% với thứ tự chỉ mục <code>0..14</code> của <code>CLIENT_SIGNAL_SPECS</code> trong <code>llm_selector/client_signals.py</code> và số liệu thực nghiệm trong <code>result/signal_validation_550.json</code>:</p>
+    <p>Bảng dưới đây khớp chính xác 100% với thứ tự chỉ mục <code>0..14</code> của <code>CLIENT_SIGNAL_SPECS</code> trong <code>llm_selector/client_signals.py</code> và số liệu thực nghiệm trong <code>results/signal_validation_550.json</code>:</p>
 
     <div class="table-wrap">
       <table>
@@ -1032,13 +1032,13 @@
 
     <!-- VISUAL 3: EMPIRICAL COMPARISON BAR CHART -->
     <div class="visual-box">
-      <div class="visual-title">VISUAL 3: Đối chiếu Thực Nghiệm trên 550 Mẫu (Leave-One-Seed-Out 10-Fold): X_signals (t=0) vs Y_t123 (Vòng 1) vs Y_safe_t0 (Y1, Y2)</div>
+      <div class="visual-title">VISUAL 3: Đối chiếu Thực Nghiệm trên 550 Mẫu (Leave-One-Seed-Out 10-Fold): data_signals (t=0) vs Y_t123 (Vòng 1) vs Y_safe_t0 (Y1, Y2)</div>
       <div class="visual-svg-wrap">
-        <svg viewBox="0 0 890 296" style="width:100%;height:auto;display:block;" role="img" aria-label="Biểu đồ đối chiếu kết quả kiểm chứng 550 mẫu giữa X_signals, Y_t123 và Y_safe_t0">
+        <svg viewBox="0 0 890 296" style="width:100%;height:auto;display:block;" role="img" aria-label="Biểu đồ đối chiếu kết quả kiểm chứng 550 mẫu giữa data_signals, Y_t123 và Y_safe_t0">
           <!-- Legend -->
           <rect x="14" y="10" width="862" height="30" rx="6" fill="#F8FAFC" stroke="#E2E8F0"/>
           <rect x="28" y="19" width="14" height="12" rx="3" fill="#15803D"/>
-          <text x="48" y="29" font-size="10.5" font-weight="800" fill="#15803D">X_signals mới (15 tín hiệu, t = 0, riêng tư 100%)</text>
+          <text x="48" y="29" font-size="10.5" font-weight="800" fill="#15803D">data_signals mới (15 tín hiệu, t = 0, riêng tư 100%)</text>
           <rect x="332" y="19" width="14" height="12" rx="3" fill="#2563EB"/>
           <text x="352" y="29" font-size="10.5" font-weight="700" fill="#1D4ED8">Y_t123 cũ (6 tín hiệu Vòng 1, tốn GPU SGD + lộ s_k)</text>
           <rect x="652" y="19" width="14" height="12" rx="3" fill="#94A3B8"/>
@@ -1084,8 +1084,8 @@
           <rect x="235" y="226" width="560" height="11" rx="4" fill="#F1F5F9"/><rect x="235" y="226" width="146" height="11" rx="4" fill="#94A3B8"/>
           <text x="802" y="235" font-size="10" font-weight="700" fill="#475569">26.00%</text>
 
-          <!-- Metric 5: 12-Algo A_mean R2 -->
-          <text x="18" y="261" font-size="11" font-weight="800" fill="#0F172A">5. Dự đoán A_mean 12 thuật toán</text>
+          <!-- Metric 5: 12-Algo accuracy_mean R2 -->
+          <text x="18" y="261" font-size="11" font-weight="800" fill="#0F172A">5. Dự đoán accuracy_mean 12 thuật toán</text>
           <text x="18" y="275" font-size="9.6" fill="#64748B">(Hệ số R² đa đầu ra [A_1..A_12])</text>
           <rect x="235" y="247" width="560" height="11" rx="4" fill="#F1F5F9"/><rect x="235" y="247" width="463" height="11" rx="4" fill="#15803D"/>
           <text x="802" y="256" font-size="10.2" font-weight="800" fill="#15803D">R² = 0.8268 (+15.5%)</text>
@@ -1095,7 +1095,7 @@
           <text x="802" y="284" font-size="10" font-weight="700" fill="#475569">R² = 0.6344</text>
         </svg>
       </div>
-      <p class="visual-caption"><strong>Ý nghĩa thực nghiệm:</strong> Dù không chạy bất kỳ bước huấn luyện mạng nơ-ron nào và không gửi bảng đếm lớp <code>s_k</code>, bộ 15 tín hiệu <code>X_signals</code> nâng độ chính xác nhận diện 55 tổ hợp Non-IID từ <code>42.91%</code> (của <code>Y_t123</code>) lên <strong><code>99.45%</code> (<code>547 / 550</code> mẫu đúng)</strong>, đồng thời tăng hệ số giải thích phương sai <code>R²</code> trên vector độ chính xác 12 thuật toán từ <code>0.6719</code> lên <strong><code>0.8268</code></strong>.</p>
+      <p class="visual-caption"><strong>Ý nghĩa thực nghiệm:</strong> Dù không chạy bất kỳ bước huấn luyện mạng nơ-ron nào và không gửi bảng đếm lớp <code>s_k</code>, bộ 15 tín hiệu <code>data_signals</code> nâng độ chính xác nhận diện 55 tổ hợp Non-IID từ <code>42.91%</code> (của <code>Y_t123</code>) lên <strong><code>99.45%</code> (<code>547 / 550</code> mẫu đúng)</strong>, đồng thời tăng hệ số giải thích phương sai <code>R²</code> trên vector độ chính xác 12 thuật toán từ <code>0.6719</code> lên <strong><code>0.8268</code></strong>.</p>
     </div>
   </section>
 
@@ -1106,19 +1106,19 @@
     <div class="note-grid">
       <div class="note-card" style="border-left-color:var(--c-ok);">
         <strong>Kiểm chứng bảo mật &amp; Số học (Test 1 trên 275 phép thử hoán vị):</strong><br/>
-        Hoán vị ngẫu nhiên toàn bộ 10 nhãn lớp (<code>y &rarr; perm[y]</code>) cho sai số <strong><code>max |diff| = 0.0</code></strong> trên toàn bộ ma trận xuất <code>X_signals</code> (<code>3.33e-16</code> ở <code>float64</code> thô). Độ lệch giữa GPU CUDA full-batch và CPU chunked bằng <strong><code>0.0</code></strong>. Tỷ lệ che chắn <code>1,424</code> ô lớp hiếm <code>1..4</code> đạt <strong><code>100.0%</code></strong>.
+        Hoán vị ngẫu nhiên toàn bộ 10 nhãn lớp (<code>y &rarr; perm[y]</code>) cho sai số <strong><code>max |diff| = 0.0</code></strong> trên toàn bộ ma trận xuất <code>data_signals</code> (<code>3.33e-16</code> ở <code>float64</code> thô). Độ lệch giữa GPU CUDA full-batch và CPU chunked bằng <strong><code>0.0</code></strong>. Tỷ lệ che chắn <code>1,424</code> ô lớp hiếm <code>1..4</code> đạt <strong><code>100.0%</code></strong>.
       </div>
       <div class="note-card" style="border-left-color:var(--c-label);">
         <strong>Dự đoán thuật toán tốt nhất &amp; Giảm Regret (Test 3 trên 550 mẫu):</strong><br/>
-        Chọn thuật toán từ dự đoán <code>A_mean</code> bằng <code>X_signals</code> đạt độ chính xác trung bình <strong><code>56.52%</code></strong> (<code>mean regret = 3.43%</code>, <strong><code>median regret = 0.85%</code></strong>, trúng Top-3 <strong><code>58.00%</code></strong>), vượt cả <code>Y_t123</code> Vòng 1 (<code>56.12%</code>) lẫn thuật toán cố định tốt nhất <code>#5 FedA2W</code> (<code>55.50%</code>, giảm <strong><code>22.9%</code></strong> regret tương đối). Trên tổ hợp mới chưa từng gặp (<code>Unseen-Combo 5-Fold</code>), <code>RidgeCV R²</code> đạt <strong><code>0.7266</code></strong> (so với <code>0.5890</code> của <code>Y_t123</code>).
+        Chọn thuật toán từ dự đoán <code>accuracy_mean</code> bằng <code>data_signals</code> đạt độ chính xác trung bình <strong><code>56.52%</code></strong> (<code>mean regret = 3.43%</code>, <strong><code>median regret = 0.85%</code></strong>, trúng Top-3 <strong><code>58.00%</code></strong>), vượt cả <code>Y_t123</code> Vòng 1 (<code>56.12%</code>) lẫn thuật toán cố định tốt nhất <code>#5 FedA2W</code> (<code>55.50%</code>, giảm <strong><code>22.9%</code></strong> regret tương đối). Trên tổ hợp mới chưa từng gặp (<code>Unseen-Combo 5-Fold</code>), <code>RidgeCV R²</code> đạt <strong><code>0.7266</code></strong> (so với <code>0.5890</code> của <code>Y_t123</code>).
       </div>
     </div>
 
     <!-- VISUAL 4: DECISION FLOWCHART -->
     <div class="visual-box">
-      <div class="visual-title">VISUAL 4: Cây Quyết Định Chẩn Đoán Cấu Trúc Non-IID &amp; Định Hướng Nhóm Thuật Toán Tại t = 0 Bằng X_signals</div>
+      <div class="visual-title">VISUAL 4: Cây Quyết Định Chẩn Đoán Cấu Trúc Non-IID &amp; Định Hướng Nhóm Thuật Toán Tại t = 0 Bằng data_signals</div>
       <div class="visual-svg-wrap">
-        <svg viewBox="0 0 890 250" style="width:100%;height:auto;display:block;" role="img" aria-label="Cây quyết định chẩn đoán Non-IID bằng 15 tín hiệu X_signals">
+        <svg viewBox="0 0 890 250" style="width:100%;height:auto;display:block;" role="img" aria-label="Cây quyết định chẩn đoán Non-IID bằng 15 tín hiệu data_signals">
           <!-- Step 1 -->
           <rect x="10" y="16" width="196" height="62" rx="9" fill="#F5F3FF" stroke="#7C3AED" stroke-width="1.6"/>
           <text x="108" y="36" text-anchor="middle" font-size="10.6" font-weight="800" fill="#6D28D9">Bước 1: Quy mô 1A</text>
@@ -1184,7 +1184,7 @@
     </div>
 
     <h3 class="sub-h3">Bảng Xếp Hạng Hiệu Năng Hội Tụ Của Cả 12 Thuật Toán (T1..T6) Trên Toàn Bộ 550 Mẫu</h3>
-    <p>Số liệu tổng hợp từ <code>result/llm_ClientSignals_All12_550_summary.json</code> (trần lý tưởng <strong>Oracle 12 thuật toán đạt <code>59.95%</code></strong>, vượt <strong><code>+4.45</code> điểm phần trăm</strong> so với thuật toán cố định tốt nhất <code>#5 FedA2W</code>):</p>
+    <p>Số liệu tổng hợp từ <code>results/data_signal_and_accuracy_labels_summary.json</code> (trần lý tưởng <strong>Oracle 12 thuật toán đạt <code>59.95%</code></strong>, vượt <strong><code>+4.45</code> điểm phần trăm</strong> so với thuật toán cố định tốt nhất <code>#5 FedA2W</code>):</p>
 
     <div class="table-wrap">
       <table>
@@ -1339,11 +1339,11 @@
     </div>
 
     <div class="mini-box priv-box" style="margin-bottom:14px;">
-      <strong>Cấu trúc tệp dữ liệu hợp nhất <code>result/llm_ClientSignals_All12_550.jsonl</code> (550 / 550 dòng sạch, 22 trường mỗi dòng):</strong>
+      <strong>Cấu trúc tệp dữ liệu hợp nhất <code>results/data_signal_and_accuracy_labels.jsonl</code> (550 / 550 dòng sạch, 22 trường mỗi dòng):</strong>
       <ul>
-        <li><strong>Nguồn hợp nhất chuẩn:</strong> <code>A_1..A_6</code> từ <code>550 / 550</code> dòng hoàn chỉnh của <code>T123-json/session_1..5.jsonl</code> (khớp sai số <code>0.0</code> trên <code>544</code> dòng đối chiếu và cập nhật <code>6</code> dòng chính thức <code>combo=54, seed 404..909</code> từ <code>session_5.jsonl</code>); <code>A_7..A_12</code> từ <code>550 / 550</code> dòng của <code>all12_550.jsonl</code>.</li>
+        <li><strong>Nguồn hợp nhất chuẩn:</strong> <code>A_1..A_6</code> từ <code>550 / 550</code> dòng hoàn chỉnh của <code>results/raw_runs/t123_sessions/session_1..5.jsonl</code> (khớp sai số <code>0.0</code> trên <code>544</code> dòng đối chiếu và cập nhật <code>6</code> dòng chính thức <code>combo=54, seed 404..909</code> từ <code>session_5.jsonl</code>); <code>A_7..A_12</code> từ <code>550 / 550</code> dòng của <code>all12_550.jsonl</code>.</li>
         <li><strong>Kiểm tra vệ sinh bảo mật:</strong> <code>nan_or_inf_count = 0</code>, <code>client_label_counts_present_count = 0</code>, <code>legacy_Y_t123_present_count = 0</code>.</li>
-        <li><strong>22 trường chuẩn:</strong> <code>sample_key, combo_id, session_id, partition_name, transform_name, seed, num_clients, model_name</code> | <code>signal_names</code> (len 15), <code>X_signals</code> (<code>[15 x 10]</code>), <code>X_summary</code> (<code>{mean, std, min, max}</code>) | <code>algo_index_map, A_mean</code> (len 12), <code>A_per_client</code> (<code>[12 x 10]</code>), <code>best_algo_id, best_algo_name, top3_algo_ids, top3_algo_names, algo_ranking_desc, best_algo_per_client, stopped_rounds, best_rounds</code>.</li>
+        <li><strong>22 trường chuẩn:</strong> <code>sample_key, combo_id, session_id, partition_name, transform_name, seed, num_clients, model_name</code> | <code>signal_names</code> (len 15), <code>data_signals</code> (<code>[15 x 10]</code>), <code>data_signals_summary</code> (<code>{mean, std, min, max}</code>) | <code>algo_index_map, accuracy_mean</code> (len 12), <code>accuracy_per_client</code> (<code>[12 x 10]</code>), <code>best_algo_id, best_algo_name, top3_algo_ids, top3_algo_names, algo_ranking_desc, best_algo_per_client, stopped_rounds, best_rounds</code>.</li>
       </ul>
     </div>
   </section>
@@ -1353,7 +1353,7 @@
     <h2>Phần 5. Bộ Mô Phỏng Tương Tác 6 Kịch Bản Thực Nghiệm &amp; Code Python Chuẩn Hóa</h2>
 
     <div class="sim-panel">
-      <div class="visual-title" style="margin-bottom:4px;">BỘ MÔ PHỎNG TƯƠNG TÁC X_signals (t = 0): Bấm chọn kịch bản từ tập 550 mẫu để quan sát phản ứng của 6 tín hiệu chủ lực</div>
+      <div class="visual-title" style="margin-bottom:4px;">BỘ MÔ PHỎNG TƯƠNG TÁC data_signals (t = 0): Bấm chọn kịch bản từ tập 550 mẫu để quan sát phản ứng của 6 tín hiệu chủ lực</div>
       <p style="font-size:12.4px;color:var(--muted);margin-bottom:6px;">Số liệu trích trực tiếp từ phân bố thực nghiệm CIFAR-10 (<code>C = 10</code> lớp, <code>K = 10</code> client, đã bật cả 2 nâng cấp Haar <code>1B-5</code> và <code>2x2</code> RFF + Anisotropy <code>1C-5/1C-7</code>):</p>
       <div class="sim-btn-row" id="simButtons">
         <button class="sim-btn active" data-preset="iid">1. Balanced IID (Chuẩn sạch)</button>
@@ -1398,7 +1398,7 @@ def extract_15_privacy_safe_signals(
     client_sketch_seed: int = 20260818,
     knn_k: int = 5,
 ) -&gt; np.ndarray:
-    """Trich xuat ma tran X_signals [15, K] tai t = 0 khop 100% llm_selector/client_signals.py."""
+    """Trich xuat ma tran data_signals [15, K] tai t = 0 khop 100% llm_selector/client_signals.py."""
     K = len(client_splits)
     X_mat = np.zeros((15, K), dtype=np.float64)
     unif = np.full(num_classes, 1.0 / num_classes)
@@ -1496,7 +1496,7 @@ def extract_15_privacy_safe_signals(
     <h2>Phần 6. Nguyên Tắc Thiết Kế Chốt &amp; Nguồn Tài Liệu Học Thuật</h2>
     <ol>
       <li><strong>Loại bỏ hoàn toàn bảng đếm lớp <code>client_label_counts</code> và ma trận Vòng 1 cũ <code>Y1..Y6</code> khỏi đầu vào LLM:</strong> Khắc phục triệt để lỗ hổng lộ <code>1,424</code> ô ca hiếm trên 550 mẫu của <code>Y3</code>, loại bỏ <code>64.04%</code> phương sai nhiễu trọng số ngẫu nhiên <code>w_0</code> của <code>Y4/Y6</code>, và tiết kiệm trọn vẹn chi phí huấn luyện GPU Vòng 1 của <code>Y5</code>.</li>
-      <li><strong>Sử dụng bộ 15 tín hiệu <code>X_signals</code> tại <code>t = 0</code> cho đầu vào, giữ nguyên cả 12 thuật toán (<code>T1..T6</code>) cho đầu ra:</strong> Đạt sai số hoán vị tên lớp bằng <code>0.0</code>, nhận diện 55 tổ hợp Non-IID đạt <code>99.45%</code>, giải thích <code>82.68%</code> phương sai của vector độ chính xác 12 thuật toán <code>A_mean</code> và khai thác trọn mức lợi ích <code>+4.45</code> điểm phần trăm của không gian ứng viên 12 thuật toán.</li>
+      <li><strong>Sử dụng bộ 15 tín hiệu <code>data_signals</code> tại <code>t = 0</code> cho đầu vào, giữ nguyên cả 12 thuật toán (<code>T1..T6</code>) cho đầu ra:</strong> Đạt sai số hoán vị tên lớp bằng <code>0.0</code>, nhận diện 55 tổ hợp Non-IID đạt <code>99.45%</code>, giải thích <code>82.68%</code> phương sai của vector độ chính xác 12 thuật toán <code>accuracy_mean</code> và khai thác trọn mức lợi ích <code>+4.45</code> điểm phần trăm của không gian ứng viên 12 thuật toán.</li>
       <li><strong>Kết hợp phác thảo trực giao Haar <code>Q &isin; O(C)</code> và phác thảo <code>2x2</code> 20-D <code>DP-RFF</code> + <code>edge_anisotropy</code>:</strong> Xóa bỏ đồng thời điểm mù tương quan nhãn liên máy (<code>majority_skew</code> vs <code>pathological_k2</code>) và điểm mù đối xứng xoay ảnh (<code>90&deg;</code> vs <code>270&deg;</code>) với cận độ nhạy vi phân riêng tư tường minh <code>&Delta;_2 = &radic;2 / n_k</code> và <code>&Delta;_2 = 2 / n_k</code>.</li>
     </ol>
 

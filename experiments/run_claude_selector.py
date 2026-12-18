@@ -3,7 +3,7 @@
 Modes (`--mode`):
   1. `check-env` : Verify Python/PyTorch/CUDA status, 550-sample dataset integrity, all 12 `T1..T6`
                    strategy instantiations, and safe boolean `ANTHROPIC_API_KEY` availability.
-  2. `eval`      : Offline benchmark evaluation on `llm_ClientSignals_All12_550.jsonl` (`stratified-55`,
+  2. `eval`      : Offline benchmark evaluation on `results/data_signal_and_accuracy_labels.jsonl` (`stratified-55`,
                    `session-1..5`, or `all-550`) with zero-leakage `combo` or `sample` holdout.
                    Reports Top-1, Top-3, Mean Accuracy, Mean/Median Regret, Average Rank, per-transform
                    breakdown, and head-to-head comparison against Oracle + all 12 fixed `T1..T6` baselines.
@@ -127,9 +127,10 @@ def run_check_env(args: argparse.Namespace) -> None:
     print(f"Dataset 550 JSONL : {ds_path} (exists={ds_exists}, rows={len(samples)})")
     if samples:
         s0 = samples[0]
+        acc_dim = len(s0.get("accuracy_mean", s0.get("A_mean", [])))
         print(
             f"Dataset schema    : signals={len(s0.get('signal_names', []))} x "
-            f"clients={s0.get('num_clients')} | A_mean_dim={len(s0.get('A_mean', []))}"
+            f"clients={s0.get('num_clients')} | accuracy_mean_dim={acc_dim}"
         )
 
     dummy_cfg = {"num-partitions": 10, "batch-size": 64, "local-epochs": 1}
@@ -189,11 +190,17 @@ def run_offline_eval(args: argparse.Namespace) -> dict[str, Any]:
             c_id = int(sample["combo_id"])
             excl_combo = c_id if args.holdout_level == "combo" else None
 
+            q_sig = sample["data_signals"] if "data_signals" in sample else sample["X_signals"]
+            q_sum = (
+                sample.get("data_signals_summary")
+                if "data_signals_summary" in sample
+                else sample.get("X_summary")
+            )
             choice = selector.select_algorithm(
                 reference_examples=all_samples,
-                query_X=sample["X_signals"],
+                query_X=q_sig,
                 signal_names=list(sample["signal_names"]),
-                query_X_summary=sample.get("X_summary"),
+                query_X_summary=q_sum,
                 retrieval_mode=args.retrieval_mode,
                 top_k_examples=args.top_k_examples,
                 signal_repr=args.signal_repr,
@@ -208,7 +215,8 @@ def run_offline_eval(args: argparse.Namespace) -> dict[str, Any]:
 
             sel_id = int(choice["selected_algo_id"])
             sel_name = str(choice["selected_algo_name"])
-            a_vec = [float(v) for v in sample["A_mean"]]
+            raw_acc = sample["accuracy_mean"] if "accuracy_mean" in sample else sample["A_mean"]
+            a_vec = [float(v) for v in raw_acc]
             sel_acc = a_vec[sel_id - 1]
             oracle_acc = max(a_vec)
             regret = max(0.0, oracle_acc - sel_acc)
@@ -781,7 +789,7 @@ def parse_args() -> argparse.Namespace:
         "--dataset",
         type=str,
         default=None,
-        help="Path to llm_ClientSignals_All12_550.jsonl (auto-detected across local & Colab paths)",
+        help="Path to results/data_signal_and_accuracy_labels.jsonl (auto-detected across local & Colab paths)",
     )
     parser.add_argument("--temperature", type=float, default=0.0)
     parser.add_argument("--thinking-budget", type=int, default=None)
@@ -819,7 +827,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--out-dir",
         type=str,
-        default=str(REPO_ROOT / "experiments" / "result" / "claude_eval"),
+        default=str(REPO_ROOT / "results" / "claude_eval"),
         help="Output directory for evaluation tables and FL logs",
     )
 

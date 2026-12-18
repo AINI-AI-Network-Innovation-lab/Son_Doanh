@@ -133,6 +133,34 @@ def _compute_summary_from_matrix(
     return out
 
 
+def _sample_signals(sample: dict[str, Any]) -> list[list[float]]:
+    if "data_signals" in sample:
+        return sample["data_signals"]
+    return sample["X_signals"]
+
+
+def _sample_summary(sample: dict[str, Any]) -> dict[str, dict[str, float]] | None:
+    if "data_signals_summary" in sample and isinstance(sample["data_signals_summary"], dict):
+        return sample["data_signals_summary"]
+    if "X_summary" in sample and isinstance(sample["X_summary"], dict):
+        return sample["X_summary"]
+    return None
+
+
+def _sample_accuracy_mean(sample: dict[str, Any]) -> list[float]:
+    if "accuracy_mean" in sample:
+        return sample["accuracy_mean"]
+    return sample["A_mean"]
+
+
+def _sample_accuracy_per_client(sample: dict[str, Any]) -> list[list[float]] | None:
+    if "accuracy_per_client" in sample:
+        return sample["accuracy_per_client"]
+    if "A_per_client" in sample:
+        return sample["A_per_client"]
+    return None
+
+
 def resolve_default_dataset_path(
     explicit_path: str | pathlib.Path | None = None,
 ) -> pathlib.Path:
@@ -141,8 +169,8 @@ def resolve_default_dataset_path(
         return pathlib.Path(explicit_path)
 
     candidates = [
-        REPO_ROOT / "experiments" / "result" / "llm_ClientSignals_All12_550.jsonl",
-        REPO_ROOT / "result" / "llm_ClientSignals_All12_550.jsonl",
+        REPO_ROOT / "results" / "data_signal_and_accuracy_labels.jsonl",
+        pathlib.Path("/content/drive/MyDrive/FL_Prep_All12_550/data_signal_and_accuracy_labels.jsonl"),
         pathlib.Path("/content/drive/MyDrive/FL_Prep_All12_550/llm_ClientSignals_All12_550.jsonl"),
     ]
     for cand in candidates:
@@ -253,10 +281,11 @@ def select_reference_examples(
 
     ref_vecs: list[np.ndarray] = []
     for s in filtered:
-        if "X_summary" in s and isinstance(s["X_summary"], dict):
-            ref_vecs.append(_summary_feature_vector_from_dict(s["X_summary"], sig_list))
+        s_sum_existing = _sample_summary(s)
+        if s_sum_existing is not None:
+            ref_vecs.append(_summary_feature_vector_from_dict(s_sum_existing, sig_list))
         else:
-            s_sum = _compute_summary_from_matrix(s["X_signals"], sig_list, digits=6)
+            s_sum = _compute_summary_from_matrix(_sample_signals(s), sig_list, digits=6)
             ref_vecs.append(_summary_feature_vector_from_dict(s_sum, sig_list))
 
     mat = np.vstack(ref_vecs)
@@ -276,8 +305,8 @@ def _compact_summary_rows(
     digits: int = 4,
 ) -> list[list[float]]:
     """Return `[D_sig x 4]` matrix `[[mean, std, min, max], ...]` aligned with `signal_names`."""
-    if "X_summary" in sample and isinstance(sample["X_summary"], dict):
-        x_sum = sample["X_summary"]
+    x_sum = _sample_summary(sample)
+    if x_sum is not None:
         rows: list[list[float]] = []
         for s_name in signal_names:
             st = x_sum[s_name]
@@ -290,7 +319,7 @@ def _compact_summary_rows(
                 ]
             )
         return rows
-    x_mat = sample["X_signals"]
+    x_mat = _sample_signals(sample)
     computed = _compute_summary_from_matrix(x_mat, signal_names, digits=digits)
     return [
         [
@@ -310,7 +339,7 @@ def format_example_xa(
     signal_repr: str = "summary",
     include_per_client_a: bool = False,
 ) -> dict[str, Any]:
-    """Compact privacy-safe `[X | A_mean(12)]` example record for System Prompt in-context learning.
+    """Compact privacy-safe `[X | accuracy_mean(12)]` example record for System Prompt in-context learning.
 
     `signal_repr`:
       - `"summary"`: embeds `X_stat` (`[D_sig x 4]` rows of `[mean, std, min, max]` across K clients)
@@ -318,7 +347,7 @@ def format_example_xa(
       - `"both"`: embeds both `X_stat` and `X`
     """
     names = list(signal_names) if signal_names is not None else list(sample.get("signal_names", []))
-    a_vec = [round(float(a), round_digits) for a in sample["A_mean"]]
+    a_vec = [round(float(a), round_digits) for a in _sample_accuracy_mean(sample)]
     ranked = sample.get("top3_algo_ids")
     if not ranked:
         order = sorted(range(len(a_vec)), key=lambda i: (-a_vec[i], i))
@@ -328,15 +357,16 @@ def format_example_xa(
     if signal_repr in ("summary", "both"):
         item["X_stat"] = _compact_summary_rows(sample, names, digits=round_digits)
     if signal_repr in ("matrix", "both"):
-        item["X"] = _round_nested(sample["X_signals"], digits=round_digits)
+        item["X"] = _round_nested(_sample_signals(sample), digits=round_digits)
     if signal_repr not in ("summary", "matrix", "both"):
         raise ValueError(f"Unsupported signal_repr='{signal_repr}', expected 'summary', 'matrix', or 'both'")
 
     item["A"] = a_vec
     item["best_algo_id"] = int(sample["best_algo_id"])
     item["top3_algo_ids"] = [int(x) for x in ranked[:3]]
-    if include_per_client_a and "A_per_client" in sample:
-        item["A_per_client"] = _round_nested(sample["A_per_client"], digits=round_digits)
+    per_client_a = _sample_accuracy_per_client(sample)
+    if include_per_client_a and per_client_a is not None:
+        item["A_per_client"] = _round_nested(per_client_a, digits=round_digits)
     return item
 
 
@@ -345,8 +375,8 @@ def format_example_ya(
     round_digits: int = 4,
     include_per_client_a: bool = False,
 ) -> dict[str, Any]:
-    """Legacy `[Y | A]` formatter (delegates to `format_example_xa` when sample contains `X_signals`)."""
-    if "X_signals" in sample and "Y" not in sample:
+    """Legacy `[Y | A]` formatter (delegates to `format_example_xa` when sample contains `data_signals` or `X_signals`)."""
+    if ("data_signals" in sample or "X_signals" in sample) and "Y" not in sample:
         return format_example_xa(
             sample,
             round_digits=round_digits,
@@ -355,13 +385,14 @@ def format_example_ya(
         )
     item: dict[str, Any] = {
         "Y": _round_nested(sample["Y"], digits=round_digits),
-        "A": [round(float(a), round_digits) for a in sample["A_mean"]],
+        "A": [round(float(a), round_digits) for a in _sample_accuracy_mean(sample)],
         "best_algo_id": int(sample["best_algo_id"]),
     }
     if "client_num_examples" in sample:
         item["n"] = [int(x) for x in sample["client_num_examples"]]
-    if include_per_client_a and "A_per_client" in sample:
-        item["A_per_client"] = _round_nested(sample["A_per_client"], digits=round_digits)
+    per_client_a = _sample_accuracy_per_client(sample)
+    if include_per_client_a and per_client_a is not None:
+        item["A_per_client"] = _round_nested(per_client_a, digits=round_digits)
     return item
 
 
@@ -623,7 +654,7 @@ def build_system_prompt(
     """Build System Prompt: uses privacy-safe 12-algo client-signal mode by default when `X_signals` is used."""
     use_new = (
         signal_names is not None
-        or (examples_samples and "X_signals" in examples_samples[0])
+        or (examples_samples and ("data_signals" in examples_samples[0] or "X_signals" in examples_samples[0]))
         or (entries is not None and len(entries) == len(ALL12_CATALOG))
         or (not examples_samples and entries is None)
     )

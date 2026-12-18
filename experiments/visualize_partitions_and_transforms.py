@@ -1,6 +1,6 @@
 """Generate clean, non-redundant visualizations for all 11 partitioners and 6 transforms.
 
-Outputs in `result/dynamic_partition_viz/`:
+Outputs in `results/partition_visuals/`:
   - `00_transforms_visual_guide.png`: 1 figure illustrating all 6 client-level transforms
     on real CIFAR-10 images (feature shifts + label/concept flips).
   - `partitions/01_<name>.png` .. `11_<name>.png`: 1 figure per partitioning strategy
@@ -189,7 +189,7 @@ def main() -> None:
     t0 = time.perf_counter()
     _, y_all, feats_all = _load_base_cifar10_train()
 
-    out_root = REPO_ROOT / "result" / "dynamic_partition_viz"
+    out_root = REPO_ROOT / "results" / "partition_visuals"
     part_dir = out_root / "partitions"
     part_dir.mkdir(parents=True, exist_ok=True)
 

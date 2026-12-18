@@ -551,8 +551,8 @@ def extract_client_signals_from_splits(
         return {
             "num_clients": 0,
             "signal_names": list(SIGNAL_NAMES),
-            "X_signals": [[] for _ in range(n_sig)],
-            "X_summary": summarize_client_signals(raw_matrix, round_digits=summary_digits),
+            "data_signals": [[] for _ in range(n_sig)],
+            "data_signals_summary": summarize_client_signals(raw_matrix, round_digits=summary_digits),
         }
 
     c_total = int(num_classes)
@@ -739,11 +739,11 @@ def extract_client_signals_from_splits(
     result: dict[str, Any] = {
         "num_clients": int(k_clients),
         "signal_names": list(SIGNAL_NAMES),
-        "X_signals": clean_matrix,
-        "X_summary": summary,
+        "data_signals": clean_matrix,
+        "data_signals_summary": summary,
     }
     if include_diagnostics:
-        result["X_signals_raw"] = raw_matrix.copy()
+        result["data_signals_raw"] = raw_matrix.copy()
         result["rff_sketches"] = rff_sketches.copy()
         result["haar_label_sketches"] = q_sketches.copy()
     return result
@@ -768,7 +768,7 @@ def extract_sample_client_signals(
     include_diagnostics: bool = False,
     dataset_name: str = "cifar10",
 ) -> dict[str, Any]:
-    """Build `(partition_name, transform_name, seed)` train splits and extract privacy-safe `X_signals`."""
+    """Build `(partition_name, transform_name, seed)` train splits and extract privacy-safe `data_signals`."""
     ds_name = normalize_dataset_name(dataset_name)
     eff_num_classes = (
         int(num_classes) if num_classes is not None else get_dataset_num_classes(ds_name)

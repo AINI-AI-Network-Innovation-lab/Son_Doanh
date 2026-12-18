@@ -1,6 +1,6 @@
 """Visualize per-round random dynamic CIFAR-10 partitioning across clients (NO model training).
 
-Generates 3 high-resolution figures in `result/dynamic_partition_viz/`:
+Generates 3 high-resolution figures in `results/partition_visuals/`:
   1. `01_rounds_overview_heatmaps.png`: Client x Class heatmaps for each round showing
      how (Partition + Transform), client sizes, HD, and CV change round-by-round.
   2. `02_rounds_quantity_and_metrics.png`: Client sample-size distributions & Non-IID
@@ -288,7 +288,7 @@ def main() -> None:
     parser.add_argument("--schedule-mode", choices=["random", "cyclic", "phased"], default="random")
     args = parser.parse_args()
 
-    out_dir = REPO_ROOT / "result" / "dynamic_partition_viz"
+    out_dir = REPO_ROOT / "results" / "partition_visuals"
     out_dir.mkdir(parents=True, exist_ok=True)
 
     print(f"=== Visualizing {args.rounds} {args.schedule_mode.upper()} Dynamic Rounds (K={args.num_partitions}, NO training) ===")

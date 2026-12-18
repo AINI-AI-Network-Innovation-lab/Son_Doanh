@@ -39,7 +39,7 @@ from llm_selector.prompt_builder import (
 DEFAULT_CLAUDE_MODEL = "claude-sonnet-4-6"
 ANTHROPIC_API_BASE_URL = "https://api.anthropic.com/v1"
 ANTHROPIC_API_VERSION = "2023-06-01"
-DEFAULT_CLAUDE_CACHE_PATH = REPO_ROOT / "experiments" / "result" / "claude_api_cache.jsonl"
+DEFAULT_CLAUDE_CACHE_PATH = REPO_ROOT / "results" / "claude_api_cache.jsonl"
 TOOL_NAME_SELECT_ALGO = "select_fl_algorithm"
 
 

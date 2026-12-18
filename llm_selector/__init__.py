@@ -1,4 +1,4 @@
-"""LLM-guided FL Aggregation Selector package (Preparation Phase, Prompt Phase & Claude API Selector)."""
+"""FL Signal-Space Experimental Suite & Anthropic Claude 12-Algorithm Aggregation Selector."""
 
 from llm_selector.algo_catalog import (
     ALGO_BY_ID,
@@ -50,6 +50,7 @@ from llm_selector.signal_extractor import (
     build_combo_client_data,
     run_round1_and_extract_signals,
 )
+from llm_selector.t456_runner import generate_t456_or_all12_sample, run_t456_grid
 
 __all__ = [
     "ALGO_BY_ID",
@@ -81,6 +82,7 @@ __all__ = [
     "format_example_xa",
     "format_example_ya",
     "generate_prep_sample",
+    "generate_t456_or_all12_sample",
     "get_algo_index_map",
     "get_signal_catalog_dicts",
     "has_claude_api_key",
@@ -92,6 +94,7 @@ __all__ = [
     "resolve_default_dataset_path",
     "run_prep_grid",
     "run_round1_and_extract_signals",
+    "run_t456_grid",
     "select_reference_examples",
     "summarize_client_signals",
 ]

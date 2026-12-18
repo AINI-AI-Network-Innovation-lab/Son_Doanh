@@ -29,23 +29,23 @@ Ngoài `resnet18`, `common/models.py` còn cung cấp `resnet20` (`~0.27M` tham 
 
 ---
 
-## 2. Cấu hình huấn luyện chuẩn trên GPU (`experiments/run_2tbedu15m_cifar10.py`)
+## 2. Cấu hình huấn luyện chuẩn cho thực nghiệm 550 mẫu (`ResNet20`)
 
-Đây là bộ thông số mặc định khi chạy benchmark bằng `ResNet18CIFAR`:
+Đây là bộ thông số chuẩn dùng xuyên suốt cho cả 12 thuật toán tổng hợp (`T1` đến `T6`) trong lưới thực nghiệm `55` tổ hợp x `10` seed = `550` mẫu (`experiments/run_prep_phase.py` và `experiments/run_t456_phase.py`):
 
 | Nhóm cấu hình | Tham số | Giá trị | Ghi chú |
 | :--- | :--- | :--- | :--- |
-| Liên kết (FL) | `rounds` | `60` | Tổng số vòng giao tiếp server - client |
-| Liên kết (FL) | `num-partitions` | `10` | Tổng số client trong mô phỏng |
-| Liên kết (FL) | `fraction-train` | `1.0` | Chọn đủ 10/10 client mỗi vòng (riêng `RegSimAgg` chọn theo `window-size`) |
-| Dữ liệu | `alpha` | `0.5` (mặc định) / `0.01` (Colab log) | Tham số Dirichlet điều chỉnh mức Non-IID |
-| Tiền xử lý train | `augment` | `True` | `RandomCrop(32, padding=4)` + `RandomHorizontalFlip()` |
-| Chuẩn hóa ảnh | `CIFAR10_STATS_NORM` | `mean=(0.4914, 0.4822, 0.4465)`, `std=(0.2470, 0.2435, 0.2616)` | Áp dụng cho cả tập train và tập test trung tâm (`10,000` mẫu) |
-| Tối ưu cục bộ | `optimizer` | `SGD` | `momentum = 0.9`, `weight_decay = 5e-4` |
+| Kiến trúc mạng | `model` | `resnet20` | Mạng ResNet-20 cho CIFAR-10 (`~0.27M` tham số), khởi tạo cùng `w_0` theo `seed` |
+| Liên kết (FL) | `max-rounds` / `patience` | `30` / `5` | Dừng sớm khi trung bình độ chính xác `mean_acc` của 10 client không tăng sau 5 vòng |
+| Liên kết (FL) | `num-partitions` | `10` | Tổng số client trong mô phỏng (`cid = 0..9`) |
+| Liên kết (FL) | `fraction-train` | `1.0` | Chọn đủ 10/10 client mỗi vòng (riêng `RegSimAgg` lọc theo `window-size`) |
+| Tách đánh giá | `test-size` | `0.2` | Mỗi client giữ cố định 80% mẫu cho `trainloader` và 20% mẫu cho `valloader` |
+| Chuẩn hóa ảnh | `CIFAR10_STD_NORM` | `mean=(0.4914, 0.4822, 0.4465)`, `std=(0.2023, 0.1994, 0.2010)` | Chuẩn hóa sau khi áp phép biến đổi miền ảnh trên `[0, 1]` |
+| Tối ưu cục bộ | `optimizer` | `SGD (foreach=True)` | `momentum = 0.9`, `weight_decay = 5e-4` |
 | Tối ưu cục bộ | `local-epochs` | `3` | Số epoch huấn luyện trên mỗi client ở mỗi vòng |
-| Tối ưu cục bộ | `batch-size` | `64` | Cỡ batch huấn luyện tại client (`256` khi đánh giá test) |
-| Lịch giảm `lr` | `lr` / `lr-schedule` | `0.05 -> 0.001` (`cosine`) | Giảm dần theo hàm cosine từ vòng 1 đến vòng 60 |
-| Tái lập kết quả | `seed` | `42` | Cố định seed cho Python, NumPy, PyTorch và bộ chia Dirichlet |
+| Tối ưu cục bộ | `batch-size` | `256` | Cỡ batch huấn luyện tại client (`2048` khi đánh giá gộp trên GPU) |
+| Lịch giảm `lr` | `lr` / `lr-schedule` | `0.05 -> 0.001` (`cosine`) | Giảm dần theo hàm cosine từ vòng 1 đến `max-rounds` |
+| Hạt giống gốc | `DEFAULT_10_SEEDS` | `[42, 101, 202, 303, 404, 505, 606, 707, 808, 909]` | Đồng bộ tuyệt đối giữa `T1..T3`, `T4..T6` và trích xuất tín hiệu `t = 0` |
 
 Lưu ý: Khi chạy lẻ từng ứng dụng qua lệnh `flwr run .` bên trong từng thư mục `algo/...`, cấu hình mặc định trong `pyproject.toml` dùng mạng nhẹ `SimpleCNN` (`20` vòng, `local-epochs = 2`, `batch-size = 32`, `learning-rate = 0.01`, `dataset-alpha = 0.5`) để kiểm tra nhanh trên CPU.
 

@@ -1,7 +1,7 @@
 """Automated test suite for Anthropic Claude Selector, FedAvg, MOON, all 12 (`T1..T6`) FL algorithms, CIFAR-10 & CIFAR-100.
 
 Validates:
-  1. `llm_ClientSignals_All12_550.jsonl` schema (550 rows, 15 privacy-safe signals, 12 T1..T6 algorithms).
+  1. `results/data_signal_and_accuracy_labels.jsonl` schema (550 rows, 15 privacy-safe signals, 12 T1..T6 algorithms).
   2. Zero-leakage holdout (`sample` and `combo`) + `knn` / `stratified` / `all` retrieval in `prompt_builder`.
   3. `ClaudeAlgoSelector` (`claude_client.py`): Anthropic `/v1/messages` Tool Use `select_fl_algorithm`,
      Ephemeral Prompt Caching, HTTP 404 -> `/v1/models` discovery, HTTP 529 retry, and SHA-256 disk cache hit.
@@ -77,9 +77,9 @@ def test_dataset_and_prompt_builder() -> list[dict[str, Any]]:
 
     refs_sample = select_reference_examples(
         samples,
-        query_X=q["X_signals"],
+        query_X=q["data_signals"],
         signal_names=q["signal_names"],
-        query_X_summary=q["X_summary"],
+        query_X_summary=q["data_signals_summary"],
         retrieval_mode="all",
         exclude_sample_key=s_key,
     )
@@ -88,9 +88,9 @@ def test_dataset_and_prompt_builder() -> list[dict[str, Any]]:
 
     refs_knn = select_reference_examples(
         samples,
-        query_X=q["X_signals"],
+        query_X=q["data_signals"],
         signal_names=q["signal_names"],
-        query_X_summary=q["X_summary"],
+        query_X_summary=q["data_signals_summary"],
         retrieval_mode="knn",
         top_k=40,
         exclude_sample_key=s_key,
@@ -101,9 +101,9 @@ def test_dataset_and_prompt_builder() -> list[dict[str, Any]]:
 
     bundle = build_client_signals_prompt_bundle(
         examples_samples=refs_knn,
-        query_X=q["X_signals"],
+        query_X=q["data_signals"],
         signal_names=q["signal_names"],
-        query_X_summary=q["X_summary"],
+        query_X_summary=q["data_signals_summary"],
         entries=ALL12_CATALOG,
     )
     for entry in ALL12_CATALOG:
@@ -192,9 +192,9 @@ def test_claude_client_mock_transport(samples: list[dict[str, Any]]) -> None:
         )
         r1 = selector.select_algorithm(
             reference_examples=samples,
-            query_X=q["X_signals"],
+            query_X=q["data_signals"],
             signal_names=q["signal_names"],
-            query_X_summary=q["X_summary"],
+            query_X_summary=q["data_signals_summary"],
             retrieval_mode="knn",
             top_k_examples=20,
             exclude_sample_key=q["sample_key"],
@@ -208,9 +208,9 @@ def test_claude_client_mock_transport(samples: list[dict[str, Any]]) -> None:
 
         r2 = selector.select_algorithm(
             reference_examples=samples,
-            query_X=q["X_signals"],
+            query_X=q["data_signals"],
             signal_names=q["signal_names"],
-            query_X_summary=q["X_summary"],
+            query_X_summary=q["data_signals_summary"],
             retrieval_mode="knn",
             top_k_examples=20,
             exclude_sample_key=q["sample_key"],
@@ -416,13 +416,13 @@ def test_cifar100_100class_pipeline_and_models(samples: list[dict[str, Any]]) ->
     parts_dir = PARTITION_REGISTRY["inner_dirichlet"](y_100, feats_100, k_clients, 42, {"alpha": 0.3})
     splits_100 = [(imgs_100[parts_dir[cid]], y_100[parts_dir[cid]]) for cid in range(k_clients)]
     sig_100 = extract_client_signals_from_splits(splits_100, num_classes=100, device="cpu")
-    assert len(sig_100["X_signals"]) == 15 and len(sig_100["X_signals"][0]) == k_clients
+    assert len(sig_100["data_signals"]) == 15 and len(sig_100["data_signals"][0]) == k_clients
 
     refs_100 = select_reference_examples(
         samples,
-        query_X=sig_100["X_signals"],
+        query_X=sig_100["data_signals"],
         signal_names=sig_100["signal_names"],
-        query_X_summary=sig_100["X_summary"],
+        query_X_summary=sig_100["data_signals_summary"],
         retrieval_mode="knn",
         top_k=30,
     )

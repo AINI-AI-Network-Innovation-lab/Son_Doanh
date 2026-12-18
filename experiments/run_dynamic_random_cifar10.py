@@ -381,7 +381,7 @@ def main() -> None:
     parser.add_argument("--alpha", type=float, default=0.3)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--schedule-mode", choices=["random", "cyclic", "phased"], default="random")
-    parser.add_argument("--out-dir", type=str, default=str(REPO_ROOT / "experiments" / "result"))
+    parser.add_argument("--out-dir", type=str, default=str(REPO_ROOT / "results"))
     parser.add_argument("--offline", action="store_true", help="Offline HuggingFace cache mode")
     args = parser.parse_args()
 

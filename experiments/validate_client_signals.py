@@ -152,7 +152,7 @@ def load_authoritative_550(
     all12_path: pathlib.Path,
     t123_dir: pathlib.Path,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Merge authoritative T1-T3 (`T123-json/session_1..5.jsonl`) + T4-T6 (`all12_550.jsonl`) for all 550 rows."""
+    """Merge authoritative T1-T3 (`results/raw_runs/t123_sessions/session_1..5.jsonl`) + T4-T6 (`results/raw_runs/all12_550.jsonl`) for all 550 rows."""
     all12_by_key: dict[str, dict[str, Any]] = {}
     with all12_path.open("r", encoding="utf-8") as f:
         for line in f:
@@ -176,7 +176,7 @@ def load_authoritative_550(
     if len(t123_by_key) != 550:
         raise RuntimeError(f"Expected 550 rows in {t123_dir}, found {len(t123_by_key)}")
     if set(all12_by_key.keys()) != set(t123_by_key.keys()):
-        raise RuntimeError("Sample key mismatch between T123-json sessions and all12_550.jsonl!")
+        raise RuntimeError("Sample key mismatch between t123_sessions and all12_550.jsonl!")
 
     rows: list[dict[str, Any]] = []
     updated_combo54_keys: list[str] = []
@@ -526,9 +526,9 @@ def _extract_sample_fast_exact(
         "seed": int(seed),
         "num_clients": num_partitions,
         "signal_names": list(SIGNAL_NAMES),
-        "X_signals": clean_matrix,
-        "X_summary": summarize_client_signals(raw_matrix, SIGNAL_NAMES, round_digits=4),
-        "X_signals_raw": raw_matrix,
+        "data_signals": clean_matrix,
+        "data_signals_summary": summarize_client_signals(raw_matrix, SIGNAL_NAMES, round_digits=4),
+        "data_signals_raw": raw_matrix,
         "rff_sketches": rff_sketches,
     }
     return rec, fisher_row
@@ -574,8 +574,8 @@ def run_test1_privacy_and_invariance(
         orig, _ = _extract_sample_fast_exact(
             pname, tname, 42, tables, part_cache, sketch_seed_override=20260860
         )
-        orig_round = np.asarray(orig["X_signals"], dtype=np.float64)
-        orig_raw = np.asarray(orig["X_signals_raw"], dtype=np.float64)
+        orig_round = np.asarray(orig["data_signals"], dtype=np.float64)
+        orig_raw = np.asarray(orig["data_signals_raw"], dtype=np.float64)
         orig_counts = np.asarray(row["client_label_counts"], dtype=np.int64)
 
         for _ in range(5):
@@ -591,8 +591,8 @@ def run_test1_privacy_and_invariance(
                 label_perm=perm,
                 sketch_seed_override=20260860,
             )
-            pert_round = np.asarray(pert["X_signals"], dtype=np.float64)
-            pert_raw = np.asarray(pert["X_signals_raw"], dtype=np.float64)
+            pert_round = np.asarray(pert["data_signals"], dtype=np.float64)
+            pert_raw = np.asarray(pert["data_signals_raw"], dtype=np.float64)
             inv_perm = np.argsort(perm)
             pert_counts = orig_counts[:, inv_perm]
 
@@ -616,7 +616,7 @@ def run_test1_privacy_and_invariance(
             pname, tname, 42, tables, part_cache, sketch_seed_override=20260860
         )
         table_vs_direct_diff = float(
-            np.max(np.abs(dir_orig["X_signals_raw"] - fast_orig["X_signals_raw"]))
+            np.max(np.abs(dir_orig["data_signals_raw"] - fast_orig["data_signals_raw"]))
         )
         if table_vs_direct_diff > 1e-12:
             raise RuntimeError(
@@ -632,9 +632,9 @@ def run_test1_privacy_and_invariance(
             include_diagnostics=True,
         )
         d_round = float(
-            np.max(np.abs(np.asarray(dir_orig["X_signals"]) - np.asarray(dir_pert["X_signals"])))
+            np.max(np.abs(np.asarray(dir_orig["data_signals"]) - np.asarray(dir_pert["data_signals"])))
         )
-        d_raw_vec = np.max(np.abs(dir_orig["X_signals_raw"] - dir_pert["X_signals_raw"]), axis=1)
+        d_raw_vec = np.max(np.abs(dir_orig["data_signals_raw"] - dir_pert["data_signals_raw"]), axis=1)
         max_diff_rounded = max(max_diff_rounded, d_round)
         max_diff_raw = max(max_diff_raw, float(np.max(d_raw_vec)))
         per_signal_max_raw = np.maximum(per_signal_max_raw, d_raw_vec)
@@ -1365,19 +1365,19 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--all12-jsonl",
         type=str,
-        default=str(REPO_ROOT / "all12_550.jsonl"),
+        default=str(REPO_ROOT / "results" / "raw_runs" / "all12_550.jsonl"),
         help="Path to all12_550.jsonl containing authoritative T4-T6 A_t456",
     )
     parser.add_argument(
         "--t123-dir",
         type=str,
-        default=str(REPO_ROOT / "T123-json"),
-        help="Path to T123-json directory containing authoritative session_1..5.jsonl (550 rows)",
+        default=str(REPO_ROOT / "results" / "raw_runs" / "t123_sessions"),
+        help="Path to t123_sessions directory containing authoritative session_1..5.jsonl (550 rows)",
     )
     parser.add_argument(
         "--output",
         type=str,
-        default=str(REPO_ROOT / "result" / "signal_validation_550.json"),
+        default=str(REPO_ROOT / "results" / "signal_validation_550.json"),
         help="Output JSON path for full 550-seed validation metrics",
     )
     parser.add_argument(
@@ -1434,7 +1434,7 @@ def main() -> None:
             )
 
     ext_sec = time.perf_counter() - t_ext
-    x_matrices = [np.asarray(rec["X_signals"], dtype=np.float64) for rec in extracted_records]
+    x_matrices = [np.asarray(rec["data_signals"], dtype=np.float64) for rec in extracted_records]
     all_finite = all(np.all(np.isfinite(m)) and m.shape == (15, 10) for m in x_matrices)
     if not all_finite:
         raise RuntimeError("Non-finite or invalid shape encountered in extracted 550 X_signals!")
