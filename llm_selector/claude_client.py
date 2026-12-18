@@ -390,9 +390,12 @@ class ClaudeAlgoSelector:
             time.sleep(wait_for)
 
     def _discover_active_claude_model(self, client: httpx.Client, headers: dict[str, str]) -> str | None:
-        """Query `GET /v1/models` to auto-select the newest active Sonnet/Claude model on 404 or `model='auto'`."""
+        """Query `GET /v1/models` to auto-select an allowed Sonnet/Claude model on 403/404 or `model='auto'`."""
         try:
             resp = client.get(f"{self.base_url}/models", headers=headers)
+            if resp.status_code in (401, 403) and "x-api-key" in headers:
+                bearer_headers = {**headers, "authorization": f"Bearer {headers['x-api-key']}"}
+                resp = client.get(f"{self.base_url}/models", headers=bearer_headers)
             if resp.status_code != 200:
                 return None
             items = resp.json().get("data") or []
@@ -401,6 +404,8 @@ class ClaudeAlgoSelector:
                 matches = [mid for mid in model_ids if preferred_sub in mid.lower()]
                 if matches:
                     return matches[0]
+            if model_ids:
+                return model_ids[0]
         except Exception:
             return None
         return None
@@ -485,12 +490,12 @@ class ClaudeAlgoSelector:
 
                 latency = round(time.perf_counter() - t0, 4)
 
-                if resp.status_code == 404 and not self._auto_resolved_model:
+                if resp.status_code in (403, 404) and not self._auto_resolved_model:
                     self._auto_resolved_model = True
                     discovered = self._discover_active_claude_model(client, headers)
                     if discovered and discovered != self.model:
                         print(
-                            f"[ClaudeAPI] Model '{self.model}' returned 404; switching automatically to active model '{discovered}'."
+                            f"[ClaudeAPI] Model '{self.model}' returned {resp.status_code}; switching automatically to allowed model '{discovered}'."
                         )
                         self.model = discovered
                         continue
