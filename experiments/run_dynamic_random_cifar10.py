@@ -366,7 +366,7 @@ def main() -> None:
         )
     print("=" * 86)
 
-    out_dir = REPO_ROOT / "result"
+    out_dir = REPO_ROOT / "results"
     out_dir.mkdir(exist_ok=True)
     csv_path = out_dir / "dynamic_random_cifar10_summary.csv"
     with open(csv_path, "w", newline="", encoding="utf-8") as f:

@@ -98,34 +98,12 @@ Hỗ trợ 3 chế độ cấu hình qua `run_config["dynamic-schedule-mode"]`:
 
 ---
 
-## 4. Kế hoạch chỉnh sửa / tạo tệp trong workspace
+## 4. Tổ chức module đã triển khai trong `common/dynamic_data/`
 
-Để **không phá vỡ** bất kỳ thuật toán nào đang chạy ổn định trong `algo/`, toàn bộ cơ chế mới sẽ được thiết kế theo hướng **mở rộng tương thích ngược (opt-in qua `run_config`)**:
+Toàn bộ cơ chế chia và biến đổi dữ liệu được tách thành các module độc lập trong `common/dynamic_data/` để không ảnh hưởng tới hành vi tĩnh mặc định của các ứng dụng trong `algo/`:
 
-1. **Tạo mới `common/dynamic_partition.py`:**
-   - Chứa `_BASE_CIFAR10_CACHE` (nạp CIFAR-10 vào RAM 1 lần).
-   - Chứa `PARTITION_REGISTRY` (List 1), `TRANSFORM_REGISTRY` (List 2), `RoundSchedule` (`random` / `cyclic` / `phased`) và `RoundDynamicDataset`.
-   - Cung cấp hàm chuẩn `load_dynamic_cifar10_partition(partition_id, num_partitions, batch_size, server_round, ...)` trả về `(trainloader, valloader, train_labels, round_meta)`.
-2. **Cập nhật nhẹ `common/strategy_base.py` & `common/app_utils.py`:**
-   - Đảm bảo `server-round` luôn có mặt trong `msg.content["config"]` cho cả `FedAvg` lẫn `WeightedFedAvg`.
-   - Trong `standard_client_train()` (`common/app_utils.py`): nếu `context.run_config.get("dynamic-partition", False)` là `True` → tự động chuyển sang gọi `load_dynamic_cifar10_partition(..., server_round=msg.content["config"].get("server-round", 1))`; nếu `False` → giữ nguyên 100% hành vi tĩnh cũ.
-   - Đính kèm `round_meta` (`partition_name`, `transform_name`) vào log vòng của server để đối chiếu trực tiếp với bộ 12 cảm biến `s_t`.
-3. **Tạo script thực nghiệm kiểm chứng `experiments/test_dynamic_round_partition.py`:**
-   - Chạy độc lập kiểm thử đồng bộ, tính bất biến đầu ra và chạy thử nghiệm 1 phiên Flower ngắn (ví dụ 6–10 vòng) với `FedAvg` và 1–2 thuật toán trong `algo/`.
-
----
-
-## 5. Kế hoạch kiểm chứng (Verification Plan) trước khi chạy thí nghiệm lớn
-
-1. **Unit Test 1 — Đồng bộ phân hoạch trong cùng vòng `t`:** Gọi `load_dynamic_cifar10_partition` cho tất cả `k = 0..9` ở cùng `server_round = 3` → xác nhận mọi client nhận **cùng tên `(partition_name, transform_name)`**, tập chỉ số train+val không giao nhau và hợp lại đủ 100% tập dữ liệu (trừ kịch bản cố ý cắt mẫu như `left_tail_overfit`).
-2. **Unit Test 2 — Thay đổi thực sự giữa các vòng:** So sánh `server_round = 1, 2, 3, 4, 5` → xác nhận kiểu chia/biến đổi và chỉ số `HD`, `CV(|D_k|)` thay đổi rõ rệt theo từng vòng.
-3. **Unit Test 3 — Tính đồng nhất định dạng (`Unified Contract`):** Lặp qua toàn bộ tổ hợp `(A, X)` trong 2 Registry → kiểm tra mọi batch đều trả về `img.shape == (B, 3, 32, 32)`, `img.dtype == float32`, `label.dtype == int64`, không có `NaN/Inf`.
-4. **Integration Test — Chạy thử trong Flower:** Chạy 6 vòng Flower (`flwr` / runner) với `dynamic-partition = True`, in bảng log từng vòng gồm: `Round | Partition | Transform | HD | CV | Train Loss | Global Test Acc`.
-
----
-
-## 6. Câu hỏi cần chốt trước khi bắt đầu cài đặt & thực nghiệm
-
-1. **Tập dữ liệu thử nghiệm:** Bạn muốn chạy thực nghiệm đầu tiên trên **CIFAR-10** (đã có sẵn trong `common/data.py`) hay dùng trước **tập giả lập nhẹ trên CPU** để chạy test nhanh trong vài giây rồi mới nối vào CIFAR-10?
-2. **Chế độ chọn theo vòng:** Bạn muốn ưu tiên test chế độ **`random`** (mỗi vòng bốc ngẫu nhiên 1 cặp từ 2 list như trong ảnh chat) hay chạy thử cả 3 chế độ **`random` / `cyclic` / `phased`**?
-3. **Thuật toán FL dùng để test vòng đầu:** Bắt đầu với **`FedAvg`** trước để kiểm tra pipeline, hay chạy song song thêm **`FedA2W` / `FedAAW` / `RegSimAgg`** để quan sát ngay phản ứng của từng thuật toán khi kiểu dữ liệu đổi theo vòng?
+1. `common/dynamic_data/contracts.py`: định nghĩa kiểu `PartitionFn`, `TransformFn`, cấu trúc `ClientRawSplit` và các hàm kiểm tra hợp đồng đầu ra `validate_partition_output`, `validate_transform_output`.
+2. `common/dynamic_data/dataset.py`: nạp và giữ cache một lần tập CIFAR-10 gốc trên RAM (`load_base_cifar10_train`).
+3. `common/dynamic_data/partitioners.py`: cài đặt 11 hàm chia chỉ số mẫu (`PARTITION_LIST` / `PARTITION_REGISTRY`).
+4. `common/dynamic_data/transforms.py`: cài đặt 5 hàm biến đổi cục bộ sau phân hoạch (`TRANSFORM_LIST` / `TRANSFORM_REGISTRY`).
+5. `common/dynamic_data/pipeline.py`: kết nối quy trình chọn cặp `(partition_name, transform_name)` đồng bộ theo `round_seed` cho tất cả `K` client và xuất biểu đồ kiểm chứng ra `results/partition_visuals/`.

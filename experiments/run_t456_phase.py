@@ -106,9 +106,9 @@ def main() -> None:
         return
 
     if args.merge_only:
-        t123_files = discover_jsonl_files(args.t123_path or (REPO_ROOT / "result" / "prep_sessions"))
-        t456_files = discover_jsonl_files(args.t456_path or (REPO_ROOT / "result" / "t456_sessions"))
-        out_p = pathlib.Path(args.output) if args.output else (REPO_ROOT / "result" / "all12_550.jsonl")
+        t123_files = discover_jsonl_files(args.t123_path or (REPO_ROOT / "results" / "raw_runs" / "t123_sessions"))
+        t456_files = discover_jsonl_files(args.t456_path or (REPO_ROOT / "results" / "raw_runs"))
+        out_p = pathlib.Path(args.output) if args.output else (REPO_ROOT / "results" / "raw_runs" / "all12_550.jsonl")
         sum_p = out_p.with_name(f"{out_p.stem}_summary.json")
         summary = merge_t123_and_t456_files(t123_files, t456_files, merged_out=out_p, summary_out=sum_p)
         print(json.dumps(summary, ensure_ascii=False, indent=2))
@@ -140,16 +140,16 @@ def main() -> None:
     if args.output:
         out_path = pathlib.Path(args.output)
     elif args.session_id is not None:
-        out_path = REPO_ROOT / "result" / "all12_sessions" / f"all12_session_{args.session_id}.jsonl"
+        out_path = REPO_ROOT / "results" / "raw_runs" / f"all12_session_{args.session_id}.jsonl"
     else:
-        out_path = REPO_ROOT / "result" / "all12_sessions" / "all12_samples.jsonl"
+        out_path = REPO_ROOT / "results" / "raw_runs" / "all12_550.jsonl"
 
     ckpt_dir = pathlib.Path(args.checkpoint_dir) if args.checkpoint_dir else (out_path.parent / "checkpoints_t456")
     if args.no_resume and out_path.exists():
         out_path.unlink()
 
     t123_files = discover_jsonl_files(args.t123_path) if args.t123_path else discover_jsonl_files(
-        REPO_ROOT / "result" / "prep_sessions"
+        REPO_ROOT / "results" / "raw_runs" / "t123_sessions"
     )
 
     print(

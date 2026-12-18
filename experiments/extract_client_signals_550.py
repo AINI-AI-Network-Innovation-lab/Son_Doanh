@@ -422,37 +422,37 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--output",
         type=str,
-        default=str(REPO_ROOT / "result" / "client_signals_550.jsonl"),
+        default=str(REPO_ROOT / "results" / "client_signals_550.jsonl"),
         help="Path to write extracted 550-seed privacy-safe client signals JSONL",
     )
     parser.add_argument("--no-resume", action="store_true", help="Ignore existing checkpoint and re-extract")
     parser.add_argument(
         "--merge-accuracies",
         action="store_true",
-        help="Immediately merge extracted signals with T123 and All-12 accuracies into final 550-seed LLM dataset",
+        help="Immediately merge extracted signals with T123 and All-12 accuracies into unified 550-seed dataset",
     )
     parser.add_argument(
         "--t123-dir",
         type=str,
-        default=str(REPO_ROOT / "T123-json"),
+        default=str(REPO_ROOT / "results" / "raw_runs" / "t123_sessions"),
         help="Authoritative T1-T2-T3 directory/file (550 rows) used when --merge-accuracies is passed",
     )
     parser.add_argument(
         "--all12-file",
         type=str,
-        default=str(REPO_ROOT / "all12_550.jsonl"),
+        default=str(REPO_ROOT / "results" / "raw_runs" / "all12_550.jsonl"),
         help="All-12 accuracies JSONL (550 rows) used when --merge-accuracies is passed",
     )
     parser.add_argument(
         "--merged-output",
         type=str,
-        default=str(REPO_ROOT / "result" / "llm_ClientSignals_All12_550.jsonl"),
+        default=str(REPO_ROOT / "results" / "llm_ClientSignals_All12_550.jsonl"),
         help="Output path for final merged privacy-safe 12-algorithm JSONL when --merge-accuracies is passed",
     )
     parser.add_argument(
         "--summary-output",
         type=str,
-        default=str(REPO_ROOT / "result" / "llm_ClientSignals_All12_550_summary.json"),
+        default=str(REPO_ROOT / "results" / "llm_ClientSignals_All12_550_summary.json"),
         help="Output path for final summary JSON when --merge-accuracies is passed",
     )
     parser.add_argument("--offline", action="store_true", help="Offline HuggingFace cache mode")

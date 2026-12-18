@@ -1,12 +1,12 @@
 """Merge authoritative T123 accuracies (550 rows), T4-T6 accuracies from All-12 (550 rows), and privacy-safe client signals.
 
 Produces:
-  1. `result/llm_ClientSignals_All12_550.jsonl` — 550 canonical rows ordered by `(combo_id 0..54, seed)`,
-     taking `A_1..A_6` (`T1-T3`) authoritatively from `T123-json/session_1..5.jsonl` (all 550 rows) and
-     `A_7..A_12` (`T4-T6`) authoritatively from `all12_550.jsonl` (all 550 rows), paired with ONLY
+  1. `results/llm_ClientSignals_All12_550.jsonl`: 550 canonical rows ordered by `(combo_id 0..54, seed)`,
+     taking `A_1..A_6` (`T1-T3`) authoritatively from `results/raw_runs/t123_sessions/session_1..5.jsonl` (all 550 rows) and
+     `A_7..A_12` (`T4-T6`) authoritatively from `results/raw_runs/all12_550.jsonl` (all 550 rows), paired with ONLY
      privacy-safe client data signals (`X_signals`, `X_summary`, `signal_names`) and ZERO raw
      `client_label_counts` or legacy `Y_t123` leakage.
-  2. `result/llm_ClientSignals_All12_550_summary.json` — comprehensive 12-algorithm leaderboard, win counts,
+  2. `results/llm_ClientSignals_All12_550_summary.json`: comprehensive 12-algorithm leaderboard, win counts,
      per-transform & per-partition top algorithms, and dataset privacy/integrity audit checks.
 """
 
@@ -249,7 +249,7 @@ def merge_final_dataset(
             )
             x_summary = compute_x_summary(clean_x, sig_names, digits=4)
 
-            # 1) Authoritative T1-T3 (A_1..A_6) from T123-json/session_1..5.jsonl for all 550 rows
+            # 1) Authoritative T1-T3 (A_1..A_6) from results/raw_runs/t123_sessions/session_1..5.jsonl for all 550 rows
             r123 = t123_map.get(s_key)
             r12_a_t123 = [float(x) for x in (r12.get("A_t123") or r12["A_mean"][:6])]
             r12_pc_t123 = [[float(v) for v in row] for row in r12["A_per_client"][:6]]
@@ -267,7 +267,7 @@ def merge_final_dataset(
                     t123_exact_parity_count += 1
                     max_t123_parity_diff = max(max_t123_parity_diff, diff_mean, diff_pc)
                 else:
-                    # Authoritative T123-json overrides G4 fallback values (e.g. combo 54 seeds 404..909)
+                    # Authoritative t123_sessions overrides G4 fallback values (e.g. combo 54 seeds 404..909)
                     t123_refreshed_over_all12_keys.append(s_key)
             else:
                 missing_t123.append(s_key)
@@ -584,31 +584,31 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--signals-file",
         type=str,
-        default=str(REPO_ROOT / "result" / "client_signals_550.jsonl"),
+        default=str(REPO_ROOT / "results" / "client_signals_550.jsonl"),
         help="Path to extracted privacy-safe client signals JSONL (550 rows)",
     )
     parser.add_argument(
         "--t123-dir",
         type=str,
-        default=str(REPO_ROOT / "T123-json"),
-        help="Directory or file containing authoritative T1-T2-T3 session JSONLs (544 rows)",
+        default=str(REPO_ROOT / "results" / "raw_runs" / "t123_sessions"),
+        help="Directory or file containing authoritative T1-T2-T3 session JSONLs (550 rows)",
     )
     parser.add_argument(
         "--all12-file",
         type=str,
-        default=str(REPO_ROOT / "all12_550.jsonl"),
-        help="Path to all12_550.jsonl (T4-T6 for all 550 rows + T1-T3 for combo 54)",
+        default=str(REPO_ROOT / "results" / "raw_runs" / "all12_550.jsonl"),
+        help="Path to all12_550.jsonl containing T4-T6 convergence accuracies for all 550 rows",
     )
     parser.add_argument(
         "--output",
         type=str,
-        default=str(REPO_ROOT / "result" / "llm_ClientSignals_All12_550.jsonl"),
+        default=str(REPO_ROOT / "results" / "llm_ClientSignals_All12_550.jsonl"),
         help="Output merged privacy-safe 12-algorithm JSONL dataset path",
     )
     parser.add_argument(
         "--summary-output",
         type=str,
-        default=str(REPO_ROOT / "result" / "llm_ClientSignals_All12_550_summary.json"),
+        default=str(REPO_ROOT / "results" / "llm_ClientSignals_All12_550_summary.json"),
         help="Output summary JSON path",
     )
     parser.add_argument(

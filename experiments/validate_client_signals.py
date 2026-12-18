@@ -152,7 +152,7 @@ def load_authoritative_550(
     all12_path: pathlib.Path,
     t123_dir: pathlib.Path,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Merge authoritative T1-T3 (`T123-json/session_1..5.jsonl`) + T4-T6 (`all12_550.jsonl`) for all 550 rows."""
+    """Merge authoritative T1-T3 (`results/raw_runs/t123_sessions/session_1..5.jsonl`) + T4-T6 (`results/raw_runs/all12_550.jsonl`) for all 550 rows."""
     all12_by_key: dict[str, dict[str, Any]] = {}
     with all12_path.open("r", encoding="utf-8") as f:
         for line in f:
@@ -176,7 +176,7 @@ def load_authoritative_550(
     if len(t123_by_key) != 550:
         raise RuntimeError(f"Expected 550 rows in {t123_dir}, found {len(t123_by_key)}")
     if set(all12_by_key.keys()) != set(t123_by_key.keys()):
-        raise RuntimeError("Sample key mismatch between T123-json sessions and all12_550.jsonl!")
+        raise RuntimeError("Sample key mismatch between t123_sessions and all12_550.jsonl!")
 
     rows: list[dict[str, Any]] = []
     updated_combo54_keys: list[str] = []
@@ -1365,19 +1365,19 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--all12-jsonl",
         type=str,
-        default=str(REPO_ROOT / "all12_550.jsonl"),
+        default=str(REPO_ROOT / "results" / "raw_runs" / "all12_550.jsonl"),
         help="Path to all12_550.jsonl containing authoritative T4-T6 A_t456",
     )
     parser.add_argument(
         "--t123-dir",
         type=str,
-        default=str(REPO_ROOT / "T123-json"),
-        help="Path to T123-json directory containing authoritative session_1..5.jsonl (550 rows)",
+        default=str(REPO_ROOT / "results" / "raw_runs" / "t123_sessions"),
+        help="Path to t123_sessions directory containing authoritative session_1..5.jsonl (550 rows)",
     )
     parser.add_argument(
         "--output",
         type=str,
-        default=str(REPO_ROOT / "result" / "signal_validation_550.json"),
+        default=str(REPO_ROOT / "results" / "signal_validation_550.json"),
         help="Output JSON path for full 550-seed validation metrics",
     )
     parser.add_argument(

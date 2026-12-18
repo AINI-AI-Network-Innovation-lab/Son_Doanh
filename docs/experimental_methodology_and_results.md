@@ -1,0 +1,162 @@
+# Phương pháp thực nghiệm và mô tả kết quả tổng hợp 550 mẫu trên 12 thuật toán Học liên kết
+
+Tài liệu này mô tả thiết kế thực nghiệm, quy trình huấn luyện hội tụ của 12 thuật toán tổng hợp mô hình (`T1` đến `T6`), phương pháp trích xuất 15 tín hiệu dữ liệu cục bộ bảo đảm riêng tư tại thời điểm $t = 0$, và cấu trúc bộ kết quả tổng hợp lưu trong thư mục `results/`. Phạm vi của giai đoạn hiện tại dừng lại ở bước hoàn tất thực nghiệm và hợp nhất bộ dữ liệu chuẩn trong `results/`, chưa ghép vào tầng xây dựng prompt cho LLM.
+
+---
+
+## 1. Thiết kế lưới thực nghiệm 550 kịch bản Non-IID trên CIFAR-10
+
+Để bao phủ đồng thời các dạng lệch số lượng mẫu, lệch phân phối nhãn, lệch miền đặc trưng ảnh và nhiễu gán nhãn trong Học liên kết ngang (Horizontal Federated Learning), thực nghiệm xây dựng lưới tích Đề-các giữa `11` phương pháp chia chỉ số mẫu (`PARTITION_LIST` trong `common/dynamic_data/partitioners.py`) và `5` phép biến đổi cục bộ sau phân hoạch (`TRANSFORM_LIST` trong `common/dynamic_data/transforms.py`):
+
+- **Quy mô lưới:** `11` cách chia $\times$ `5` phép biến đổi = `55` tổ hợp cấu trúc dữ liệu (`combo_id` từ `0` đến `54`, chia thành `5` phiên `session_id` từ `1` đến `5` theo từng phép biến đổi).
+- **Lặp hạt giống ngẫu nhiên:** Mỗi tổ hợp được chạy độc lập trên `10` hạt giống cố định `DEFAULT_10_SEEDS = [42, 101, 202, 303, 404, 505, 606, 707, 808, 909]`, tạo ra tổng cộng **`550` mẫu thực nghiệm** (`sample_key = "{partition_name}__{transform_name}__seed{seed}"`).
+- **Quy mô liên kết và tách tập đánh giá tại từng client:** Tập huấn luyện CIFAR-10 (`50,000` ảnh RGB `32x32`, `C = 10` lớp) được chia rời nhau cho `K = 10` client (`cid` từ `0` đến `9`). Tại từng client, mảng chỉ số mẫu được xáo trộn bằng hạt giống riêng `seed + cid * 17` và tách cố định `80%` làm tập huấn luyện cục bộ (`trainloader`), `20%` làm tập kiểm định cục bộ (`valloader`). Phép biến đổi cục bộ của tổ hợp được áp đồng nhất lên cả phần train và val của client đó trước bước chuẩn hóa kênh màu `CIFAR10_STD_NORM`.
+
+### 1.1. Danh mục 11 phương pháp chia dữ liệu (`PARTITION_LIST`)
+1. `balanced_iid`: Xáo trộn đều toàn tập và chia bằng nhau cho 10 client (`~4,000` mẫu train và `~1,000` mẫu val mỗi client, đủ 10 lớp cân bằng).
+2. `inner_dirichlet`: Khóa đều cỡ mẫu giữa 10 client rồi lấy mẫu tỷ lệ lớp nội bộ từng client theo phân phối $\text{Dir}_{10}(\alpha = 0.3)$.
+3. `classwise_dirichlet`: Chia từng lớp độc lập xuống 10 client theo $\text{Dir}_{10}(\alpha = 0.25)$, tạo đồng thời lệch phân phối nhãn và chênh lệch cỡ mẫu.
+4. `pathological_k2`: Khuyết lớp cứng, mỗi client chỉ nhận đúng `2 / 10` lớp xoay vòng đối xứng `(k, k+1) mod 10`.
+5. `majority_skew`: `70%` số client (`cid 0..6`) cùng dồn vào đúng một cặp 2 lớp đa số, `30%` số client còn lại (`cid 7..9`) giữ phân phối cân bằng đủ 10 lớp.
+6. `rare_class_isolated`: `20%` số client (`cid 0..1`) nắm độc quyền 2 lớp hiếm (`~1,000` mẫu train mỗi máy), `80%` số client còn lại chia đều 8 lớp phổ biến.
+7. `log_normal_quantity`: Phân phối nhãn bên trong từng client đều theo IID nhưng cỡ mẫu giữa các client lệch nặng theo phân phối Log-Normal ($\sigma = 0.85$).
+8. `coupled_qty_label`: Cỡ mẫu tuân theo luật lũy thừa nghịch đảo, trong đó client càng đông mẫu lại có tham số Dirichlet càng nhỏ ($\alpha$ quét từ `0.08` đến `2.0`), tạo tương quan nghịch giữa quy mô mẫu và độ cân bằng nhãn.
+9. `fds_embedding`: Gom cụm không giám sát (`K-Means` 6 cụm) trên không gian đặc trưng màu và bố cục ảnh rồi chia Dirichlet ($\alpha = 0.2$) các cụm về từng client để tạo lệch miền đặc trưng tự nhiên.
+10. `dirichlet_sinkhorn`: Khởi tạo ma trận Dirichlet ($\alpha = 0.2$) rồi chiếu lặp Sinkhorn-Knopp hai chiều để ép cỡ mẫu 10 client bằng nhau tuyệt đối và bảo toàn tổng mẫu từng lớp.
+11. `left_tail_overfit`: Từ nền `inner_dirichlet`, cắt `20%` số client đầu (`cid 0..1`) xuống chỉ còn `40` mẫu gốc (`32` mẫu train và `8` mẫu val) thuộc duy nhất 1 lớp nhằm mô phỏng hiện tượng quá khớp nhanh ở các silo đuôi trái cực nhỏ.
+
+### 1.2. Danh mục 5 phép biến đổi hậu phân hoạch (`TRANSFORM_LIST`)
+1. `identity`: Giữ nguyên điểm ảnh trên `[0, 1]` và nhãn gốc.
+2. `gaussian_noise_graded`: Cộng nhiễu trắng Gaussian có độ lệch chuẩn tăng bậc thang theo chỉ số client $\sigma_k = 0.16 \cdot \frac{k + 1}{K}$ rồi cắt biên về `[0, 1]`.
+3. `rotation_clusters`: Chia 10 client thành 4 cụm góc xoay hình học `0°, 90°, 180°, 270°` theo `cid % 4`.
+4. `brightness_contrast_shift`: Dịch tuyến tính độ sáng trong `[-0.125, +0.125]` và hệ số tương phản trong `[0.75, 1.25]` theo chỉ số client rồi cắt biên về `[0, 1]`.
+5. `heterogeneous_label_noise`: Trên `40%` số client đầu (`cid 0..3`), lật ngẫu nhiên `30%` nhãn sang các lớp khác để mô phỏng gán sai nhãn cục bộ; `60%` số client còn lại giữ nhãn sạch.
+
+*(Hình ảnh trực quan hóa phân bố lớp, cỡ mẫu của 11 cách chia và ảnh mẫu của các phép biến đổi được lưu sẵn trong thư mục `results/partition_visuals/`).*
+
+---
+
+## 2. Phương pháp thực nghiệm chạy hội tụ 12 thuật toán tổng hợp (`T1` đến `T6`)
+
+Trên mỗi mẫu trong 550 mẫu, cả **12 thuật toán tổng hợp mô hình** thuộc 6 nhóm không gian tín hiệu được chạy độc lập từ **cùng một bộ trọng số khởi tạo $w_0$** và **cùng một tập dữ liệu cục bộ trên 10 client**:
+
+| Chỉ số | Thuật toán | Nhóm cơ chế | Đặc điểm vận hành phía Client và Server |
+| :-: | :--- | :--- | :--- |
+| `1` | `FedDisco` | `T1` Phân phối nhãn | Client gửi cỡ mẫu $n_k$ và độ lệch nhãn $L_1$ $d_k$ (`moon_mu = 0.0` để đo thuần phép gộp server). |
+| `2` | `FedImp` | `T1` Phân phối nhãn | Client gửi cỡ mẫu $n_k$ và entropy Shannon chuẩn hóa $S_k$; server gộp theo $n_k \exp(S_k / \tau)$. |
+| `3` | `FedLA` | `T1` Phân phối nhãn | Client gửi vector đếm lớp $s_k$; server tính tổng tỷ phần đóng góp lớp $W(c_k)$. |
+| `4` | `FedGBE` | `T2` Hàm mất mát | Client đo độ bất đồng cận Hellinger-JSD $\eta_k$ trên mô hình đầu vòng; server gộp theo $1 / (\eta_k + \epsilon)$. |
+| `5` | `FedA2W` | `T2` Hàm mất mát | Client gửi `train_loss` cuối vòng $l_k$; server chọn neo Mean hoặc Median theo độ lệch skewness và phạt mũ hai đầu. |
+| `6` | `FedAAW` | `T3` Chuẩn gradient | Client đo bình phương chuẩn gradient toàn tập trước SGD $\|\nabla F_k\|_2^2$; server tích lũy $R_k^t$ và lấy Softmax. |
+| `7` | `FedAWARE` | `T4` Căn chỉnh cập nhật | Client chạy SGD thuần; server cập nhật động lượng độ dời và giải quy hoạch bậc hai Frank-Wolfe chuẩn nhỏ nhất. |
+| `8` | `FedAWA` | `T4` Căn chỉnh cập nhật | Client chạy SGD thuần; server tối ưu 20 bước Adam kết hợp điều chuẩn góc cosine trên khoảng cách vector cập nhật. |
+| `9` | `FedMGDA+` | `T4` Căn chỉnh cập nhật | Client chạy SGD thuần; server chuẩn hóa đơn vị pseudo-gradient và giải tối ưu đa mục tiêu Pareto bằng SLSQP. |
+| `10` | `RegSimAgg` | `T5` Đám mây tham số | Client chạy SGD thuần; server chọn cửa sổ trượt và gộp theo nghịch đảo khoảng cách $L_1$ tới tâm đám mây tham số. |
+| `11` | `FedCW` | `T5` Đám mây tham số | Client chạy SGD thuần; Vòng 1 gộp đều, từ Vòng 2 chọn nhóm client phân kỳ $L_2$ lớn và gộp có trọng số mũ. |
+| `12` | `ShapFed-WA` | `T6` Hình học lớp cuối | Client chạy SGD thuần; server tính tương đồng cosine từng hàng ma trận phân loại cuối, làm mượt EMA theo điểm Shapley. |
+
+### 2.1. Cấu hình huấn luyện chuẩn và tiêu chí hội tụ
+- **Kiến trúc mạng dùng chung:** `ResNet20` (`~0.27M` tham số, `common/models.py`).
+- **Huấn luyện cục bộ mỗi vòng:** `10 / 10` client tham gia (`fraction_train = 1.0`, riêng `RegSimAgg` lọc theo cửa sổ trượt của thuật toán gốc); mỗi client huấn luyện SGD `local_epochs = 3`, `batch_size = 256`, `momentum = 0.9`, `weight_decay = 5e-4`, tốc độ học giảm theo lịch cosine từ `base_lr = 0.05` về `min_lr = 0.001` trên khung `max_rounds = 30`.
+- **Thước đo độ chính xác và dừng sớm (`patience = 5`):** Cuối mỗi vòng giao tiếp $r$, mô hình toàn cục sau khi gộp được đánh giá đồng loạt trên tập `valloader` (20% dữ liệu giữ lại) của từng client để thu vector độ chính xác 10 chiều `client_accs` và trung bình cộng không trọng số `mean_acc` trên cả 10 client. Nếu `mean_acc` không tăng thêm quá `10^-6` sau `5` vòng liên tiếp, thuật toán dừng sớm; giá trị `mean_acc` đạt đỉnh tại `best_round` được ghi nhận làm độ chính xác hội tụ $A_m$ của thuật toán thứ $m$ trên mẫu đó.
+
+### 2.2. Ghép khớp hạt giống tuyệt đối giữa hai pha chạy GPU (`T1..T3` và `T4..T6`)
+Quá trình thu thập kết quả hội tụ trên GPU (NVIDIA A100, L4 và RTX PRO 6000 Blackwell G4) được chia làm hai pha khớp hạt giống:
+1. **Pha 1 (`experiments/run_prep_phase.py` -> `results/raw_runs/t123_sessions/session_1..5.jsonl`):** Với mỗi mẫu, hệ thống cố định `seed`, khởi tạo $w_0$, chạy Vòng 1 đúng một lần cho 10 client rồi rẽ nhánh chạy hội tụ cho 6 thuật toán `1..6` (`T1..T3`), thu được 550 bản ghi chứa `A_1..A_6`.
+2. **Pha 2 (`experiments/run_t456_phase.py` -> `results/raw_runs/all12_550.jsonl`):** Nạp lại đúng `seed` gốc của từng mẫu, tái lập chính xác cùng bộ trọng số khởi tạo $w_0$, cùng phép chia `trainloader`/`valloader` và cùng hạt giống SGD Vòng 1 `seed * 1000 + cid` để chạy tiếp 6 thuật toán `7..12` (`T4..T6`), thu được `A_7..A_12` trên đúng xuất phát điểm với `T1..T3`.
+
+### 2.3. Tối ưu kỹ thuật trên GPU đa tiến trình
+- Tập tensor ảnh của 10 client được nạp sẵn lên VRAM qua `FastTensorLoader`, dùng `SGD(..., foreach=True)` và tự động chọn độ chính xác hỗn hợp theo kiến trúc phần cứng (`bfloat16` trên Ampere/Ada/Blackwell `sm_80+`, `float16 + GradScaler` trên Turing `sm_75`).
+- Dịch vụ phần cứng `NVIDIA CUDA MPS` được tự động kích hoạt để nhiều tiến trình worker chia sẻ trực tiếp các cụm nhân tính toán SM trên một GPU lớn (lên tới 14 worker song song trên GPU G4 96 GB VRAM), đi kèm cơ chế checkpoint 2 tầng (`.pt` cho Vòng 1 và `.algos.json` sau từng thuật toán) chống mất tiến độ khi ngắt phiên.
+
+---
+
+## 3. Phương pháp trích xuất tín hiệu dữ liệu cục bộ riêng tư tại $t = 0$
+
+Kiểm toán định lượng ma trận tín hiệu Vòng 1 cũ `Y = [Y1..Y6]` trên 550 mẫu (chi tiết trong [docs/bao_cao_tin_hieu_rieng_tu_llm.md](./bao_cao_tin_hieu_rieng_tu_llm.md)) cho thấy: bảng đếm lớp `client_label_counts` và `Y3` (`FedLA`) làm lộ trực tiếp `587` ô ca hiếm đơn lẻ ($n_{k,c} = 1$) cùng `1,424` ô hiện diện hiếm ($1 \le n_{k,c} \le 4$); `Y4` (`FedGBE`) và `Y6` (`FedAAW`) tại Vòng 1 bị nhiễu khởi tạo ngẫu nhiên $w_0$ chi phối (`64.04%` phương sai của `Y4` là nhiễu hạt giống $w_0$); và toàn bộ 6 hàng `Y1..Y6` đều không phân biệt được 4 phép biến đổi miền ảnh ($F_{\text{4-img}} \le 0.0821$).
+
+Do đó, mô-đun `llm_selector/client_signals.py` và script `experiments/extract_client_signals_550.py` thay thế hoàn toàn ma trận `Y` cũ bằng bộ **15 tín hiệu dữ liệu cục bộ `X_signals` kích thước `[15 x 10]`** tính ngay tại thời điểm $t = 0$ (trước mọi vòng huấn luyện mô hình) trên đúng tập `tr_imgs` và `tr_lbls` của từng mẫu:
+
+- **Nhánh `1A` (Quy mô mẫu hiệu dụng & trùng lặp, không dùng nhãn):** `log_n_eff`, `r_dup` (dựa trên mã băm cảm nhận `MeanHash` `8x8`, độ nhạy $\Delta_1(n_{\text{eff}}) \le 2$).
+- **Nhánh `1B` (Hình dạng phân phối nhãn bất biến hoán vị & tương quan liên máy ẩn danh):** `S_entropy`, `HD_uniform`, `m_missing_tau5` (ngưỡng bảo vệ ca hiếm $n_{k,c} < 5$), `log_IR_capped`, và `label_peer_align` (tương đồng góc trung bình trên phép chiếu trực giao ngẫu nhiên Haar $\tilde{q}_k = Q(q_k - u)$ dùng khóa riêng giữa các client, độ nhạy $\Delta_2 = \sqrt{2}/n_k$, không lộ tên lớp lên server).
+- **Nhánh `1C` (Đặc trưng vật lý và hình học miền ảnh $P_k(X)$, không dùng nhãn):** `mu_luminance`, `sigma_contrast`, `r_clip_sat`, `r_hf_noise`, `edge_anisotropy` (đảo dấu khi ảnh xoay `90°/270°`), `vendi_diversity` (đa dạng phổ trị riêng Vendi trên 20 đặc trưng không gian-màu), và `feat_mmd_peer` (khoảng cách MMD liên máy từ phác thảo `2x2`-quadrant `DP-RFF` 32 chiều chuẩn đơn vị, độ nhạy chính xác $\Delta_2 = 2/n_k$).
+- **Nhánh `1D` (Độ nhất quán nhãn và đặc trưng $P_k(X, Y)$ tại $t = 0$):** `r_knn_disagree` (tỷ lệ bất đồng nhãn của $k = 5$ láng giềng gần nhất trên không gian đặc trưng chuẩn hóa, bất biến hoán vị tên lớp, phát hiện trực tiếp nhiễu lật nhãn).
+
+Toàn bộ 550 mẫu tín hiệu được trích xuất trực tiếp trên phiên Colab GPU G4 trong ~20 giây (không cần chạy lại vòng hội tụ mô hình) và xuất ra tệp `results/client_signals_550.jsonl`.
+
+---
+
+## 4. Tổ chức thư mục `results/` và đặc tả các tệp kết quả
+
+Toàn bộ dữ liệu sinh ra sau thực nghiệm đã được chuẩn hóa và gom về một thư mục duy nhất `results/`:
+
+```text
+results/
+├── client_signals_550.jsonl                 # Tín hiệu riêng tư t=0 của 550 mẫu (từ phiên chạy Colab G4)
+├── llm_ClientSignals_All12_550.jsonl        # Tệp tổng hợp cuối cùng: 15 tín hiệu client + độ chính xác 12 thuật toán (550 mẫu)
+├── llm_ClientSignals_All12_550_summary.json # Bảng xếp hạng 12 thuật toán, thống kê theo phân hoạch/biến đổi & kiểm toán toàn vẹn
+├── signal_validation_550.json               # Kết quả kiểm định bảo mật, bất biến hoán vị, ANOVA F và dự đoán A_mean
+├── raw_runs/                                # Dữ liệu log hội tụ gốc từ hai pha chạy GPU
+│   ├── t123_sessions/                       # session_1.jsonl .. session_5.jsonl (550 mẫu chuẩn của nhóm T1..T3)
+│   └── all12_550.jsonl                      # Kết quả chạy hội tụ nhóm T4..T6 (kèm đối chiếu 12 thuật toán) trên 550 mẫu
+└── partition_visuals/                       # Biểu đồ nhiệt và ảnh minh họa cho 11 cách chia & 5 phép biến đổi dữ liệu
+```
+
+### Đặc tả cấu trúc bản ghi trong tệp tổng hợp `results/llm_ClientSignals_All12_550.jsonl`
+Tệp gồm đúng **`550` dòng JSON**, sắp thứ tự tăng dần theo `combo_id` (`0..54`) rồi đến `seed` (`42..909`). Trong đó, `A_1..A_6` lấy từ 550 mẫu chuẩn của `results/raw_runs/t123_sessions/session_1..5.jsonl` (`544` mẫu đầu khớp sai số `0.0` với `all12_550.jsonl`, `6` mẫu `combo=54` `seed 404..909` cập nhật từ bản chạy chính thức của `session_5.jsonl`) và `A_7..A_12` lấy từ 550 mẫu của `results/raw_runs/all12_550.jsonl`. Tệp đã loại bỏ hoàn toàn `client_label_counts` và ma trận `Y` cũ (`nan_or_inf_count = 0`).
+
+Mỗi bản ghi chứa 22 trường:
+- **Nhóm định danh mẫu (8 trường):** `sample_key`, `combo_id`, `session_id`, `partition_name`, `transform_name`, `seed`, `num_clients` (`10`), `model_name` (`"resnet20"`).
+- **Nhóm đặc trưng dữ liệu riêng tư tại $t = 0$ (3 trường):**
+  - `signal_names`: danh sách 15 tên tín hiệu theo đúng thứ tự hàng.
+  - `X_signals`: ma trận số thực `[15 x 10]` ghi giá trị của 15 tín hiệu trên 10 client (làm tròn 6 chữ số thập phân).
+  - `X_summary`: từ điển `{signal_name: {"mean", "std", "min", "max"}}` tóm tắt phân bố ngang qua 10 client (làm tròn 4 chữ số thập phân).
+- **Nhóm kết quả hội tụ của 12 thuật toán (11 trường):**
+  - `algo_index_map`: ánh xạ `"1": "FedDisco"` đến `"12": "ShapFed-WA"`.
+  - `A_mean`: vector 12 số thực `[A_1, ..., A_12]` biểu thị độ chính xác kiểm định trung bình trên 10 client của từng thuật toán.
+  - `A_per_client`: ma trận `[12 x 10]` lưu độ chính xác riêng trên từng client của cả 12 thuật toán.
+  - `best_algo_id` (`1..12`), `best_algo_name`, `top3_algo_ids`, `top3_algo_names`, `algo_ranking_desc` (thứ tự 12 thuật toán từ cao xuống thấp), `best_algo_per_client` (thuật toán đạt đỉnh riêng tại từng client), `stopped_rounds` (vòng dừng sớm của 12 thuật toán), `best_rounds` (vòng đạt đỉnh của 12 thuật toán).
+
+---
+
+## 5. Mô tả và phân tích kết quả thực nghiệm trên 550 mẫu
+
+### 5.1. Bảng tổng kết hiệu năng hội tụ của 12 thuật toán (`T1` đến `T6`)
+Số liệu trích xuất trực tiếp từ `results/llm_ClientSignals_All12_550_summary.json` trên toàn bộ `550` mẫu:
+
+| ID | Thuật toán | Nhóm | `Mean Acc` trung bình (`± Std`) | Số lần thắng `Top-1` (`550` mẫu) | Số lần vào `Top-3` | Thứ hạng TB (`1..12`) | `Avg Regret` so với Oracle | Vòng đạt đỉnh / dừng sớm TB |
+| :-: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `1` | `FedDisco` | `T1` | `53.03% ± 16.64%` | `61` (`11.09%`) | `169` (`30.73%`) | `5.809` | `6.92%` | `17.66` / `21.32` |
+| `2` | `FedImp` | `T1` | `54.46% ± 16.50%` | `48` (`8.73%`) | `183` (`33.27%`) | `5.362` | `5.50%` | `17.67` / `21.42` |
+| `3` | `FedLA` | `T1` | `54.38% ± 16.48%` | `46` (`8.36%`) | `153` (`27.82%`) | `5.433` | `5.57%` | `17.47` / `21.15` |
+| `4` | `FedGBE` | `T2` | `52.37% ± 18.56%` | `37` (`6.73%`) | `129` (`23.45%`) | `6.282` | `7.59%` | `18.75` / `22.07` |
+| `5` | **`FedA2W`** | `T2` | **`55.50% ± 16.40%`** | `57` (`10.36%`) | `188` (`34.18%`) | **`5.029`** | **`4.45%`** | `19.74` / `23.03` |
+| `6` | `FedAAW` | `T3` | `54.99% ± 16.97%` | `82` (`14.91%`) | **`197` (`35.82%`)** | `5.075` | `4.96%` | `18.84` / `22.22` |
+| `7` | `FedAWARE` | `T4` | `31.09% ± 17.99%` | `9` (`1.64%`) | `32` (`5.82%`) | `10.031` | `28.86%` | `10.27` / `14.65` |
+| `8` | `FedAWA` | `T4` | `55.20% ± 16.31%` | `46` (`8.36%`) | `177` (`32.18%`) | `5.078` | `4.76%` | `18.01` / `21.63` |
+| `9` | `FedMGDA+` | `T4` | `35.51% ± 20.13%` | `6` (`1.09%`) | `21` (`3.82%`) | `10.476` | `24.44%` | `13.56` / `17.64` |
+| `10` | **`RegSimAgg`** | `T5` | `50.78% ± 19.72%` | **`90` (`16.36%`)** | `164` (`29.82%`) | `6.275` | `9.17%` | `16.14` / `20.20` |
+| `11` | `FedCW` | `T5` | `50.08% ± 18.10%` | `10` (`1.82%`) | `44` (`8.00%`) | `7.876` | `9.87%` | `13.53` / `18.09` |
+| `12` | `ShapFed-WA` | `T6` | `54.23% ± 16.79%` | `58` (`10.55%`) | `193` (`35.09%`) | `5.275` | `5.73%` | `19.16` / `22.62` |
+
+### 5.2. Các phát hiện chính từ tập kết quả 12 thuật toán
+1. **Không có một thuật toán đơn lẻ nào thống trị trên toàn lưới Non-IID:**
+   - Thuật toán đạt trung bình toàn cục cao nhất là `FedA2W` (`55.50%`, hạng trung bình `5.029`), nhưng chỉ thắng `Top-1` trên `57 / 550` mẫu (`10.36%`).
+   - Ngược lại, `RegSimAgg` dẫn đầu toàn bảng về số lần thắng `Top-1` (`90 / 550` mẫu, `16.36%`) nhờ lọc nhiễu đám mây tham số rất hiệu quả khi phân phối nhãn tương đối cân bằng, nhưng lại tụt mạnh trên các kịch bản khuyết lớp rời rạc khiến trung bình toàn cục chỉ đạt `50.78%`.
+   - Mức trần lý tưởng **Oracle trên cả 12 thuật toán** đạt **`59.95%`**, bỏ xa thuật toán cố định mạnh nhất `FedA2W` tới **`+4.45` điểm phần trăm** (và vượt mức chọn ngẫu nhiên đồng đều `50.14%` tới `+9.81` điểm phần trăm).
+2. **Đóng góp bổ trợ rõ rệt giữa nhóm tín hiệu client (`T1..T3`) và nhóm hình học tham số tại server (`T4..T6`):**
+   - Nhóm `T1..T3` thắng trên `330 / 550` mẫu (`60.00%`, trần Oracle riêng nhóm `T1..T3` là `59.16%`).
+   - Nhóm `T4..T6` vượt qua tất cả 6 thuật toán `T1..T3` trên **`219 / 550` mẫu (`39.82%`)** và hòa `1` mẫu (trần Oracle riêng nhóm `T4..T6` là `58.41%`).
+3. **Quy luật phân hóa thuật toán dẫn đầu theo đặc trưng dữ liệu:**
+   - *Khi nhãn cân bằng hoặc chỉ lệch cỡ mẫu / lệch cụm đặc trưng ảnh (`balanced_iid`, `log_normal_quantity`, `fds_embedding`):* `RegSimAgg` (`T5`) dẫn đầu tuyệt đối cả về độ chính xác trung bình (`67.15%`, `69.19%`, `68.46%`) lẫn số trận thắng Top-1 (`27/50`, `18/50`, `16/50`).
+   - *Khi đám đông client dồn chung lớp hoặc lệch kép cỡ mẫu-nhãn (`majority_skew`, `coupled_qty_label`) và dưới nhiễu ảnh Gaussian (`gaussian_noise_graded`):* `FedAAW` (`T3`) đạt hiệu quả cao nhất (`71.24%` trên `majority_skew`, `42.89%` trên `coupled_qty_label`, thắng Top-1 `22` lần trên `gaussian_noise_graded`).
+   - *Khi lệch nhãn Dirichlet liên tục (`inner_dirichlet`, `classwise_dirichlet`, `dirichlet_sinkhorn`):* `FedA2W` (`T2`) giữ trung bình ổn định nhất (`52.55%`, `60.15%`, `57.84%`), còn `ShapFed-WA` (`T6`) thắng Top-1 thường xuyên nhất trên các phân hoạch đẳng kích thước (`inner_dirichlet` và `dirichlet_sinkhorn`, mỗi phân hoạch thắng `11/50` lần).
+   - *Khi dịch độ sáng/tương phản (`brightness_contrast_shift`) hoặc có silo đuôi trái cực nhỏ (`left_tail_overfit`):* `FedAWA` (`T4`) vươn lên đứng số 1 về độ chính xác trung bình (`62.92%` và `52.75%`).
+   - *Khi lớp hiếm bị cô lập (`rare_class_isolated`):* `FedImp` (`57.43%`) và `FedDisco` (`23/50` trận thắng Top-1) chiếm ưu thế.
+   - *Khi khuyết cứng 8/10 lớp (`pathological_k2`):* `FedAWARE` (`T4`) đạt trung bình cao nhất (`25.96%`) nhờ giải bài toán chuẩn nhỏ nhất chống triệt tiêu hướng cập nhật giữa các cặp lớp rời nhau, dù thuật toán này suy giảm mạnh nếu cỡ mẫu giữa các máy chênh lệch lớn.
+   - *Khi xuất hiện 30% nhiễu lật nhãn cục bộ (`heterogeneous_label_noise`):* `RegSimAgg` (`32` lần thắng Top-1), `FedGBE` (`19` lần) và `FedA2W` (`17` lần, trung bình cao nhất `51.59%`) dẫn đầu nhờ cơ chế chặn các bản cập nhật hoặc hàm mất mát dị biệt từ các silo nhãn bẩn.
+
+### 5.3. Tóm tắt kết quả kiểm định bộ 15 tín hiệu riêng tư (`results/signal_validation_550.json`)
+- **Bảo mật & Bất biến hoán vị tên lớp:** Sai số tối đa qua `275` phép thử đổi tên lớp ngẫu nhiên bằng `0.0` tuyệt đối; che chắn `100%` (`1,424 / 1,424`) ô hiện diện hiếm `1..4`.
+- **Phân tách cấu trúc Non-IID (Leave-One-Seed-Out 10-Fold trên 550 mẫu):** Bộ 15 tín hiệu `X_signals` nhận diện chính xác **`99.64%`** trên 11 cách chia, **`100.00%`** trên 4 biến đổi miền ảnh, **`99.64%`** trên 5 phép biến đổi, và **`99.45%`** (`547 / 550` mẫu) khi định danh đồng thời cả 55 tổ hợp (so với `42.91%` của ma trận Vòng 1 `Y_t123` cũ).
+- **Khả năng dự báo vector độ chính xác 12 thuật toán `A_mean`:** Ngay tại $t = 0$ chưa qua huấn luyện mạng, `X_signals` giải thích được **`82.68%` phương sai độ chính xác hội tụ của cả 12 thuật toán** ($R^2 = 0.8268$, và đạt `RidgeCV R^2 = 0.7266` trong bài kiểm tra khái quát sang các tổ hợp chưa từng gặp `Unseen-Combo 5-Fold`), xác nhận bộ dữ liệu tổng hợp trong `results/llm_ClientSignals_All12_550.jsonl` đã sẵn sàng và đầy đủ thông tin cho các giai đoạn nghiên cứu bộ chọn thuật toán tiếp theo.

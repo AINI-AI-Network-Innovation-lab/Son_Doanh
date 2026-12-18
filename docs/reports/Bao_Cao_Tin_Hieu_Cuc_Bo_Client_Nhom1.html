@@ -410,7 +410,7 @@
   <header class="report-header">
     <span class="kicker">Báo cáo kiểm toán &amp; đặc tả tín hiệu dữ liệu · Nhóm I (t = 0, Model-Free, 550 mẫu CIFAR-10)</span>
     <h1>Kiểm Toán Ma Trận Y Cũ &amp; Thiết Kế Bộ 15 Tín Hiệu Cục Bộ Bảo Đảm Riêng Tư Cho Bộ Chọn Thuật Toán FL Bằng LLM</h1>
-    <p class="subtitle">Đánh giá định lượng rủi ro lộ phân phối nhãn và nhiễu khởi tạo ngẫu nhiên của ma trận Vòng 1 cũ <code>Y = [Y1..Y6]</code> trên toàn bộ <strong>550 mẫu thực nghiệm</strong> (<code>55</code> tổ hợp Non-IID &times; <code>10</code> seed gốc <code>[42..909]</code>, hợp nhất chuẩn từ <code>550 / 550</code> dòng <code>T123-json/session_1..5.jsonl</code> và <code>550 / 550</code> dòng <code>all12_550.jsonl</code>), đồng thời chuẩn hóa bộ <strong>15 tín hiệu dữ liệu cục bộ <code>X_signals</code></strong> tính ngay tại <code>t = 0</code> để dự đoán thuật toán tối ưu trong không gian đủ <strong>12 thuật toán (<code>T1..T6</code>)</strong>.</p>
+    <p class="subtitle">Đánh giá định lượng rủi ro lộ phân phối nhãn và nhiễu khởi tạo ngẫu nhiên của ma trận Vòng 1 cũ <code>Y = [Y1..Y6]</code> trên toàn bộ <strong>550 mẫu thực nghiệm</strong> (<code>55</code> tổ hợp Non-IID &times; <code>10</code> seed gốc <code>[42..909]</code>, hợp nhất chuẩn từ <code>550 / 550</code> dòng <code>results/raw_runs/t123_sessions/session_1..5.jsonl</code> và <code>550 / 550</code> dòng <code>all12_550.jsonl</code>), đồng thời chuẩn hóa bộ <strong>15 tín hiệu dữ liệu cục bộ <code>X_signals</code></strong> tính ngay tại <code>t = 0</code> để dự đoán thuật toán tối ưu trong không gian đủ <strong>12 thuật toán (<code>T1..T6</code>)</strong>.</p>
   </header>
 
   <div class="verdict-banner">
@@ -442,7 +442,7 @@
   <!-- ==================== PHẦN 1 ==================== -->
   <section id="phan-1">
     <h2>Phần 1. Kiểm toán ma trận Y cũ (Y1..Y6) &amp; Kiến trúc tách bạch cho LLM</h2>
-    <p>Để LLM chọn đúng thuật toán gộp trước khi chạy huấn luyện liên kết, bộ đặc trưng đầu vào phải phản ánh trung thực cấu trúc dữ liệu cục bộ <code>D_k = {(x_i, y_i)}</code> mà không vi phạm nguyên tắc bảo mật của Học Liên Kết. Phép kiểm toán định lượng trên toàn bộ <strong>550 mẫu</strong> trong <code>result/signal_validation_550.json</code> chỉ rõ lý do loại bỏ hoặc kế thừa từng thành phần của ma trận Vòng 1 cũ:</p>
+    <p>Để LLM chọn đúng thuật toán gộp trước khi chạy huấn luyện liên kết, bộ đặc trưng đầu vào phải phản ánh trung thực cấu trúc dữ liệu cục bộ <code>D_k = {(x_i, y_i)}</code> mà không vi phạm nguyên tắc bảo mật của Học Liên Kết. Phép kiểm toán định lượng trên toàn bộ <strong>550 mẫu</strong> trong <code>results/signal_validation_550.json</code> chỉ rõ lý do loại bỏ hoặc kế thừa từng thành phần của ma trận Vòng 1 cũ:</p>
 
     <div class="table-wrap">
       <table>
@@ -843,7 +843,7 @@
   <!-- ==================== PHẦN 3 ==================== -->
   <section id="phan-3">
     <h2>Phần 3. Bảng Đặc Tả Kỹ Thuật 15 Tín Hiệu, Độ Nhạy DP &amp; Thống Kê ANOVA 550 Mẫu</h2>
-    <p>Bảng dưới đây khớp chính xác 100% với thứ tự chỉ mục <code>0..14</code> của <code>CLIENT_SIGNAL_SPECS</code> trong <code>llm_selector/client_signals.py</code> và số liệu thực nghiệm trong <code>result/signal_validation_550.json</code>:</p>
+    <p>Bảng dưới đây khớp chính xác 100% với thứ tự chỉ mục <code>0..14</code> của <code>CLIENT_SIGNAL_SPECS</code> trong <code>llm_selector/client_signals.py</code> và số liệu thực nghiệm trong <code>results/signal_validation_550.json</code>:</p>
 
     <div class="table-wrap">
       <table>
@@ -1184,7 +1184,7 @@
     </div>
 
     <h3 class="sub-h3">Bảng Xếp Hạng Hiệu Năng Hội Tụ Của Cả 12 Thuật Toán (T1..T6) Trên Toàn Bộ 550 Mẫu</h3>
-    <p>Số liệu tổng hợp từ <code>result/llm_ClientSignals_All12_550_summary.json</code> (trần lý tưởng <strong>Oracle 12 thuật toán đạt <code>59.95%</code></strong>, vượt <strong><code>+4.45</code> điểm phần trăm</strong> so với thuật toán cố định tốt nhất <code>#5 FedA2W</code>):</p>
+    <p>Số liệu tổng hợp từ <code>results/llm_ClientSignals_All12_550_summary.json</code> (trần lý tưởng <strong>Oracle 12 thuật toán đạt <code>59.95%</code></strong>, vượt <strong><code>+4.45</code> điểm phần trăm</strong> so với thuật toán cố định tốt nhất <code>#5 FedA2W</code>):</p>
 
     <div class="table-wrap">
       <table>
@@ -1339,9 +1339,9 @@
     </div>
 
     <div class="mini-box priv-box" style="margin-bottom:14px;">
-      <strong>Cấu trúc tệp dữ liệu hợp nhất <code>result/llm_ClientSignals_All12_550.jsonl</code> (550 / 550 dòng sạch, 22 trường mỗi dòng):</strong>
+      <strong>Cấu trúc tệp dữ liệu hợp nhất <code>results/llm_ClientSignals_All12_550.jsonl</code> (550 / 550 dòng sạch, 22 trường mỗi dòng):</strong>
       <ul>
-        <li><strong>Nguồn hợp nhất chuẩn:</strong> <code>A_1..A_6</code> từ <code>550 / 550</code> dòng hoàn chỉnh của <code>T123-json/session_1..5.jsonl</code> (khớp sai số <code>0.0</code> trên <code>544</code> dòng đối chiếu và cập nhật <code>6</code> dòng chính thức <code>combo=54, seed 404..909</code> từ <code>session_5.jsonl</code>); <code>A_7..A_12</code> từ <code>550 / 550</code> dòng của <code>all12_550.jsonl</code>.</li>
+        <li><strong>Nguồn hợp nhất chuẩn:</strong> <code>A_1..A_6</code> từ <code>550 / 550</code> dòng hoàn chỉnh của <code>results/raw_runs/t123_sessions/session_1..5.jsonl</code> (khớp sai số <code>0.0</code> trên <code>544</code> dòng đối chiếu và cập nhật <code>6</code> dòng chính thức <code>combo=54, seed 404..909</code> từ <code>session_5.jsonl</code>); <code>A_7..A_12</code> từ <code>550 / 550</code> dòng của <code>all12_550.jsonl</code>.</li>
         <li><strong>Kiểm tra vệ sinh bảo mật:</strong> <code>nan_or_inf_count = 0</code>, <code>client_label_counts_present_count = 0</code>, <code>legacy_Y_t123_present_count = 0</code>.</li>
         <li><strong>22 trường chuẩn:</strong> <code>sample_key, combo_id, session_id, partition_name, transform_name, seed, num_clients, model_name</code> | <code>signal_names</code> (len 15), <code>X_signals</code> (<code>[15 x 10]</code>), <code>X_summary</code> (<code>{mean, std, min, max}</code>) | <code>algo_index_map, A_mean</code> (len 12), <code>A_per_client</code> (<code>[12 x 10]</code>), <code>best_algo_id, best_algo_name, top3_algo_ids, top3_algo_names, algo_ranking_desc, best_algo_per_client, stopped_rounds, best_rounds</code>.</li>
       </ul>

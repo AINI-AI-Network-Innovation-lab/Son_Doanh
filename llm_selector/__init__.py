@@ -1,4 +1,4 @@
-"""LLM-guided FL Aggregation Selector package (Preparation Phase & Prompt Phase)."""
+"""FL Signal-Space Experimental Suite (12-Algorithm Convergence, Privacy-Safe t=0 Signals & Dataset Merger)."""
 
 from llm_selector.algo_catalog import (
     ALGO_BY_ID,
@@ -24,17 +24,11 @@ from llm_selector.client_signals import (
 )
 from llm_selector.merger import load_jsonl_samples, merge_session_files
 from llm_selector.prep_runner import generate_prep_sample, run_prep_grid
-from llm_selector.prompt_builder import (
-    build_context_payload,
-    build_prompt_bundle,
-    build_system_prompt,
-    format_example_ya,
-    parse_and_validate_llm_choice,
-)
 from llm_selector.signal_extractor import (
     build_combo_client_data,
     run_round1_and_extract_signals,
 )
+from llm_selector.t456_runner import generate_t456_or_all12_sample, run_t456_grid
 
 __all__ = [
     "ALGO_BY_ID",
@@ -50,20 +44,17 @@ __all__ = [
     "T456_CATALOG",
     "build_55_combos",
     "build_combo_client_data",
-    "build_context_payload",
-    "build_prompt_bundle",
-    "build_system_prompt",
     "extract_client_signals_from_splits",
     "extract_sample_client_signals",
-    "format_example_ya",
     "generate_prep_sample",
+    "generate_t456_or_all12_sample",
     "get_algo_index_map",
     "get_signal_catalog_dicts",
     "instantiate_strategy",
     "load_jsonl_samples",
     "merge_session_files",
-    "parse_and_validate_llm_choice",
     "run_prep_grid",
     "run_round1_and_extract_signals",
+    "run_t456_grid",
     "summarize_client_signals",
 ]
