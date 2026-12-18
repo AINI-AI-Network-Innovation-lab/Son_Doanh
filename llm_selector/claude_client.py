@@ -1,4 +1,4 @@
-"""Anthropic Claude API client (& unified Claude/Gemini factory) for 12-Algorithm (`T1..T6`) FL Selection.
+"""Anthropic Claude API client for Privacy-Safe Client-Signal -> 12-Algorithm (`T1..T6`) FL Selection.
 
 Features:
   - Safe credential resolution (`resolve_claude_api_key`, `has_claude_api_key`) across:
@@ -19,6 +19,7 @@ Features:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import pathlib
@@ -29,13 +30,6 @@ from typing import Any
 import httpx
 
 from llm_selector.algo_catalog import ALL12_CATALOG, REPO_ROOT, AlgoEntry
-from llm_selector.gemini_client import (
-    DEFAULT_GEMINI_MODEL,
-    GeminiAlgoSelector,
-    GeminiResponseCache,
-    compute_request_cache_key,
-    has_gemini_api_key,
-)
 from llm_selector.prompt_builder import (
     build_client_signals_prompt_bundle,
     parse_and_validate_llm_choice,
@@ -55,6 +49,71 @@ class ClaudeAPIError(RuntimeError):
     def __init__(self, message: str, status_code: int | None = None) -> None:
         super().__init__(message)
         self.status_code = status_code
+
+
+def compute_request_cache_key(
+    *,
+    model: str,
+    system_prompt: str,
+    context_json_str: str,
+    temperature: float,
+    include_predicted_scores: bool,
+    thinking_budget: int | None = None,
+) -> str:
+    """Compute deterministic SHA-256 key over model, generation config, system prompt, and query context."""
+    canonical = json.dumps(
+        {
+            "model": str(model).strip(),
+            "temperature": round(float(temperature), 4),
+            "include_predicted_scores": bool(include_predicted_scores),
+            "thinking_budget": thinking_budget,
+            "system_prompt": system_prompt,
+            "context_json_str": context_json_str,
+        },
+        ensure_ascii=False,
+        sort_keys=True,
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+class ClaudeResponseCache:
+    """Append-only JSONL disk cache mapping `cache_key` -> validated Claude choice & usage metadata."""
+
+    def __init__(self, cache_path: str | pathlib.Path | None = DEFAULT_CLAUDE_CACHE_PATH) -> None:
+        self.path = pathlib.Path(cache_path) if cache_path is not None else None
+        self._records: dict[str, dict[str, Any]] = {}
+        self._loaded = False
+
+    def _ensure_loaded(self) -> None:
+        if self._loaded:
+            return
+        self._loaded = True
+        if self.path is None or not self.path.is_file():
+            return
+        for line in self.path.read_text(encoding="utf-8", errors="ignore").splitlines():
+            s = line.strip()
+            if not s:
+                continue
+            try:
+                obj = json.loads(s)
+            except json.JSONDecodeError:
+                continue
+            ck = obj.get("cache_key")
+            if isinstance(ck, str) and ck:
+                self._records[ck] = obj
+
+    def get(self, cache_key: str) -> dict[str, Any] | None:
+        self._ensure_loaded()
+        return self._records.get(cache_key)
+
+    def put(self, cache_key: str, entry: dict[str, Any]) -> None:
+        self._ensure_loaded()
+        record = {"cache_key": cache_key, **entry}
+        self._records[cache_key] = record
+        if self.path is not None:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with self.path.open("a", encoding="utf-8") as f:
+                f.write(json.dumps(record, ensure_ascii=False) + "\n")
 
 
 def _read_claude_key_from_dotenv(dotenv_path: pathlib.Path) -> tuple[str | None, str | None]:
@@ -223,7 +282,6 @@ def build_claude_messages_payload(
         tb = int(thinking_budget)
         payload["max_tokens"] = max(int(max_tokens) + tb, tb + 512)
         payload["thinking"] = {"type": "enabled", "budget_tokens": tb}
-        # Anthropic requires temperature=1 and tool_choice='auto' when extended thinking is active
         payload["temperature"] = 1.0
         payload["tool_choice"] = {"type": "auto"}
     else:
@@ -250,7 +308,6 @@ def extract_json_from_claude_response(resp_json: dict[str, Any]) -> str:
             if isinstance(tool_input, dict):
                 return json.dumps(tool_input, ensure_ascii=False)
 
-    # Fallback: check non-thinking text blocks if tool_choice='auto' emitted raw JSON text
     text_blocks = [
         str(b.get("text", "")).strip()
         for b in content
@@ -273,8 +330,6 @@ def extract_json_from_claude_response(resp_json: dict[str, Any]) -> str:
 
 class ClaudeAlgoSelector:
     """Anthropic Claude API client that selects the best of 12 (`T1..T6`) FL algorithms from `X_signals`."""
-
-    provider_name: str = "claude"
 
     def __init__(
         self,
@@ -303,7 +358,7 @@ class ClaudeAlgoSelector:
         self.include_predicted_scores = bool(include_predicted_scores)
         self.enable_prompt_caching = bool(enable_prompt_caching)
         self.use_cache = bool(use_cache)
-        self.cache = GeminiResponseCache(cache_path if use_cache else None)
+        self.cache = ClaudeResponseCache(cache_path if use_cache else None)
         self.max_retries = max(0, int(max_retries))
         self.retry_base_delay_sec = max(0.05, float(retry_base_delay_sec))
         self.min_interval_sec = max(0.0, float(min_interval_sec))
@@ -366,7 +421,6 @@ class ClaudeAlgoSelector:
                 )
                 return {
                     **validated,
-                    "provider": "claude",
                     "model": cached.get("model", self.model),
                     "cached": True,
                     "latency_sec": 0.0,
@@ -418,7 +472,6 @@ class ClaudeAlgoSelector:
 
                 latency = round(time.perf_counter() - t0, 4)
 
-                # Auto-discover active model once if the requested alias was retired/not_found (HTTP 404)
                 if resp.status_code == 404 and not self._auto_resolved_model:
                     self._auto_resolved_model = True
                     discovered = self._discover_active_claude_model(client, headers)
@@ -429,7 +482,6 @@ class ClaudeAlgoSelector:
                         self.model = discovered
                         continue
 
-                # Retry on rate-limit (429), Anthropic overloaded (529), or transient 5xx
                 if resp.status_code in (429, 500, 502, 503, 504, 529):
                     last_err = ClaudeAPIError(
                         f"Claude HTTP {resp.status_code}: {resp.text[:300]}",
@@ -492,7 +544,6 @@ class ClaudeAlgoSelector:
                         thinking_budget=self.thinking_budget,
                     )
                     cache_record: dict[str, Any] = {
-                        "provider": "claude",
                         "model": self.model,
                         "choice": validated,
                         "raw_text": raw_text,
@@ -505,7 +556,6 @@ class ClaudeAlgoSelector:
 
                 return {
                     **validated,
-                    "provider": "claude",
                     "model": self.model,
                     "cached": False,
                     "latency_sec": latency,
@@ -555,91 +605,3 @@ class ClaudeAlgoSelector:
         res["num_reference_examples"] = len(selected_refs)
         res["retrieval_mode"] = retrieval_mode
         return res
-
-
-def resolve_llm_provider_and_model(
-    provider: str = "auto",
-    model: str | None = None,
-) -> tuple[str, str]:
-    """Resolve `('claude' | 'gemini', canonical_model_id)` from explicit args or available API keys."""
-    prov = str(provider or "auto").strip().lower()
-    if prov in ("anthropic", "claude"):
-        eff_prov = "claude"
-    elif prov in ("google", "gemini"):
-        eff_prov = "gemini"
-    elif prov == "auto":
-        if model and str(model).strip().lower().startswith("claude"):
-            eff_prov = "claude"
-        elif model and str(model).strip().lower().startswith(("gemini", "models/gemini")):
-            eff_prov = "gemini"
-        else:
-            claude_ok, _ = has_claude_api_key()
-            gemini_ok, _ = has_gemini_api_key()
-            if claude_ok or not gemini_ok:
-                eff_prov = "claude"
-            else:
-                eff_prov = "gemini"
-    else:
-        raise ValueError(f"Unsupported LLM provider '{provider}'; choose 'auto', 'claude', or 'gemini'")
-
-    if model and str(model).strip():
-        m_str = str(model).strip()
-        # Guard against passing default gemini model name when provider was switched to claude (or vice versa)
-        if eff_prov == "claude" and m_str.lower().startswith(("gemini", "models/gemini")):
-            eff_model = DEFAULT_CLAUDE_MODEL
-        elif eff_prov == "gemini" and m_str.lower().startswith("claude"):
-            eff_model = DEFAULT_GEMINI_MODEL
-        else:
-            eff_model = m_str
-    else:
-        eff_model = DEFAULT_CLAUDE_MODEL if eff_prov == "claude" else DEFAULT_GEMINI_MODEL
-
-    return eff_prov, eff_model
-
-
-def create_llm_selector(
-    *,
-    provider: str = "claude",
-    model: str | None = None,
-    api_key: str | None = None,
-    entries: list[AlgoEntry] | None = None,
-    temperature: float = 0.0,
-    thinking_budget: int | None = None,
-    include_predicted_scores: bool = False,
-    use_cache: bool = True,
-    cache_path: str | pathlib.Path | None = None,
-    min_interval_sec: float = 0.0,
-    http_transport: httpx.BaseTransport | None = None,
-) -> ClaudeAlgoSelector | GeminiAlgoSelector:
-    """Instantiate `ClaudeAlgoSelector` (default) or `GeminiAlgoSelector` seamlessly."""
-    eff_prov, eff_model = resolve_llm_provider_and_model(provider=provider, model=model)
-    if eff_prov == "claude":
-        eff_cache = (
-            cache_path
-            if cache_path is not None
-            else DEFAULT_CLAUDE_CACHE_PATH
-        )
-        return ClaudeAlgoSelector(
-            model=eff_model,
-            api_key=api_key,
-            entries=entries,
-            temperature=temperature,
-            thinking_budget=thinking_budget,
-            include_predicted_scores=include_predicted_scores,
-            use_cache=use_cache,
-            cache_path=eff_cache,
-            min_interval_sec=min_interval_sec,
-            http_transport=http_transport,
-        )
-    return GeminiAlgoSelector(
-        model=eff_model,
-        api_key=api_key,
-        entries=entries,
-        temperature=temperature,
-        thinking_budget=thinking_budget,
-        include_predicted_scores=include_predicted_scores,
-        use_cache=use_cache,
-        cache_path=cache_path if cache_path is not None else (REPO_ROOT / "experiments" / "result" / "gemini_api_cache.jsonl"),
-        min_interval_sec=min_interval_sec,
-        http_transport=http_transport,
-    )

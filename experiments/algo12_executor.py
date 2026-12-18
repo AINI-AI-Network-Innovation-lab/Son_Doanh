@@ -1,4 +1,4 @@
-"""Unified 12-Algorithm (`T1..T6`) + Baselines (`FedAvg`, `MOON`) Flower Executor & Gemini Router.
+"""Unified 12-Algorithm (`T1..T6`) + Baselines (`FedAvg`, `MOON`) Flower Executor & Claude Router.
 
 Supports both **CIFAR-10 (`num_classes=10`)** and **CIFAR-100 (`num_classes=100`)** across all
 shared backbones (`simplecnn`, `resnet20`, `resnet18`, `splitcnn`, `contrastivecnn`):
@@ -9,7 +9,7 @@ shared backbones (`simplecnn`, `resnet20`, `resnet18`, `splitcnn`, `contrastivec
   - T4_Update_Gradient_Alignment: 7. FedAWARE, 8. FedAWA, 9. FedMGDA+
   - T5_Parameter_Cloud         : 10. RegSimAgg, 11. FedCW
   - T6_Last_Layer_Geometry     : 12. ShapFed-WA
-  - LLM Meta-Selector          : `GeminiSelector` (`DynamicGeminiStrategyRouter`)
+  - Claude Meta-Selector       : `ClaudeSelector` (`DynamicClaudeStrategyRouter`)
 """
 
 from __future__ import annotations
@@ -60,13 +60,8 @@ from llm_selector.client_signals import (
     SIGNAL_NAMES,
     extract_client_signals_from_splits,
 )
-from llm_selector.claude_client import (
-    DEFAULT_CLAUDE_MODEL,
-    ClaudeAlgoSelector,
-    create_llm_selector,
-)
+from llm_selector.claude_client import DEFAULT_CLAUDE_MODEL, ClaudeAlgoSelector
 from llm_selector.fast_ops import fast_jsd_bound_disagreement
-from llm_selector.gemini_client import DEFAULT_GEMINI_MODEL, GeminiAlgoSelector
 from llm_selector.merger import load_jsonl_samples
 from llm_selector.prompt_builder import resolve_default_dataset_path
 
@@ -691,22 +686,20 @@ def extract_live_client_signals_for_run(
 
 
 # ---------------------------------------------------------------------------
-# Dynamic / Static Gemini Strategy Router Across All 12 (`T1..T6`) Strategies
+# Dynamic / Static Claude Strategy Router Across All 12 (`T1..T6`) Strategies
 # ---------------------------------------------------------------------------
 
 
-class DynamicGeminiStrategyRouter:
-    """Maintains all 12 (`T1..T6`) strategy instances and routes each FL round to Claude/Gemini's selection."""
+class DynamicClaudeStrategyRouter:
+    """Maintains all 12 (`T1..T6`) strategy instances and routes each FL round to Claude's selection."""
 
     def __init__(
         self,
         *,
         base_run_cfg: dict[str, Any],
         model_cls: Any,
-        selector: ClaudeAlgoSelector | GeminiAlgoSelector | None = None,
-        llm_provider: str = "claude",
-        llm_model: str | None = None,
-        gemini_model: str = DEFAULT_GEMINI_MODEL,
+        selector: ClaudeAlgoSelector | None = None,
+        claude_model: str = DEFAULT_CLAUDE_MODEL,
         dataset_path: str | pathlib.Path | None = None,
         retrieval_mode: str = "knn",
         top_k_examples: int = 60,
@@ -723,13 +716,7 @@ class DynamicGeminiStrategyRouter:
     ) -> None:
         self.base_run_cfg = dict(base_run_cfg)
         self.model_cls = model_cls
-        eff_model = llm_model if llm_model is not None else (
-            DEFAULT_CLAUDE_MODEL if str(llm_provider).lower() in ("claude", "anthropic") else gemini_model
-        )
-        self.selector = selector or create_llm_selector(
-            provider=llm_provider,
-            model=eff_model,
-        )
+        self.selector = selector or ClaudeAlgoSelector(model=claude_model)
         resolved_ds = resolve_default_dataset_path(dataset_path)
         self.reference_examples = (
             load_jsonl_samples([resolved_ds]) if resolved_ds.is_file() else []
@@ -855,7 +842,7 @@ class DynamicGeminiStrategyRouter:
         node_states: dict[int, RecordDict],
         task_identity_cls: Any,
     ) -> tuple[ArrayRecord, MetricRecord | None, dict[str, Any]]:
-        """Select optimal algorithm `a_t* in 1..12` via Gemini and execute round `server_round`."""
+        """Select optimal algorithm `a_t* in 1..12` via Claude API and execute round `server_round`."""
         decision = self._decide_for_round(server_round)
         algo_id = int(decision["selected_algo_id"])
         strategy = self.strategies[algo_id]
@@ -900,6 +887,3 @@ class DynamicGeminiStrategyRouter:
         self._sync_passive_state_after_round(pre_round_sd, replies, agg_arrays)
         self.selection_history.append(decision)
         return agg_arrays, agg_metrics, decision
-
-
-DynamicLLMStrategyRouter = DynamicGeminiStrategyRouter

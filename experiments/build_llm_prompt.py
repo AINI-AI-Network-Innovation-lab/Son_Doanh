@@ -1,4 +1,4 @@
-"""CLI for Prompt Phase: builds 12-Algorithm (`T1..T6`) System Prompt, Context JSON & optional Gemini API call.
+"""CLI for Prompt Phase: builds 12-Algorithm (`T1..T6`) System Prompt, Context JSON & optional Claude API call.
 
 Supports:
   - Default dataset auto-discovery via `resolve_default_dataset_path()`:
@@ -7,8 +7,8 @@ Supports:
       3. `/content/drive/MyDrive/FL_Prep_All12_550/llm_ClientSignals_All12_550.jsonl` (Google Colab Drive)
   - Reference example retrieval (`--retrieval-mode {all,knn,stratified}`, `--top-k-examples`) with strict
     zero-leakage holdout (`--holdout-level {sample,combo}`) when `--query-sample-key` is used.
-  - Direct Gemini API execution (`--call-gemini`, `--gemini-model gemini-2.5-flash`) with Structured JSON
-    Output validation across all 12 `T1..T6` algorithms (`1..12`).
+  - Direct Anthropic Claude API execution (`--call-claude`, `--claude-model claude-sonnet-4-6`) with Tool-Use
+    Structured Output validation across all 12 `T1..T6` algorithms (`1..12`).
 """
 
 from __future__ import annotations
@@ -33,8 +33,7 @@ if "--offline" in sys.argv:
 from common.dynamic_data import PARTITION_REGISTRY, SUPPORTED_DATASETS, TRANSFORM_REGISTRY
 from experiments.extract_client_signals_550 import invoke_client_signal_extractor
 from llm_selector.algo_catalog import ALL12_CATALOG
-from llm_selector.claude_client import DEFAULT_CLAUDE_MODEL, create_llm_selector
-from llm_selector.gemini_client import DEFAULT_GEMINI_MODEL
+from llm_selector.claude_client import DEFAULT_CLAUDE_MODEL, ClaudeAlgoSelector
 from llm_selector.merger import load_jsonl_samples, merge_session_files
 from llm_selector.prompt_builder import (
     build_client_signals_prompt_bundle,
@@ -47,7 +46,7 @@ from llm_selector.prompt_builder import (
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Build Privacy-Safe Client-Signal -> 12-Algorithm System Prompt + Context JSON (+ Gemini API)"
+        description="Build Privacy-Safe Client-Signal -> 12-Algorithm System Prompt + Context JSON (+ Claude API)"
     )
     parser.add_argument(
         "--dataset",
@@ -160,53 +159,32 @@ def parse_args() -> argparse.Namespace:
         help="Optional raw LLM JSON string to validate against 12-algorithm Output Schema",
     )
     parser.add_argument(
-        "--provider",
-        choices=["claude", "anthropic", "gemini", "auto"],
-        default="claude",
-        help="LLM API provider when calling live API (default: claude)",
-    )
-    parser.add_argument(
         "--call-claude",
-        "--call-llm",
-        dest="call_claude",
         action="store_true",
-        help="Send the built prompt bundle directly to Anthropic Claude API (or --provider) and validate choice",
+        help="Send the built prompt bundle directly to Anthropic Claude API and validate the selected T1..T6 algorithm",
     )
     parser.add_argument(
-        "--call-gemini",
-        action="store_true",
-        help="Send the built prompt bundle to Google Gemini API (sets provider=gemini if --provider not explicit)",
-    )
-    parser.add_argument(
-        "--llm-model",
         "--claude-model",
-        dest="llm_model",
         type=str,
-        default=None,
-        help=f"Model ID (default: {DEFAULT_CLAUDE_MODEL} for Claude, {DEFAULT_GEMINI_MODEL} for Gemini)",
-    )
-    parser.add_argument(
-        "--gemini-model",
-        type=str,
-        default=DEFAULT_GEMINI_MODEL,
-        help=f"Legacy Gemini model flag (default: {DEFAULT_GEMINI_MODEL})",
+        default=DEFAULT_CLAUDE_MODEL,
+        help=f"Claude model ID when --call-claude is enabled (default: {DEFAULT_CLAUDE_MODEL})",
     )
     parser.add_argument(
         "--temperature",
         type=float,
         default=0.0,
-        help="Gemini sampling temperature (default: 0.0 for deterministic selection)",
+        help="Claude sampling temperature (default: 0.0 for deterministic selection)",
     )
     parser.add_argument(
         "--thinking-budget",
         type=int,
         default=None,
-        help="Optional Gemini 2.5 thinking token budget (e.g., 0 for fastest response, 512 for light reasoning)",
+        help="Optional Claude extended thinking token budget (>= 1024 when enabled)",
     )
     parser.add_argument(
         "--no-cache",
         action="store_true",
-        help="Bypass Gemini JSONL response disk cache",
+        help="Bypass Claude JSONL response disk cache",
     )
     parser.add_argument("--offline", action="store_true", help="Offline HuggingFace cache mode")
     return parser.parse_args()
@@ -353,12 +331,9 @@ def main() -> None:
         f"(system_prompt={len(bundle['system_prompt']):,} chars, examples={len(examples)}) -> {out_dir}"
     )
 
-    if args.call_claude or args.call_gemini:
-        prov = "gemini" if (args.call_gemini and not args.call_claude) else args.provider
-        req_model = args.llm_model if args.llm_model else (args.gemini_model if prov == "gemini" else None)
-        selector = create_llm_selector(
-            provider=prov,
-            model=req_model,
+    if args.call_claude:
+        selector = ClaudeAlgoSelector(
+            model=args.claude_model,
             entries=ALL12_CATALOG,
             temperature=args.temperature,
             thinking_budget=args.thinking_budget,
@@ -369,9 +344,8 @@ def main() -> None:
             bundle,
             metadata={"query_sample_key": args.query_sample_key},
         )
-        prov_tag = str(choice.get("provider", prov)).upper()
         print(
-            f"[{prov_tag}] Model={choice['model']} (cached={choice['cached']}, latency={choice['latency_sec']:.2f}s) "
+            f"[CLAUDE] Model={choice['model']} (cached={choice['cached']}, latency={choice['latency_sec']:.2f}s) "
             f"-> Selected #{choice['selected_algo_id']} {choice['selected_algo_name']}"
         )
         if held_out_ground_truth is not None and "A_mean" in held_out_ground_truth:
@@ -387,7 +361,7 @@ def main() -> None:
                 f"(#{held_out_ground_truth['best_algo_id']} {held_out_ground_truth['best_algo_name']}) | "
                 f"Regret={regret*100:.2f}% | In Top-3={in_top3}"
             )
-        (out_dir / "llm_response.json").write_text(
+        (out_dir / "claude_response.json").write_text(
             json.dumps(choice, ensure_ascii=False, indent=2), encoding="utf-8"
         )
 

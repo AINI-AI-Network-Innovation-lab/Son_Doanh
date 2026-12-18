@@ -1,15 +1,14 @@
-"""Automated test suite for FedAvg, MOON, all 12 (`T1..T6`) FL algorithms, Gemini Selector, CIFAR-10 & CIFAR-100.
+"""Automated test suite for Anthropic Claude Selector, FedAvg, MOON, all 12 (`T1..T6`) FL algorithms, CIFAR-10 & CIFAR-100.
 
 Validates:
   1. `llm_ClientSignals_All12_550.jsonl` schema (550 rows, 15 privacy-safe signals, 12 T1..T6 algorithms).
   2. Zero-leakage holdout (`sample` and `combo`) + `knn` / `stratified` / `all` retrieval in `prompt_builder`.
-  3. `GeminiAlgoSelector` (`gemini_client.py`): Gemini 2.5 thinking-part filtering, Structured JSON Schema,
-     all 12 IDs (`1..12`), HTTP 429 exponential backoff retry, and SHA-256 disk cache hit.
+  3. `ClaudeAlgoSelector` (`claude_client.py`): Anthropic `/v1/messages` Tool Use `select_fl_algorithm`,
+     Ephemeral Prompt Caching, HTTP 404 -> `/v1/models` discovery, HTTP 529 retry, and SHA-256 disk cache hit.
   4. End-to-end execution of `FedAvg`, `MOON` (shared backbone across rounds 1->2 with `moon_prev_arrays`),
-     ALL 12 `T1..T6` strategies (`FedDisco` -> `ShapFed-WA`), and `DynamicGeminiStrategyRouter`!
-  5. Synthetic/real `CIFAR-100` (`num_classes=100`) 11x5 partitioner & transform scaling, 15-signal `t=0`
-     extraction (`O(100)` Haar orthogonal sketch), `MOON` (`C=100`), `FedLA` (`C=100`), `ShapFed-WA` (`C=100`),
-     and `DynamicGeminiStrategyRouter` cross-dataset (`CIFAR-10 -> CIFAR-100`) routing!
+     ALL 12 `T1..T6` strategies (`FedDisco` -> `ShapFed-WA`), and `DynamicClaudeStrategyRouter`!
+  5. `CIFAR-100` (`num_classes=100`) 11x5 partitioner & transform scaling, 15-signal `t=0` extraction
+     (`O(100)` Haar orthogonal sketch), 100-class backbones, `MOON`, and `FedLA(C=100)`.
 """
 
 from __future__ import annotations
@@ -43,9 +42,10 @@ from common.dynamic_data import (
     validate_partition_output,
     validate_transform_output,
 )
+from common.dynamic_data.dataset import active_num_classes_scope
 from common.models import get_model_class
 from experiments.algo12_executor import (
-    DynamicGeminiStrategyRouter,
+    DynamicClaudeStrategyRouter,
     LocalFlowerGrid,
     build_algo12_strategy_and_cfg,
     build_client_train_fn_for_algo,
@@ -56,7 +56,6 @@ from experiments.algo12_executor import (
 from llm_selector.algo_catalog import ALL12_BY_ID, ALL12_CATALOG
 from llm_selector.claude_client import ClaudeAlgoSelector
 from llm_selector.client_signals import extract_client_signals_from_splits
-from llm_selector.gemini_client import GeminiAlgoSelector
 from llm_selector.merger import load_jsonl_samples
 from llm_selector.prompt_builder import (
     build_client_signals_prompt_bundle,
@@ -118,83 +117,6 @@ def test_dataset_and_prompt_builder() -> list[dict[str, Any]]:
     return samples
 
 
-def test_gemini_client_mock_transport(samples: list[dict[str, Any]]) -> None:
-    call_counter = {"count": 0}
-
-    def _handler(request: httpx.Request) -> httpx.Response:
-        call_counter["count"] += 1
-        assert request.headers.get("x-goog-api-key") == "TEST_MOCK_KEY_NOT_REAL"
-        body = json.loads(request.content.decode("utf-8"))
-        assert body["generationConfig"]["responseMimeType"] == "application/json"
-        assert "responseSchema" in body["generationConfig"]
-
-        if call_counter["count"] == 1:
-            return httpx.Response(429, json={"error": {"message": "Quota temporarily exceeded"}})
-
-        mock_resp = {
-            "candidates": [
-                {
-                    "content": {
-                        "role": "model",
-                        "parts": [
-                            {"thought": True, "text": "Analyzing S_entropy, edge_anisotropy, and feat_mmd_peer..."},
-                            {"text": '{"selected_algo_id": 12, "selected_algo_name": "ShapFed-WA"}'},
-                        ],
-                    },
-                    "finishReason": "STOP",
-                }
-            ],
-            "usageMetadata": {
-                "promptTokenCount": 7850,
-                "candidatesTokenCount": 18,
-                "thoughtsTokenCount": 94,
-                "totalTokenCount": 7962,
-            },
-        }
-        return httpx.Response(200, json=mock_resp)
-
-    q = samples[12]
-    with tempfile.TemporaryDirectory() as tmpdir:
-        cache_file = pathlib.Path(tmpdir) / "test_cache.jsonl"
-        selector = GeminiAlgoSelector(
-            model="gemini-2.5-flash",
-            api_key="TEST_MOCK_KEY_NOT_REAL",
-            cache_path=cache_file,
-            retry_base_delay_sec=0.05,
-            http_transport=httpx.MockTransport(_handler),
-        )
-        res1 = selector.select_algorithm(
-            reference_examples=samples,
-            query_X=q["X_signals"],
-            signal_names=q["signal_names"],
-            query_X_summary=q["X_summary"],
-            retrieval_mode="knn",
-            top_k_examples=25,
-            exclude_sample_key=q["sample_key"],
-            exclude_combo_id=int(q["combo_id"]),
-        )
-        assert res1["selected_algo_id"] == 12
-        assert res1["selected_algo_name"] == "ShapFed-WA"
-        assert res1["cached"] is False
-        assert call_counter["count"] == 2
-
-        res2 = selector.select_algorithm(
-            reference_examples=samples,
-            query_X=q["X_signals"],
-            signal_names=q["signal_names"],
-            query_X_summary=q["X_summary"],
-            retrieval_mode="knn",
-            top_k_examples=25,
-            exclude_sample_key=q["sample_key"],
-            exclude_combo_id=int(q["combo_id"]),
-        )
-        assert res2["cached"] is True
-        assert res2["selected_algo_id"] == 12
-        assert call_counter["count"] == 2
-
-    print("[PASS 2A/4] Gemini client mock transport (Gemini 2.5 thoughts, JSON Schema, 429 retry, SHA-256 cache) OK.")
-
-
 def test_claude_client_mock_transport(samples: list[dict[str, Any]]) -> None:
     """Verify Anthropic Claude `/v1/messages` Tool Use, Prompt Caching, 404->`/v1/models` discovery, 529 backoff & disk cache."""
     state = {"msg_calls": 0, "models_calls": 0}
@@ -213,9 +135,15 @@ def test_claude_client_mock_transport(samples: list[dict[str, Any]]) -> None:
         assert body["tool_choice"] == {"type": "tool", "name": "select_fl_algorithm"}
 
         if state["msg_calls"] == 1 and body["model"] == "claude-retired-test":
-            return httpx.Response(404, json={"type": "error", "error": {"type": "not_found_error", "message": "model retired"}})
+            return httpx.Response(
+                404,
+                json={"type": "error", "error": {"type": "not_found_error", "message": "model retired"}},
+            )
         if state["msg_calls"] == 2:
-            return httpx.Response(529, json={"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}})
+            return httpx.Response(
+                529,
+                json={"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}},
+            )
 
         return httpx.Response(
             200,
@@ -261,7 +189,6 @@ def test_claude_client_mock_transport(samples: list[dict[str, Any]]) -> None:
             exclude_sample_key=q["sample_key"],
             exclude_combo_id=int(q["combo_id"]),
         )
-        assert r1["provider"] == "claude"
         assert r1["model"] == "claude-sonnet-4-6"
         assert r1["selected_algo_id"] == 8 and r1["selected_algo_name"] == "FedAWA"
         assert r1["cached"] is False
@@ -280,11 +207,11 @@ def test_claude_client_mock_transport(samples: list[dict[str, Any]]) -> None:
         assert r2["cached"] is True and r2["selected_algo_id"] == 8
         assert state["msg_calls"] == 3
 
-    print("[PASS 2B/4] Claude client mock transport (Tool Use, Ephemeral Prompt Cache, 404->/v1/models, 529 retry, SHA-256 cache) OK.")
+    print("[PASS 2/4] Claude client mock transport (Tool Use, Ephemeral Prompt Cache, 404->/v1/models, 529 retry, SHA-256 cache) OK.")
 
 
 def test_fedavg_moon_all12_and_dynamic_router_cifar10() -> None:
-    """Execute real CIFAR-10 training + aggregation for FedAvg, MOON, all 12 T1..T6, and DynamicGeminiStrategyRouter."""
+    """Execute real CIFAR-10 training + aggregation for FedAvg, MOON, all 12 T1..T6, and DynamicClaudeStrategyRouter."""
     model_cls = get_model_class("simplecnn", num_classes=10)
     init_sd = {k: v.detach().cpu().clone() for k, v in model_cls().state_dict().items()}
     num_partitions = 4
@@ -315,7 +242,6 @@ def test_fedavg_moon_all12_and_dynamic_router_cifar10() -> None:
     TaskIdentity.run_id = 1
     TaskIdentity.task_id = 1
 
-    # 1. Verify FedAvg & MOON (2 rounds to exercise `moon_prev_arrays` contrastive memory on Round 2!)
     for b_name, b_strat, b_train_fn in (
         ("FedAvg", build_fedavg_baseline(1.0, 1.0), build_client_train_fn_for_algo(None, model_cls=model_cls)),
         ("MOON", build_moon_baseline(1.0, 0.5, 1.0, 1.0), build_moon_client_train_fn(model_cls=model_cls)),
@@ -347,7 +273,6 @@ def test_fedavg_moon_all12_and_dynamic_router_cifar10() -> None:
         if b_name == "MOON":
             assert all("moon_prev_arrays" in ns.array_records for ns in node_states.values())
 
-    # 2. Verify all 12 T1..T6 strategies
     for entry in ALL12_CATALOG:
         strat, run_cfg = build_algo12_strategy_and_cfg(
             entry,
@@ -383,7 +308,6 @@ def test_fedavg_moon_all12_and_dynamic_router_cifar10() -> None:
             assert agg_arrays is not None, f"{entry.name} returned None"
             arrays = agg_arrays
 
-    # 3. Verify DynamicGeminiStrategyRouter switching across T1 -> T4 -> T5 -> T6
     switch_sequence = [1, 8, 11, 12]
     seq_idx = {"i": 0}
 
@@ -394,16 +318,25 @@ def test_fedavg_moon_all12_and_dynamic_router_cifar10() -> None:
         aname = ALL12_BY_ID[aid].name
         return httpx.Response(
             200,
-            json={"candidates": [{"content": {"role": "model", "parts": [{"text": json.dumps({"selected_algo_id": aid, "selected_algo_name": aname})}]}}]},
+            json={
+                "content": [
+                    {
+                        "type": "tool_use",
+                        "id": "toolu_router",
+                        "name": "select_fl_algorithm",
+                        "input": {"selected_algo_id": aid, "selected_algo_name": aname},
+                    }
+                ]
+            },
         )
 
-    mock_selector = GeminiAlgoSelector(
-        model="gemini-2.5-flash",
-        api_key="TEST_MOCK_KEY_NOT_REAL",
+    mock_selector = ClaudeAlgoSelector(
+        model="claude-sonnet-4-6",
+        api_key="sk-ant-mock-router",
         use_cache=False,
         http_transport=httpx.MockTransport(_router_mock_handler),
     )
-    router = DynamicGeminiStrategyRouter(
+    router = DynamicClaudeStrategyRouter(
         base_run_cfg=base_run_cfg,
         model_cls=model_cls,
         selector=mock_selector,
@@ -431,21 +364,20 @@ def test_fedavg_moon_all12_and_dynamic_router_cifar10() -> None:
     assert picked_ids == switch_sequence
 
     print(
-        "[PASS 3/4] FedAvg, MOON (shared backbone), all 12 T1..T6 algorithms, and DynamicGeminiStrategyRouter "
+        "[PASS 3/4] FedAvg, MOON (shared backbone), all 12 T1..T6 algorithms, and DynamicClaudeStrategyRouter "
         f"(switched {picked_ids}) executed cleanly on CIFAR-10!"
     )
 
 
 def test_cifar100_100class_pipeline_and_models(samples: list[dict[str, Any]]) -> None:
-    """Validate 100-class CIFAR-100 partitioners, transforms, 15 signals, 100-class backbones, MOON, FedLA, ShapFed-WA & Gemini k-NN."""
+    """Validate 100-class CIFAR-100 partitioners, transforms, 15 signals, 100-class backbones, MOON & FedLA(C=100)."""
     rng = np.random.default_rng(123)
-    n_total = 4000  # 40 samples/class across 100 classes
+    n_total = 4000
     y_100 = np.repeat(np.arange(100, dtype=np.int64), n_total // 100)
     feats_100 = rng.normal(0.0, 1.0, size=(n_total, 12)).astype(np.float32)
     imgs_100 = torch.rand((n_total, 3, 32, 32), dtype=torch.float32)
     k_clients = 10
 
-    # 1. Verify ALL 11 partitioners on 100 classes (particularly pathological_k2 covering all 100 classes!)
     for p_name, p_fn in PARTITION_REGISTRY.items():
         parts = validate_partition_output(
             p_fn(y_100, feats_100, k_clients, 42, {"alpha": 0.3}),
@@ -461,18 +393,14 @@ def test_cifar100_100class_pipeline_and_models(samples: list[dict[str, Any]]) ->
                 covered_classes |= cls_here
             assert len(covered_classes) == 100, "pathological_k2 must cover all 100 classes on CIFAR-100"
 
-    # 2. Verify label-noise transform flips uniformly into 0..99 EVEN when client holds only classes < 10!
-    from common.dynamic_data.dataset import active_num_classes_scope
-
     with active_num_classes_scope(100):
         _, noisy_y = validate_transform_output(
             *TRANSFORM_REGISTRY["heterogeneous_label_noise"](imgs_100[:400], y_100[:400], 0, k_clients, 42),
             expected_shape=(400, 3, 32, 32),
             name="heterogeneous_label_noise",
         )
-    assert int(noisy_y.max()) > 50, "CIFAR-100 label flip must span 0..99 even for single-class/low-index clients"
+    assert int(noisy_y.max()) > 50, "CIFAR-100 label flip must span 0..99 even for low-index class subsets"
 
-    # 3. Verify 15 privacy-safe client signals on 100 classes + cross-dataset Gemini k-NN query
     parts_dir = PARTITION_REGISTRY["inner_dirichlet"](y_100, feats_100, k_clients, 42, {"alpha": 0.3})
     splits_100 = [(imgs_100[parts_dir[cid]], y_100[parts_dir[cid]]) for cid in range(k_clients)]
     sig_100 = extract_client_signals_from_splits(splits_100, num_classes=100, device="cpu")
@@ -488,7 +416,6 @@ def test_cifar100_100class_pipeline_and_models(samples: list[dict[str, Any]]) ->
     )
     assert len(refs_100) == 30
 
-    # 4. Verify 100-class backbones (`SimpleCNN`, `ResNet20`, `ResNet18`) + `FedLA(C=100)` + `ShapFed-WA(C=100)` + `MOON(C=100)`
     for m_name in ("simplecnn", "resnet20", "resnet18"):
         m_cls_100 = get_model_class(m_name, num_classes=100)
         m_inst = m_cls_100()
@@ -508,11 +435,10 @@ def test_cifar100_100class_pipeline_and_models(samples: list[dict[str, Any]]) ->
 
 def main() -> None:
     samples = test_dataset_and_prompt_builder()
-    test_gemini_client_mock_transport(samples)
     test_claude_client_mock_transport(samples)
     test_fedavg_moon_all12_and_dynamic_router_cifar10()
     test_cifar100_100class_pipeline_and_models(samples)
-    print("\nALL AUTOMATED SUITES PASSED (CLAUDE + GEMINI + FEDAVG + MOON + ALL 12 T1..T6 + CIFAR-10 & CIFAR-100)!")
+    print("\nALL 4/4 AUTOMATED SUITES PASSED (CLAUDE API + FEDAVG + MOON + ALL 12 T1..T6 + CIFAR-10 & CIFAR-100)!")
 
 
 if __name__ == "__main__":

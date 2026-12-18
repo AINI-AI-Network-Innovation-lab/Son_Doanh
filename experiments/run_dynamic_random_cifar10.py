@@ -1,4 +1,4 @@
-"""Experiment runner: Per-Round Random Dynamic Partitioning on CIFAR-10 / CIFAR-100 across FedAvg, MOON, all 12 (`T1..T6`) FL algorithms & GeminiSelector.
+"""Experiment runner: Per-Round Random Dynamic Partitioning on CIFAR-10 / CIFAR-100 across FedAvg, MOON, all 12 (`T1..T6`) FL algorithms & ClaudeSelector.
 
 Runs:
   1. Built-in verification suite (same-round sync, inter-round diversity, unified output contract).
@@ -8,7 +8,7 @@ Runs:
        - Baselines: `FedAvg`, `MOON` (Li et al., CVPR 2021)
        - All 12 `T1..T6` strategies: `FedDisco`, `FedImp`, `FedLA`, `FedGBE`, `FedA2W`, `FedAAW`,
          `FedAWARE`, `FedAWA`, `FedMGDA+`, `RegSimAgg`, `FedCW`, `ShapFed-WA`
-       - Optional `--include-gemini`: `GeminiSelector` observing privacy-safe `X_signals` of round `t`
+       - Optional `--include-claude`: `ClaudeSelector` observing privacy-safe `X_signals` of round `t`
          and dynamically switching among `1..12`!
 """
 
@@ -52,7 +52,7 @@ from common.models import MODEL_REGISTRY, get_model_class
 from common.training import get_device, test_model
 from experiments.algo12_executor import (
     ALL12_NAMES,
-    DynamicGeminiStrategyRouter,
+    DynamicClaudeStrategyRouter,
     LocalFlowerGrid,
     build_algo12_strategy_and_cfg,
     build_client_train_fn_for_algo,
@@ -61,12 +61,7 @@ from experiments.algo12_executor import (
     build_moon_client_train_fn,
     resolve_algo_entry,
 )
-from llm_selector.claude_client import (
-    DEFAULT_CLAUDE_MODEL,
-    create_llm_selector,
-    resolve_llm_provider_and_model,
-)
-from llm_selector.gemini_client import DEFAULT_GEMINI_MODEL
+from llm_selector.claude_client import DEFAULT_CLAUDE_MODEL, ClaudeAlgoSelector
 
 
 def set_global_seed(seed: int) -> None:
@@ -236,10 +231,7 @@ def _run_algorithm(
     }
 
 
-def _run_llm_selector_dynamic(
-    selector_label: str,
-    provider: str,
-    llm_model: str | None,
+def _run_claude_selector_dynamic(
     model_cls: Any,
     initial_state_dict: dict[str, torch.Tensor],
     testloader: Any,
@@ -254,17 +246,15 @@ def _run_llm_selector_dynamic(
     TaskIdentity.task_id = 1
     TaskIdentity.node_id = 0
 
-    selector = create_llm_selector(
-        provider=provider,
-        model=llm_model,
+    selector = ClaudeAlgoSelector(
+        model=args.claude_model,
         use_cache=not args.no_cache,
     )
-    router = DynamicGeminiStrategyRouter(
+    router = DynamicClaudeStrategyRouter(
         base_run_cfg=base_run_cfg,
         model_cls=model_cls,
         selector=selector,
-        llm_provider=provider,
-        llm_model=selector.model,
+        claude_model=selector.model,
         dataset_path=args.dataset,
         retrieval_mode=args.retrieval_mode,
         top_k_examples=args.top_k_examples,
@@ -310,15 +300,15 @@ def _run_llm_selector_dynamic(
             }
         )
         print(
-            f"  [{selector_label:<14}] R{rnd:02d}/{args.rounds:02d} | {p_name:<20} + {t_name:<25} | "
+            f"  [ClaudeSelector] R{rnd:02d}/{args.rounds:02d} | {p_name:<20} + {t_name:<25} | "
             f"Picked=#{chosen_id:02d} {chosen_name:<10} | Acc={test_acc*100:5.2f}% | Loss={test_loss:.3f}"
         )
 
     elapsed = time.perf_counter() - t_start
     accs = [h["test_acc"] for h in history]
     return {
-        "algorithm": selector_label,
-        "group": f"LLM_Dynamic({selector.model})",
+        "algorithm": "ClaudeSelector",
+        "group": f"Claude_Dynamic({selector.model})",
         "final_acc": accs[-1],
         "best_acc": max(accs),
         "final_loss": history[-1]["test_loss"],
@@ -329,7 +319,7 @@ def _run_llm_selector_dynamic(
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Per-Round Random Dynamic Partitioning CIFAR-10 / CIFAR-100 Benchmark (FedAvg, MOON, All 12 T1..T6, GeminiSelector)"
+        description="Per-Round Random Dynamic Partitioning CIFAR-10 / CIFAR-100 Benchmark (FedAvg, MOON, All 12 T1..T6, ClaudeSelector)"
     )
     parser.add_argument(
         "--dataset-name",
@@ -349,50 +339,29 @@ def main() -> None:
         help="Run FedAvg + MOON + all 12 T1..T6 algorithms (default behavior when --algos is omitted)",
     )
     parser.add_argument(
-        "--provider",
-        choices=["claude", "anthropic", "gemini", "auto"],
-        default="claude",
-        help="LLM API provider (default: claude)",
-    )
-    parser.add_argument(
         "--include-claude",
-        "--include-llm",
-        dest="include_claude",
         action="store_true",
         help="Also run per-round dynamic ClaudeSelector using ANTHROPIC_API_KEY",
-    )
-    parser.add_argument(
-        "--include-gemini",
-        action="store_true",
-        help="Also run per-round dynamic GeminiSelector using GEMINI_API_KEY",
     )
     parser.add_argument("--moon-mu", type=float, default=1.0, help="MOON contrastive loss weight mu (default: 1.0)")
     parser.add_argument("--moon-temp", type=float, default=0.5, help="MOON contrastive temperature tau (default: 0.5)")
     parser.add_argument(
-        "--llm-model",
         "--claude-model",
-        dest="llm_model",
         type=str,
-        default=None,
-        help=f"Model ID (default: {DEFAULT_CLAUDE_MODEL} for Claude, {DEFAULT_GEMINI_MODEL} for Gemini)",
-    )
-    parser.add_argument(
-        "--gemini-model",
-        type=str,
-        default=DEFAULT_GEMINI_MODEL,
-        help=f"Gemini model ID (default: {DEFAULT_GEMINI_MODEL})",
+        default=DEFAULT_CLAUDE_MODEL,
+        help=f"Claude model ID for ClaudeSelector (default: {DEFAULT_CLAUDE_MODEL})",
     )
     parser.add_argument(
         "--dataset",
         type=str,
         default=None,
-        help="Reference 550-sample JSONL path for GeminiSelector (auto-detected by default)",
+        help="Reference 550-sample JSONL path for ClaudeSelector (auto-detected by default)",
     )
     parser.add_argument(
         "--retrieval-mode",
         choices=["knn", "all", "stratified"],
         default="knn",
-        help="Reference example retrieval mode for GeminiSelector (default: knn)",
+        help="Reference example retrieval mode for ClaudeSelector (default: knn)",
     )
     parser.add_argument(
         "--top-k-examples",
@@ -400,7 +369,7 @@ def main() -> None:
         default=60,
         help="Number of nearest reference examples embedded per round in knn/stratified mode (default: 60)",
     )
-    parser.add_argument("--no-cache", action="store_true", help="Disable Gemini API disk cache")
+    parser.add_argument("--no-cache", action="store_true", help="Disable Claude API disk cache")
     parser.add_argument("--skip-verify", action="store_true", help="Skip initial 3-test partition contract check")
     parser.add_argument("--model", choices=sorted(MODEL_REGISTRY.keys()), default="simplecnn")
     parser.add_argument("--rounds", type=int, default=10)
@@ -423,10 +392,8 @@ def main() -> None:
         algo_list = ["FedAvg", "MOON"] + list(ALL12_NAMES)
     else:
         algo_list = list(args.algos)
-    if args.include_claude and not any(a.lower() in ("claudeselector", "llmselector") for a in algo_list):
+    if args.include_claude and not any(a.lower() == "claudeselector" for a in algo_list):
         algo_list.append("ClaudeSelector")
-    if args.include_gemini and not any(a.lower() == "geminiselector" for a in algo_list):
-        algo_list.append("GeminiSelector")
 
     device = get_device()
     print(
@@ -511,15 +478,9 @@ def main() -> None:
                 dict(base_run_cfg),
                 args,
             )
-        elif low in ("claudeselector", "llmselector", "geminiselector"):
-            prov = "gemini" if low == "geminiselector" else args.provider
-            eff_prov, eff_m = resolve_llm_provider_and_model(
-                prov,
-                args.llm_model if args.llm_model else (args.gemini_model if prov == "gemini" else None),
-            )
-            lbl = "ClaudeSelector" if eff_prov == "claude" else "GeminiSelector"
-            res = _run_llm_selector_dynamic(
-                lbl, eff_prov, eff_m, model_cls, initial_sd, testloader, dict(base_run_cfg), args
+        elif low == "claudeselector":
+            res = _run_claude_selector_dynamic(
+                model_cls, initial_sd, testloader, dict(base_run_cfg), args
             )
         else:
             entry = resolve_algo_entry(algo_name)

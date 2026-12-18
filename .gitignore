@@ -10,7 +10,6 @@ build/
 # Local environment / notes / personal files
 .env
 *.env
-*gemini_api_cache*.jsonl
 *claude_api_cache*.jsonl
 activate.txt
 doc.md

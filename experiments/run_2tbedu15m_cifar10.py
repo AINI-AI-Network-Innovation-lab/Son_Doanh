@@ -1,4 +1,4 @@
-"""CIFAR-10 / CIFAR-100 FL benchmark runner supporting all 12 (`T1..T6`) algorithms, FedAvg, MOON, and GeminiSelector.
+"""CIFAR-10 / CIFAR-100 FL benchmark runner supporting all 12 (`T1..T6`) algorithms, FedAvg, MOON, and ClaudeSelector.
 
 Supports all 12 candidate algorithms across `T1..T6` on shared backbones (`resnet18`, `resnet20`,
 `simplecnn`, `splitcnn`, `contrastivecnn`) and on both **CIFAR-10 (`10` classes)** and
@@ -10,7 +10,7 @@ Supports all 12 candidate algorithms across `T1..T6` on shared backbones (`resne
   - T4_Update_Gradient_Alignment: 7. FedAWARE, 8. FedAWA, 9. FedMGDA+
   - T5_Parameter_Cloud         : 10. RegSimAgg, 11. FedCW
   - T6_Last_Layer_Geometry     : 12. ShapFed-WA
-  - LLM Meta-Selector          : `GeminiSelector` (`--include-gemini`)
+  - Claude Meta-Selector       : `ClaudeSelector` (`--include-claude`)
 """
 
 from __future__ import annotations
@@ -53,7 +53,7 @@ from common.dynamic_partition import (
 from common.models import MODEL_REGISTRY, get_model_class
 from common.training import get_device, test_model
 from experiments.algo12_executor import (
-    DynamicGeminiStrategyRouter,
+    DynamicClaudeStrategyRouter,
     LocalFlowerGrid,
     build_algo12_strategy_and_cfg,
     build_client_train_fn_for_algo,
@@ -62,12 +62,7 @@ from experiments.algo12_executor import (
     build_moon_client_train_fn,
 )
 from llm_selector.algo_catalog import ALL12_CATALOG, AlgoEntry
-from llm_selector.claude_client import (
-    DEFAULT_CLAUDE_MODEL,
-    create_llm_selector,
-    resolve_llm_provider_and_model,
-)
-from llm_selector.gemini_client import DEFAULT_GEMINI_MODEL
+from llm_selector.claude_client import DEFAULT_CLAUDE_MODEL, ClaudeAlgoSelector
 
 LEGACY_8_NAMES = {
     "FedImp",
@@ -385,14 +380,12 @@ def run_fedadp_legacy_trial(
     )
 
 
-def run_llm_selector_trial(
-    provider: str,
-    req_model: str | None,
+def run_claude_selector_trial(
     initial_state_dict: dict[str, torch.Tensor],
     central_testloader: Any,
     args: argparse.Namespace,
 ) -> dict[str, Any]:
-    """Run Claude/Gemini-selected FL trial (1 selection at t=0 for static, or per-round for --dynamic-partition)."""
+    """Run Claude-selected FL trial (1 selection at t=0 for static, or per-round for --dynamic-partition)."""
     base_run_cfg = _make_base_run_cfg(args)
     set_global_seed(args.seed)
     model_cls = _resolve_bound_model_cls(args)
@@ -401,19 +394,15 @@ def run_llm_selector_trial(
     node_states = {cid: RecordDict() for cid in range(args.num_partitions)}
 
     cur_arrays = ArrayRecord({k: v.clone() for k, v in initial_state_dict.items()})
-    eff_prov, eff_m = resolve_llm_provider_and_model(provider, req_model)
-    sel_label = "ClaudeSelector" if eff_prov == "claude" else "GeminiSelector"
-    selector = create_llm_selector(
-        provider=eff_prov,
-        model=eff_m,
+    selector = ClaudeAlgoSelector(
+        model=args.claude_model,
         use_cache=not args.no_cache,
     )
-    router = DynamicGeminiStrategyRouter(
+    router = DynamicClaudeStrategyRouter(
         base_run_cfg=base_run_cfg,
         model_cls=model_cls,
         selector=selector,
-        llm_provider=eff_prov,
-        llm_model=selector.model,
+        claude_model=selector.model,
         dataset_path=args.dataset,
         retrieval_mode=args.retrieval_mode,
         top_k_examples=args.top_k_examples,
@@ -464,16 +453,16 @@ def run_llm_selector_trial(
             }
         )
         print(
-            f"[{sel_label}->{chosen_name}] Round {srv_round:02d}/{args.rounds} | lr={cur_lr:.4f} | "
+            f"[ClaudeSelector->{chosen_name}] Round {srv_round:02d}/{args.rounds} | lr={cur_lr:.4f} | "
             f"train_loss={train_loss:.4f} | test_acc={test_acc * 100:.2f}% | "
             f"test_loss={test_loss:.4f} | {elapsed:.2f}s"
         )
 
     total_time = time.perf_counter() - t_start
     return {
-        "name": sel_label,
-        "group": f"LLM_Selector({selector.model})",
-        "rel_dir": f"llm_selector/{eff_prov}_client.py",
+        "name": "ClaudeSelector",
+        "group": f"Claude_Selector({selector.model})",
+        "rel_dir": "llm_selector/claude_client.py",
         "final_test_acc": history[-1]["test_acc"],
         "best_test_acc": max(r["test_acc"] for r in history),
         "final_test_loss": history[-1]["test_loss"],
@@ -484,7 +473,7 @@ def run_llm_selector_trial(
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="CIFAR-10 / CIFAR-100 FL benchmark runner across all 12 (T1..T6) algorithms + FedAvg + MOON + GeminiSelector"
+        description="CIFAR-10 / CIFAR-100 FL benchmark runner across all 12 (T1..T6) algorithms + FedAvg + MOON + ClaudeSelector"
     )
     parser.add_argument(
         "--dataset-name",
@@ -507,20 +496,15 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Shortcut enabling both --include-fedavg and --include-moon",
     )
-    parser.add_argument("--provider", choices=["claude", "anthropic", "gemini", "auto"], default="claude")
     parser.add_argument("--include-fedadp", action="store_true", help="Also include legacy FedAdp (CIFAR-10 only)")
     parser.add_argument(
         "--include-claude",
-        "--include-llm",
-        dest="include_claude",
         action="store_true",
         help="Also include ClaudeSelector using ANTHROPIC_API_KEY",
     )
-    parser.add_argument("--include-gemini", action="store_true", help="Also include GeminiSelector using GEMINI_API_KEY")
     parser.add_argument("--moon-mu", type=float, default=1.0, help="MOON contrastive loss weight mu (default: 1.0)")
     parser.add_argument("--moon-temp", type=float, default=0.5, help="MOON contrastive temperature tau (default: 0.5)")
-    parser.add_argument("--llm-model", "--claude-model", dest="llm_model", type=str, default=None)
-    parser.add_argument("--gemini-model", type=str, default=DEFAULT_GEMINI_MODEL)
+    parser.add_argument("--claude-model", type=str, default=DEFAULT_CLAUDE_MODEL)
     parser.add_argument("--dataset", type=str, default=None, help="Reference 550-sample JSONL path")
     parser.add_argument("--retrieval-mode", choices=["knn", "all", "stratified"], default="knn")
     parser.add_argument("--top-k-examples", type=int, default=60)
@@ -559,7 +543,6 @@ def main() -> None:
     run_fedavg = bool(args.include_fedavg or args.include_baselines)
     run_moon = bool(args.include_moon or args.include_baselines)
     run_claude = bool(args.include_claude)
-    run_gemini = bool(args.include_gemini)
 
     cuda_ok = torch.cuda.is_available()
     device_desc = torch.cuda.get_device_name(0) if cuda_ok else "CPU only (no CUDA device)"
@@ -584,10 +567,8 @@ def main() -> None:
             run_fedavg = True
         if "moon" in wanted:
             run_moon = True
-        if "claudeselector" in wanted or "llmselector" in wanted:
+        if "claudeselector" in wanted:
             run_claude = True
-        if "geminiselector" in wanted:
-            run_gemini = True
         entries = [e for e in ALL12_CATALOG if e.name.lower() in wanted]
 
     print(f"Selected T1..T6 algorithms ({len(entries)}):")
@@ -600,9 +581,7 @@ def main() -> None:
     if args.include_fedadp:
         print("  + FedAdp legacy baseline (LeNet-5)")
     if run_claude:
-        print(f"  + ClaudeSelector ({args.llm_model or DEFAULT_CLAUDE_MODEL}, retrieval={args.retrieval_mode})")
-    if run_gemini:
-        print(f"  + GeminiSelector ({args.gemini_model}, retrieval={args.retrieval_mode})")
+        print(f"  + ClaudeSelector ({args.claude_model}, retrieval={args.retrieval_mode})")
 
     if args.require_gpu and not cuda_ok:
         raise RuntimeError(
@@ -642,9 +621,7 @@ def main() -> None:
     if run_moon:
         all_results.append(run_moon_reference(initial_sd, common_testloader, args))
     if run_claude:
-        all_results.append(run_llm_selector_trial(args.provider, args.llm_model, initial_sd, common_testloader, args))
-    if run_gemini:
-        all_results.append(run_llm_selector_trial("gemini", args.gemini_model, initial_sd, common_testloader, args))
+        all_results.append(run_claude_selector_trial(initial_sd, common_testloader, args))
     for entry in entries:
         all_results.append(run_algo12_trial(entry, initial_sd, common_testloader, args))
     if args.include_fedadp:
