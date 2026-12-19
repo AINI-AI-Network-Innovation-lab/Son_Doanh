@@ -53,8 +53,8 @@ def select_round_strategy(
         else:
             p_name, t_name = "classwise_dirichlet", "heterogeneous_label_noise"
     elif schedule_mode == "block":
-        # Hold each Non-IID regime for a random duration n in [2, max_phase_len] (n <= 5 by default),
-        # drawing partitions & transforms via non-repeating permutations so regimes are diverse and unpredictable.
+        # Hold BOTH (partition, transform) AND client data split (`round_seed`) strictly fixed
+        # for a random duration n in [2, max_phase_len] (n <= 5 by default), then shift to a new regime.
         max_len = max(1, int(phase_len))
         min_len = 2 if max_len >= 2 else 1
         target_round = max(1, int(server_round))
@@ -64,6 +64,7 @@ def select_round_strategy(
         t_cycle: list[str] = []
         p_name, t_name = p_list[0], t_list[0]
         cur_end = 0
+        block_idx = 0
         while cur_end < target_round:
             if not p_cycle:
                 p_cycle = [str(p_list[i]) for i in blk_rng.permutation(len(p_list))]
@@ -79,6 +80,9 @@ def select_round_strategy(
                 t_name = "identity"
             dur = int(blk_rng.integers(min_len, max_len + 1))
             cur_end += dur
+            block_idx += 1
+        # Keep round_seed constant across all rounds inside the same phase so client datasets stay fixed
+        round_seed = int(base_seed + block_idx * 1009)
     else:  # "random" (default)
         p_name = str(p_list[int(rng.integers(0, len(p_list)))])
         t_name = str(t_list[int(rng.integers(0, len(t_list)))])

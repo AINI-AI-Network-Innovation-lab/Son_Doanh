@@ -44,6 +44,7 @@ def render_j_plan_chart(
     title_prefix: str,
     drift_threshold: float,
     drift_reset_mode: str = "none",
+    eval_metric: str = "client_val",
 ) -> pathlib.Path | None:
     """Plot convergence curves + Server-side Drift Score timeline with vertical trigger markers."""
     if not results_json_path.is_file():
@@ -103,7 +104,8 @@ def render_j_plan_chart(
             )
 
     ax_acc.set_title(f"J-Plan Drift-Gated FL — {title_prefix}", fontsize=12, fontweight="bold")
-    ax_acc.set_ylabel("Global Test Accuracy (%)")
+    ylabel = "Mean Client Test/Val Accuracy (%)" if eval_metric == "client_val" else "Global Test Accuracy (%)"
+    ax_acc.set_ylabel(ylabel)
     ax_acc.grid(alpha=0.3)
     ax_acc.legend(fontsize=8.5, loc="best")
 
@@ -157,6 +159,12 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Use full 550-sample reference KB without excluding matching combo (deployment mode)",
     )
+    parser.add_argument(
+        "--eval-metric",
+        choices=["client_val", "global_test"],
+        default="client_val",
+        help="Evaluation metric: 'client_val' (default in J-plan: mean accuracy on K clients' local test/val sets) or 'global_test'",
+    )
     parser.add_argument("--claude-model", type=str, default="claude-sonnet-5.5")
     parser.add_argument("--claude-base-url", type=str, default=os.environ.get("ANTHROPIC_BASE_URL", "https://api.miraiapi.com"))
     parser.add_argument("--compare-all-12", action="store_true")
@@ -205,6 +213,7 @@ def main() -> None:
         signal_repr="summary",
         holdout_level="none" if args.no_holdout else args.holdout_level,
         no_holdout=bool(args.no_holdout),
+        eval_metric=args.eval_metric,
         eval_split="stratified-55",
         eval_seed=DEFAULT_10_SEEDS[0],
         limit=None,
@@ -253,10 +262,11 @@ def main() -> None:
         export_dir=export_dir,
         title_prefix=(
             f"{args.dataset.upper()} | seed={args.seed} | block(n<={args.phase_len}) | "
-            f"tau={args.drift_threshold:.2f} | reset={args.drift_reset_mode} | holdout={eff_holdout}"
+            f"tau={args.drift_threshold:.2f} | reset={args.drift_reset_mode} | eval={args.eval_metric}"
         ),
         drift_threshold=args.drift_threshold,
         drift_reset_mode=args.drift_reset_mode,
+        eval_metric=args.eval_metric,
     )
     print("\n" + "=" * 88)
     print(f"[J-Plan Exports] Thu muc chi chua Bieu do (.png) & Bang chon thuat toan (.csv): {export_dir}")

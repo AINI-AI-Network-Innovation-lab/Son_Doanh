@@ -50,6 +50,7 @@ from common.dynamic_data import (
     TRANSFORM_REGISTRY,
     get_dataset_num_classes,
     load_cifar10_test_fast,
+    load_dynamic_cifar10_partition,
     normalize_dataset_name,
     select_round_strategy,
 )
@@ -569,6 +570,53 @@ def run_live_fl_benchmark(args: argparse.Namespace, dynamic: bool) -> dict[str, 
     drift_reset_mode = str(getattr(args, "drift_reset_mode", "none"))
     drift_cooldown_rounds = int(getattr(args, "drift_cooldown_rounds", 0))
     eff_holdout = "none" if bool(getattr(args, "no_holdout", False)) else str(getattr(args, "holdout_level", "combo"))
+    eval_metric = str(getattr(args, "eval_metric", "global_test")).strip().lower()
+    if eval_metric not in ("global_test", "client_val"):
+        raise ValueError(f"Unsupported eval_metric='{eval_metric}'. Use 'client_val' or 'global_test'.")
+
+    client_val_cache: dict[tuple[str, str, str, int], list[Any]] = {}
+
+    def _eval_round_model(ev_model: torch.nn.Module, server_round: int) -> tuple[float, float]:
+        if eval_metric != "client_val":
+            return test_model(ev_model, testloader, device)
+        if dynamic:
+            p_n, t_n, r_s = select_round_strategy(
+                server_round,
+                base_seed=args.seed,
+                schedule_mode=args.schedule_mode,
+                phase_len=phase_len,
+            )
+            p_ov, t_ov, eff_rnd = None, None, server_round
+        else:
+            p_n, t_n, r_s = args.partition, args.transform, int(args.seed)
+            p_ov, t_ov, eff_rnd = args.partition, args.transform, 0
+        ckey = (ds_name, p_n, t_n, int(r_s))
+        if ckey not in client_val_cache:
+            vloaders = []
+            for cid in range(args.num_partitions):
+                _, vl, _, _ = load_dynamic_cifar10_partition(
+                    partition_id=cid,
+                    num_partitions=args.num_partitions,
+                    batch_size=256,
+                    server_round=eff_rnd,
+                    base_seed=args.seed,
+                    schedule_mode=args.schedule_mode,
+                    alpha=args.alpha,
+                    augment=False,
+                    cifar_stats=False,
+                    partition_name_override=p_ov,
+                    transform_name_override=t_ov,
+                    dataset_name=ds_name,
+                    phase_len=phase_len,
+                )
+                vloaders.append(vl)
+            client_val_cache[ckey] = vloaders
+        c_losses, c_accs = [], []
+        for vl in client_val_cache[ckey]:
+            cl, ca = test_model(ev_model, vl, device)
+            c_losses.append(float(cl))
+            c_accs.append(float(ca))
+        return float(np.mean(c_losses)), float(np.mean(c_accs))
 
     base_run_cfg: dict[str, Any] = {
         "dataset-name": ds_name,
@@ -635,9 +683,9 @@ def run_live_fl_benchmark(args: argparse.Namespace, dynamic: bool) -> dict[str, 
         + (f", phase={phase_len}" if args.schedule_mode == "block" else "")
         + (f", drift_tau={drift_threshold:g}, reset={drift_reset_mode}" if drift_threshold > 0.0 else "")
         + (f", w_iid={iid_warmup_rounds}r" if iid_warmup_rounds > 0 else "")
-        + f", holdout={eff_holdout}, seed={args.seed})"
+        + f", holdout={eff_holdout}, eval={eval_metric}, seed={args.seed})"
         if dynamic
-        else f"STATIC ({args.partition} + {args.transform}, holdout={eff_holdout}, seed={args.seed})"
+        else f"STATIC ({args.partition} + {args.transform}, holdout={eff_holdout}, eval={eval_metric}, seed={args.seed})"
     )
     print(
         f"=== LIVE {ds_name.upper()} (C={num_classes}) FL BENCHMARK | {mode_tag} | "
@@ -653,10 +701,14 @@ def run_live_fl_benchmark(args: argparse.Namespace, dynamic: bool) -> dict[str, 
             tag += f"_tau{tau_str}_{drift_reset_mode}_iid{iid_warmup_rounds}"
         if eff_holdout == "none":
             tag += "_noholdout"
+        if eval_metric == "client_val":
+            tag += "_cval"
         if int(args.seed) != 42:
             tag += f"_s{int(args.seed)}"
     else:
         tag = f"fl_static_{ds_name}_{args.partition}_{args.transform}"
+        if eval_metric == "client_val":
+            tag += "_cval"
     out_json = out_dir / f"claude_{tag}_{args.model}_results.json"
     lb_csv = out_dir / f"claude_{tag}_{args.model}_leaderboard.csv"
     sel_csv = out_dir / f"claude_{tag}_{args.model}_selection_table.csv"
@@ -830,7 +882,7 @@ def run_live_fl_benchmark(args: argparse.Namespace, dynamic: bool) -> dict[str, 
                 )
                 ev_model = model_cls()
                 ev_model.load_state_dict(arrays.to_torch_state_dict())
-                t_loss, t_acc = test_model(ev_model, testloader, device)
+                t_loss, t_acc = _eval_round_model(ev_model, rnd)
                 router.update_best_anchor(float(t_acc), arrays)
                 tr_loss = float(agg_metrics.get("train_loss", 0.0)) if agg_metrics else 0.0
                 history.append(
@@ -934,7 +986,7 @@ def run_live_fl_benchmark(args: argparse.Namespace, dynamic: bool) -> dict[str, 
                     arrays = agg_arrays
                 ev_model = model_cls()
                 ev_model.load_state_dict(arrays.to_torch_state_dict())
-                t_loss, t_acc = test_model(ev_model, testloader, device)
+                t_loss, t_acc = _eval_round_model(ev_model, rnd)
                 tr_loss = float(agg_metrics.get("train_loss", 0.0)) if agg_metrics else 0.0
                 if dynamic:
                     p_n, t_n, _ = select_round_strategy(
@@ -1129,6 +1181,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--lr", type=float, default=0.05)
     parser.add_argument("--min-lr", type=float, default=0.002)
     parser.add_argument("--alpha", type=float, default=0.3)
+    parser.add_argument(
+        "--eval-metric",
+        choices=["client_val", "global_test"],
+        default="global_test",
+        help="Live FL evaluation metric: 'client_val' (mean accuracy across K clients' local test/val splits, matching 550-sample benchmark) or 'global_test'",
+    )
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--offline", action="store_true")
     return parser.parse_args()
