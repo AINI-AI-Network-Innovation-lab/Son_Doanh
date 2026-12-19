@@ -738,7 +738,12 @@ def build_iid_warmstart_weights(
         cache_file = cdir / f"w_iid_{ds_name}_{model_name}_k{num_partitions}_e{local_epochs}_r{n_rounds}_s{seed}.pt"
         if cache_file.is_file():
             payload = torch.load(cache_file, map_location="cpu", weights_only=False)
-            sd = {k: v.detach().cpu().clone() for k, v in payload["state_dict"].items()}
+            sd = {
+                k: v.detach().cpu().to(initial_sd[k].dtype).clone()
+                if k in initial_sd
+                else v.detach().cpu().clone()
+                for k, v in payload["state_dict"].items()
+            }
             cached_acc = payload.get("test_acc")
             print(
                 f"[IID Warm-Start] Loaded cached w_iid ({cache_file.name}"
@@ -790,7 +795,12 @@ def build_iid_warmstart_weights(
         if agg_arrays is not None:
             arrays = agg_arrays
 
-    w_iid_sd = {k: v.detach().cpu().clone() for k, v in arrays.to_torch_state_dict().items()}
+    w_iid_sd = {
+        k: v.detach().cpu().to(initial_sd[k].dtype).clone()
+        if k in initial_sd
+        else v.detach().cpu().clone()
+        for k, v in arrays.to_torch_state_dict().items()
+    }
     iid_acc: float | None = None
     if testloader is not None:
         from common.training import test_model as _test_model

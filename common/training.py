@@ -122,9 +122,11 @@ def find_last_linear_weight_key(state_dict: Mapping[str, torch.Tensor]) -> str:
 
 
 def _is_trainable_float_key(key: str, tensor: torch.Tensor) -> bool:
-    """Return True for floating parameters/weights excluding BatchNorm running statistics."""
+    """Return True for floating parameters/weights excluding BatchNorm statistics and counters."""
     return tensor.is_floating_point() and not (
-        key.endswith(".running_mean") or key.endswith(".running_var")
+        key.endswith(".running_mean")
+        or key.endswith(".running_var")
+        or key.endswith(".num_batches_tracked")
     )
 
 
@@ -179,8 +181,12 @@ def apply_flat_update(
     offset = 0
     direction_cpu = flat_direction.detach().float().cpu()
     for key, ref_tensor in base_state_dict.items():
-        if not ref_tensor.is_floating_point():
-            updated[key] = ref_tensor.detach().cpu().clone()
+        if not ref_tensor.is_floating_point() or key.endswith(".num_batches_tracked"):
+            updated[key] = (
+                ref_tensor.detach().cpu().long().clone()
+                if key.endswith(".num_batches_tracked")
+                else ref_tensor.detach().cpu().clone()
+            )
             continue
         if not _is_trainable_float_key(key, ref_tensor):
             if fallback_state_dicts:
@@ -215,8 +221,12 @@ def weighted_state_dict_average(
 
     aggregated: dict[str, torch.Tensor] = {}
     for key, ref_tensor in state_dicts[0].items():
-        if not ref_tensor.is_floating_point():
-            aggregated[key] = ref_tensor.detach().cpu().clone()
+        if not ref_tensor.is_floating_point() or key.endswith(".num_batches_tracked"):
+            aggregated[key] = (
+                ref_tensor.detach().cpu().long().clone()
+                if key.endswith(".num_batches_tracked")
+                else ref_tensor.detach().cpu().clone()
+            )
             continue
         acc = torch.zeros_like(ref_tensor, dtype=torch.float32, device="cpu")
         for w, sd in zip(norm_weights, state_dicts):
