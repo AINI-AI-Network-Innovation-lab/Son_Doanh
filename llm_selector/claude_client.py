@@ -32,8 +32,10 @@ import httpx
 from llm_selector.algo_catalog import ALL12_CATALOG, REPO_ROOT, AlgoEntry
 from llm_selector.prompt_builder import (
     build_client_signals_prompt_bundle,
+    build_zero_leakage_prompt_bundle,
     parse_and_validate_llm_choice,
     select_reference_examples,
+    select_reference_examples_with_meta,
 )
 
 DEFAULT_CLAUDE_MODEL = "claude-sonnet-4-6"
@@ -43,12 +45,37 @@ DEFAULT_CLAUDE_CACHE_PATH = REPO_ROOT / "results" / "claude_api_cache.jsonl"
 TOOL_NAME_SELECT_ALGO = "select_fl_algorithm"
 
 
+def _read_base_url_from_dotenv() -> str | None:
+    for p in (REPO_ROOT / ".env", pathlib.Path.cwd() / ".env"):
+        if not p.is_file():
+            continue
+        try:
+            lines = p.read_text(encoding="utf-8", errors="ignore").splitlines()
+        except OSError:
+            continue
+        for raw_line in lines:
+            line = raw_line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            if line.startswith("export "):
+                line = line[len("export ") :].strip()
+            k, v = line.split("=", 1)
+            k = k.strip()
+            if k in ("ANTHROPIC_BASE_URL", "CLAUDE_BASE_URL", "API_BASE_URL"):
+                val = v.strip().strip('"').strip("'")
+                if val:
+                    return val
+    return None
+
+
 def normalize_anthropic_base_url(base_url: str | None = None) -> str:
-    """Resolve and normalize Anthropic-compatible base URL (supports `ANTHROPIC_BASE_URL` env)."""
+    """Resolve and normalize Anthropic-compatible base URL (supports env & `.env`)."""
     raw = str(
         base_url
         or os.environ.get("ANTHROPIC_BASE_URL")
         or os.environ.get("CLAUDE_BASE_URL")
+        or os.environ.get("API_BASE_URL")
+        or _read_base_url_from_dotenv()
         or ANTHROPIC_API_BASE_URL
     ).strip().rstrip("/")
     if not raw.endswith("/v1"):
@@ -129,8 +156,19 @@ class ClaudeResponseCache:
                 f.write(json.dumps(record, ensure_ascii=False) + "\n")
 
 
+_PLACEHOLDER_KEYS = {"my_api_key", "your_api_key", "your_api_key_here", "replace_me"}
+_API_KEY_ENV_NAMES = ("API_KEY", "ANTHROPIC_API_KEY", "CLAUDE_API_KEY")
+
+
+def _is_valid_key_value(val: str | None) -> bool:
+    if not isinstance(val, str):
+        return False
+    s = val.strip()
+    return bool(s) and s.lower() not in _PLACEHOLDER_KEYS
+
+
 def _read_claude_key_from_dotenv(dotenv_path: pathlib.Path) -> tuple[str | None, str | None]:
-    """Parse `ANTHROPIC_API_KEY` or `CLAUDE_API_KEY` from `.env` without echoing contents."""
+    """Parse `API_KEY`, `ANTHROPIC_API_KEY`, or `CLAUDE_API_KEY` from `.env` without echoing contents."""
     if not dotenv_path.is_file():
         return None, None
     try:
@@ -149,45 +187,45 @@ def _read_claude_key_from_dotenv(dotenv_path: pathlib.Path) -> tuple[str | None,
             continue
         k, v = line.split("=", 1)
         k = k.strip()
-        if k not in ("ANTHROPIC_API_KEY", "CLAUDE_API_KEY"):
+        if k not in _API_KEY_ENV_NAMES:
             continue
         val = v.strip()
         if len(val) >= 2 and ((val[0] == val[-1] == '"') or (val[0] == val[-1] == "'")):
             val = val[1:-1].strip()
-        if val:
+        if _is_valid_key_value(val):
             found[k] = val
 
-    for key_name in ("ANTHROPIC_API_KEY", "CLAUDE_API_KEY"):
+    for key_name in _API_KEY_ENV_NAMES:
         if key_name in found:
             return found[key_name], f"dotenv:{dotenv_path.name}:{key_name}"
     return None, None
 
 
 def _read_claude_key_from_colab_userdata() -> tuple[str | None, str | None]:
-    """Read `ANTHROPIC_API_KEY` or `CLAUDE_API_KEY` from Google Colab Secrets."""
+    """Read `API_KEY`, `ANTHROPIC_API_KEY`, or `CLAUDE_API_KEY` from Google Colab Secrets."""
     try:
         from google.colab import userdata  # type: ignore[import-not-found]
     except Exception:
         return None, None
 
-    for key_name in ("ANTHROPIC_API_KEY", "CLAUDE_API_KEY"):
+    for key_name in _API_KEY_ENV_NAMES:
         try:
             val = userdata.get(key_name)
         except Exception:
             val = None
-        if isinstance(val, str) and val.strip():
-            return val.strip(), f"colab_userdata:{key_name}"
+        if _is_valid_key_value(val):
+            return str(val).strip(), f"colab_userdata:{key_name}"
     return None, None
 
 
 def resolve_claude_api_key(api_key: str | None = None) -> tuple[str, str]:
     """Resolve `(secret_key, source_label)` safely without printing or logging the key."""
-    if isinstance(api_key, str) and api_key.strip():
-        return api_key.strip(), "explicit_arg"
+    if _is_valid_key_value(api_key):
+        return str(api_key).strip(), "explicit_arg"
 
-    for env_name in ("ANTHROPIC_API_KEY", "CLAUDE_API_KEY"):
+    for env_name in _API_KEY_ENV_NAMES:
         val = os.environ.get(env_name, "").strip()
-        if val:
+        if _is_valid_key_value(val):
             return val, f"env:{env_name}"
 
     colab_val, colab_src = _read_claude_key_from_colab_userdata()
@@ -206,10 +244,8 @@ def resolve_claude_api_key(api_key: str | None = None) -> tuple[str, str]:
             return val, src
 
     raise ClaudeAPIError(
-        "Missing ANTHROPIC_API_KEY (or CLAUDE_API_KEY). "
-        "On Google Colab: add ANTHROPIC_API_KEY in the left sidebar Secrets (key icon) and enable notebook access, "
-        "or enter it via getpass.getpass(). "
-        "Locally: save ANTHROPIC_API_KEY=... in the repository .env file."
+        "Missing API_KEY (or ANTHROPIC_API_KEY / CLAUDE_API_KEY). "
+        "Put API_KEY=<your_real_key> in the repository .env file, or set it in Colab/Kaggle Secrets."
     )
 
 
@@ -802,9 +838,44 @@ class ClaudeAlgoSelector:
         exclude_sample_key: str | None = None,
         exclude_combo_id: int | None = None,
         exclude_partition_transform: tuple[str, str] | None = None,
+        exclude_partition_name: str | None = None,
+        exclude_transform_name: str | None = None,
+        zero_leakage_prompt: bool = False,
         metadata: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Filter reference examples (zero data leakage), build prompt bundle, and invoke Claude."""
+        if zero_leakage_prompt:
+            selected_refs, selected_dists, retrieval_meta = select_reference_examples_with_meta(
+                reference_examples,
+                query_X=query_X,
+                signal_names=signal_names,
+                query_X_summary=query_X_summary,
+                retrieval_mode=retrieval_mode,
+                top_k=top_k_examples,
+                exclude_sample_key=exclude_sample_key,
+                exclude_combo_id=exclude_combo_id,
+                exclude_partition_transform=exclude_partition_transform,
+                exclude_partition_name=exclude_partition_name,
+                exclude_transform_name=exclude_transform_name,
+            )
+            bundle = build_zero_leakage_prompt_bundle(
+                nearest_examples=selected_refs,
+                nearest_dists=selected_dists,
+                retrieval_meta=retrieval_meta,
+                query_X=query_X,
+                signal_names=signal_names,
+                query_X_summary=query_X_summary,
+                entries=self.entries,
+                signal_repr=signal_repr,
+                include_predicted_scores=self.include_predicted_scores,
+                verify_zero_leakage=True,
+            )
+            res = self.select_from_prompt_bundle(bundle, metadata=metadata)
+            res["num_reference_examples"] = len(selected_refs)
+            res["retrieval_mode"] = retrieval_mode
+            res["retrieval_meta"] = retrieval_meta
+            return res
+
         selected_refs = select_reference_examples(
             reference_examples,
             query_X=query_X,

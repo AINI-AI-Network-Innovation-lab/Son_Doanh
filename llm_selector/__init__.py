@@ -31,20 +31,26 @@ from llm_selector.client_signals import (
     get_signal_catalog_dicts,
     summarize_client_signals,
 )
+from llm_selector.lnca_retriever import LNCARetriever, get_or_fit_lnca_retriever
 from llm_selector.merger import load_jsonl_samples, merge_session_files
 from llm_selector.prep_runner import generate_prep_sample, run_prep_grid
 from llm_selector.prompt_builder import (
+    assert_zero_prompt_leakage,
     build_client_signals_context_payload,
     build_client_signals_prompt_bundle,
     build_client_signals_system_prompt,
     build_context_payload,
     build_prompt_bundle,
     build_system_prompt,
+    build_zero_leakage_context_payload,
+    build_zero_leakage_prompt_bundle,
+    build_zero_leakage_system_prompt,
     format_example_xa,
     format_example_ya,
     parse_and_validate_llm_choice,
     resolve_default_dataset_path,
     select_reference_examples,
+    select_reference_examples_with_meta,
 )
 from llm_selector.signal_extractor import (
     build_combo_client_data,
@@ -67,8 +73,10 @@ __all__ = [
     "DEFAULT_10_SEEDS",
     "DEFAULT_CLAUDE_CACHE_PATH",
     "DEFAULT_CLAUDE_MODEL",
+    "LNCARetriever",
     "SIGNAL_NAMES",
     "T456_CATALOG",
+    "assert_zero_prompt_leakage",
     "build_55_combos",
     "build_client_signals_context_payload",
     "build_client_signals_prompt_bundle",
@@ -77,6 +85,9 @@ __all__ = [
     "build_context_payload",
     "build_prompt_bundle",
     "build_system_prompt",
+    "build_zero_leakage_context_payload",
+    "build_zero_leakage_prompt_bundle",
+    "build_zero_leakage_system_prompt",
     "extract_client_signals_from_splits",
     "extract_sample_client_signals",
     "format_example_xa",
@@ -84,6 +95,7 @@ __all__ = [
     "generate_prep_sample",
     "generate_t456_or_all12_sample",
     "get_algo_index_map",
+    "get_or_fit_lnca_retriever",
     "get_signal_catalog_dicts",
     "has_claude_api_key",
     "instantiate_strategy",
@@ -96,5 +108,6 @@ __all__ = [
     "run_round1_and_extract_signals",
     "run_t456_grid",
     "select_reference_examples",
+    "select_reference_examples_with_meta",
     "summarize_client_signals",
 ]

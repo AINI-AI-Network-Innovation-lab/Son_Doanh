@@ -28,6 +28,46 @@ from llm_selector.algo_catalog import (
     AlgoEntry,
     get_algo_index_map,
 )
+from llm_selector.lnca_retriever import get_or_fit_lnca_retriever
+
+# Forbidden dataset-partition & transform identifiers that MUST NEVER appear in zero-leakage prompts.
+FORBIDDEN_LEAKAGE_TOKENS: tuple[str, ...] = (
+    "balanced_iid",
+    "inner_dirichlet",
+    "classwise_dirichlet",
+    "pathological_k2",
+    "majority_skew",
+    "rare_class_isolated",
+    "log_normal_quantity",
+    "coupled_qty_label",
+    "fds_embedding",
+    "dirichlet_sinkhorn",
+    "left_tail_overfit",
+    "gaussian_noise_graded",
+    "rotation_clusters",
+    "brightness_contrast_shift",
+    "heterogeneous_label_noise",
+)
+
+# Strictly neutral mathematical & statistical definitions of the 15 t=0 client signals
+# (zero partitioner names, zero transform names, zero hand-coded algorithm mapping hints).
+SIGNAL_NEUTRAL_GUIDE_VI: dict[str, str] = {
+    "log_n_eff": "Quy mo mau hieu dung sau khu trung lap: ln(1 + n_eff) / ln(5001) (so cang nho chung to may co it mau huan luyen).",
+    "r_dup": "Ty le mau trung lap cam nhan theo ma bam MeanHash 8x8 trong [0, 1].",
+    "S_entropy": "Entropy Shannon chuan hoa cua phan phoi nhan cuc bo trong [0, 1] (0 = tap trung 1 lop, 1 = deu tren tat ca C lop).",
+    "HD_uniform": "Khoang cach Hellinger giua phan phoi nhan cuc bo va phan phoi deu 1/C trong [0, 1].",
+    "m_missing_tau5": "Ty le lop co so mau nho hon 5 tren tong so C lop trong [0, 1].",
+    "log_IR_capped": "Ty so mat can bang giua lop lon nhat va lop nho nhat theo thang log da chan tran trong [0, 1].",
+    "label_peer_align": "Tuong dong cosine trung binh giua phac thao truc giao ngau nhien (Haar) cua phan phoi nhan may nay voi cac may khac trong [-1, 1].",
+    "mu_luminance": "Do sang trung binh cua anh dau vao cuc bo tren thang [0, 1].",
+    "sigma_contrast": "Do lech chuan do tuong phan anh dau vao cuc bo.",
+    "r_clip_sat": "Ty le diem anh cham bien bao hoa <= 0.01 hoac >= 0.99 trong [0, 1].",
+    "r_hf_noise": "Ty le nang luong thanh phan tan so cao (hieu giua anh goc va anh lam muot) tren phuong sai anh.",
+    "edge_anisotropy": "Do bat dang huong gradient canh theo hai truc ngang va doc: (E_x - E_y) / (E_x + E_y) trong [-1, 1].",
+    "vendi_diversity": "Chi so da dang pho tri rieng Vendi tren khong gian dac trung khong gian-mau 20 chieu trong [0, 1].",
+    "feat_mmd_peer": "Khoang cach MMD trung binh giua phac thao dac trung DP-RFF 32 chieu cua may nay voi cac may khac.",
+    "r_knn_disagree": "Ty le mau ma nhan goc khac voi nhan da so cua 5 lang gieng dac trung gan nhat cuc bo trong [0, 1].",
+}
 
 # Concise Non-IID data-heterogeneity suitability guide for all 12 candidate algorithms (T1..T6).
 ALGO_HETEROGENEITY_GUIDE_VI: dict[int, str] = {
@@ -259,9 +299,25 @@ def select_reference_examples(
             round_idx += 1
         return selected
 
+    mode = str(retrieval_mode).strip().lower()
+    if mode in ("lnca_l1", "lnca_l2", "lnca_acc_l1", "lnca_acc_l2"):
+        refs, _, _ = select_reference_examples_with_meta(
+            examples_samples=examples_samples,
+            query_X=query_X,
+            signal_names=signal_names,
+            query_X_summary=query_X_summary,
+            retrieval_mode=mode,
+            top_k=top_k,
+            exclude_sample_key=exclude_sample_key,
+            exclude_combo_id=exclude_combo_id,
+            exclude_partition_transform=exclude_partition_transform,
+        )
+        return refs
+
     if mode != "knn":
         raise ValueError(
-            f"Unsupported retrieval_mode='{retrieval_mode}', expected 'all', 'knn', or 'stratified'"
+            f"Unsupported retrieval_mode='{retrieval_mode}', expected 'all', 'knn', 'stratified', "
+            "'lnca_l1', 'lnca_l2', 'lnca_acc_l1', or 'lnca_acc_l2'"
         )
 
     sig_list = (
@@ -875,3 +931,350 @@ def parse_and_validate_llm_choice(
         result["predicted_scores"] = [round(v, 6) for v in scores_vec]
 
     return result
+
+
+def select_reference_examples_with_meta(
+    examples_samples: list[dict[str, Any]],
+    *,
+    query_X: list[list[float]] | None = None,
+    signal_names: list[str] | None = None,
+    query_X_summary: dict[str, dict[str, float]] | None = None,
+    retrieval_mode: str = "lnca_l1",
+    top_k: int = 60,
+    exclude_sample_key: str | None = None,
+    exclude_combo_id: int | None = None,
+    exclude_partition_transform: tuple[str, str] | None = None,
+    exclude_partition_name: str | None = None,
+    exclude_transform_name: str | None = None,
+    lnca_rank: int = 16,
+    lnca_seed: int = 42,
+) -> tuple[list[dict[str, Any]], list[float], dict[str, Any]]:
+    """Leak-free reference filtering + Tier-1/Tier-2 retrieval returning `(samples, distances, meta)`.
+
+    Supports:
+      - `lnca_l1`     : Low-Rank L-NCA (r=16, combo Soft-NN) + exact Manhattan L1 (recommended default)
+      - `lnca_l2`     : Low-Rank L-NCA (r=16, combo Soft-NN) + exact Euclidean L2
+      - `lnca_acc_l1` : Low-Rank L-NCA (r=16, 12-D accuracy_mean regression) + exact Manhattan L1
+      - `lnca_acc_l2` : Low-Rank L-NCA (r=16, 12-D accuracy_mean regression) + exact Euclidean L2
+      - `knn`         : Clamped Z-score (floor=0.01) + exact Euclidean L2
+      - `all` / `stratified`
+    """
+    filtered: list[dict[str, Any]] = []
+    for s in examples_samples:
+        if exclude_sample_key is not None and str(s.get("sample_key")) == str(exclude_sample_key):
+            continue
+        if (
+            exclude_combo_id is not None
+            and s.get("combo_id") is not None
+            and int(s["combo_id"]) == int(exclude_combo_id)
+        ):
+            continue
+        if exclude_partition_transform is not None:
+            p_ex, t_ex = exclude_partition_transform
+            if str(s.get("partition_name")) == str(p_ex) and str(s.get("transform_name")) == str(t_ex):
+                continue
+        if exclude_partition_name is not None and str(s.get("partition_name")) == str(exclude_partition_name):
+            continue
+        if exclude_transform_name is not None and str(s.get("transform_name")) == str(exclude_transform_name):
+            continue
+        filtered.append(s)
+
+    if not filtered:
+        return [], [], {"method": retrieval_mode, "top_k": 0, "ood_status": "unknown"}
+
+    sig_list = (
+        [str(x) for x in signal_names]
+        if signal_names is not None
+        else [str(x) for x in filtered[0].get("signal_names", [])]
+    )
+    mode = str(retrieval_mode).strip().lower()
+
+    if mode in ("all", "stratified"):
+        chosen = select_reference_examples(
+            filtered,
+            query_X=query_X,
+            signal_names=sig_list,
+            query_X_summary=query_X_summary,
+            retrieval_mode=mode,
+            top_k=top_k,
+        )
+        return chosen, [0.0] * len(chosen), {
+            "method": mode,
+            "metric": "none",
+            "top_k": len(chosen),
+            "ood_status": "not_measured",
+        }
+
+    if query_X_summary is not None:
+        q_sum = query_X_summary
+    elif query_X is not None:
+        q_sum = _compute_summary_from_matrix(query_X, sig_list, digits=6)
+    else:
+        raise ValueError(f"retrieval_mode='{retrieval_mode}' requires query_X_summary or query_X")
+
+    if mode in ("lnca_l1", "lnca_l2", "lnca_acc_l1", "lnca_acc_l2"):
+        target_mode = "accuracy" if "_acc_" in mode else "combo"
+        metric = "l1" if mode.endswith("_l1") else "l2"
+        retriever = get_or_fit_lnca_retriever(
+            reference_samples=filtered,
+            signal_names=sig_list,
+            rank=lnca_rank,
+            target_mode=target_mode,
+            seed=lnca_seed,
+        )
+        return retriever.retrieve_top_k(q_sum, top_k=top_k, metric=metric, clip_query=True)
+
+    if mode == "knn":
+        ref_vecs = []
+        for s in filtered:
+            s_sum_existing = _sample_summary(s)
+            if s_sum_existing is not None:
+                ref_vecs.append(_summary_feature_vector_from_dict(s_sum_existing, sig_list))
+            else:
+                s_sum = _compute_summary_from_matrix(_sample_signals(s), sig_list, digits=6)
+                ref_vecs.append(_summary_feature_vector_from_dict(s_sum, sig_list))
+        mat = np.vstack(ref_vecs)
+        q_vec = _summary_feature_vector_from_dict(q_sum, sig_list)
+        mu = np.mean(mat, axis=0)
+        sd = np.maximum(np.std(mat, axis=0, ddof=0), 0.01)
+        z_mat = (mat - mu) / sd
+        z_q = np.clip((q_vec - mu) / sd, -5.0, 5.0)
+        dists = np.sqrt(np.sum((z_mat - z_q[None, :]) ** 2, axis=1))
+        k_eff = max(1, min(int(top_k), len(filtered)))
+        order = np.argsort(dists, kind="mergesort")[:k_eff]
+        chosen = [filtered[int(i)] for i in order]
+        top_d = [round(float(dists[int(i)]), 4) for i in order]
+        return chosen, top_d, {
+            "method": "Clamped-ZScore(floor=0.01) + Euclidean(L2)",
+            "metric": "l2",
+            "embedding_dim": int(mat.shape[1]),
+            "top_k": k_eff,
+            "nearest_dist": top_d[0],
+            "median_top10_dist": round(float(np.median(top_d[: min(10, len(top_d))])), 4),
+            "ood_status": "not_calibrated",
+        }
+
+    raise ValueError(f"Unsupported retrieval_mode='{retrieval_mode}'")
+
+
+def assert_zero_prompt_leakage(system_prompt: str, context_json_str: str) -> None:
+    """Raise `AssertionError` if any partitioner or transform name leaks into System Prompt or Context."""
+    combined = (system_prompt + "\n" + context_json_str).lower()
+    leaked = [tok for tok in FORBIDDEN_LEAKAGE_TOKENS if tok.lower() in combined]
+    if leaked:
+        raise AssertionError(f"Zero-leakage violation: found forbidden dataset regime tokens {leaked} in prompt!")
+
+
+def build_zero_leakage_system_prompt(
+    signal_names: list[str] | None = None,
+    entries: list[AlgoEntry] | None = None,
+    include_predicted_scores: bool = False,
+) -> str:
+    """Build a 100% static, zero-leakage System Prompt (ideal for Prompt Caching & OOD generalization).
+
+    Contains ONLY:
+      1. Role, task, and OOD-aware reasoning rules (no partition/transform label hints).
+      2. Neutral statistical/physical definitions of the 15 `t = 0` client signals.
+      3. Original paper aggregation mechanisms of the 12 candidate algorithms (`T1..T6`).
+      4. Input Context JSON specification and mandatory JSON Output contract.
+    Reference examples are placed in the User Context (`build_zero_leakage_context_payload`) so the
+    System Prompt remains 100% identical across every query and contains zero partition-to-algo rules.
+    """
+    algos = list(entries) if entries is not None else list(ALL12_CATALOG)
+    m_algos = len(algos)
+    sig_list = (
+        [str(s) for s in signal_names]
+        if signal_names is not None
+        else list(SIGNAL_NEUTRAL_GUIDE_VI.keys())
+    )
+    d_sig = len(sig_list)
+
+    sig_lines = [
+        f"  {idx:2d}. `{s_name}` (hang {idx - 1}): "
+        f"{SIGNAL_NEUTRAL_GUIDE_VI.get(s_name, 'Tin hieu thong ke du lieu cuc bo tinh tai t = 0.')}"
+        for idx, s_name in enumerate(sig_list, start=1)
+    ]
+    signals_block = "\n".join(sig_lines)
+
+    algo_lines = [
+        f"- Chi so {e.algo_id}: {e.name} [{e.paper_ref}] ({e.group})\n"
+        f"  + Co che tong hop goc: {e.mechanism_desc_vi}"
+        for e in algos
+    ]
+    algo_block = "\n".join(algo_lines)
+
+    input_contract = {
+        "query": {
+            "num_clients": "So nguyen duong K: so client tham gia phien hoc lien ket hien tai.",
+            "algo_index_map": f"Anh xa chi so '1'..'{m_algos}' sang ten chinh xac cua {m_algos} thuat toan.",
+            "signal_names": f"Danh sach {d_sig} ten tin hieu theo dung thu tu hang 0..{d_sig - 1}.",
+            "data_signals_summary": "Thong ke {mean, std, min, max} ngang qua K client cho tung tin hieu.",
+            "data_signals": f"Ma tran so thuc [{d_sig} x K] cua bai toan truy van tinh tai t = 0.",
+        },
+        "retrieval_meta": {
+            "method": "Phuong phap chieu khong gian va do khoang cach tim lang gieng (vi du L-NCA + Manhattan L1).",
+            "nearest_dist": "Khoang cach tu mau truy van toi mau tham chieu gan nhat.",
+            "median_top10_dist": "Trung vi khoang cach cua 10 mau tham chieu gan nhat.",
+            "intra_regime_p99_threshold": "Nguong khoang cach phan vi 99% giua hai mau cung che do du lieu.",
+            "ood_status": "'in_distribution' neu mau truy van nam sat kho tham chieu, hoac 'out_of_distribution' neu nam xa.",
+        },
+        "nearest_reference_examples": (
+            f"Danh sach Top-K mau lich su gan nhat (sap tang dan theo khoang cach dist). "
+            f"Moi mau gom: rank, dist, X_stat ([{d_sig} x 4] gom [mean, std, min, max]), "
+            f"accuracy_mean ([{m_algos}] do chinh xac hoi tu cua 12 thuat toan 1..{m_algos}), "
+            "best_algo_id va top3_algo_ids."
+        ),
+    }
+
+    output_contract: dict[str, str] = {
+        "selected_algo_id": f"So nguyen duy nhat trong [1, {m_algos}] chi dinh thuat toan duoc chon.",
+        "selected_algo_name": "Ten chinh xac khop voi selected_algo_id trong algo_index_map.",
+    }
+    if include_predicted_scores:
+        output_contract["predicted_scores"] = (
+            f"Danh sach {m_algos} so thuc uoc luong do chinh xac trung binh ky vong [A_1, ..., A_{m_algos}]."
+        )
+        example_out = (
+            '{"selected_algo_id": 5, "selected_algo_name": "FedA2W", '
+            '"predicted_scores": [0.61, 0.62, 0.59, 0.60, 0.65, 0.63, 0.42, 0.64, 0.45, 0.58, 0.54, 0.63]}'
+        )
+    else:
+        example_out = '{"selected_algo_id": 5, "selected_algo_name": "FedA2W"}'
+
+    return (
+        "# 1. VAI TRO VA NHIEM VU\n"
+        "- Vai tro: Ban la bo chon thuat toan tong hop mo hinh toan cuc cho he thong Hoc lien ket.\n"
+        f"- Nhiem vu: Dua tren {d_sig} tin hieu thong ke cuc bo tai t = 0 cua bai toan truy van (`query`), "
+        "nguyen ly toan hoc cua 12 thuat toan ung vien, va bang ket qua thuc nghiem cua cac mau lich su gan nhat "
+        f"(`nearest_reference_examples`), hay chon DUNG 1 thuat toan trong `1..{m_algos}` cho do chinh xac hoi tu "
+        "trung binh (`accuracy_mean`) cao nhat va on dinh nhat (tranh cac thuat toan de sup do).\n\n"
+        f"# 2. DINH NGHIA {d_sig} TIN HIEU DU LIEU CUC BO TAI t = 0\n"
+        f"{signals_block}\n\n"
+        f"# 3. NGUYEN LY TOAN HOC CUA {m_algos} THUAT TOAN UNG VIEN (1..{m_algos})\n"
+        f"{algo_block}\n\n"
+        "# 4. QUY TAC SUY LUAN TONG QUAT HOA\n"
+        "1. Khong gia dinh bai toan truy van thuoc mot khuon mau co dinh nao; hay doc truc tiep cac truc so lieu "
+        "trong `query.data_signals_summary` va `query.data_signals` (do chenh lech co mau, muc do lech phan phoi nhan, "
+        "tuong dong phan phoi giua cac may, muc nhieu/lech mien anh va muc mau thuan nhan-dac trung).\n"
+        "2. Kiem tra `retrieval_meta.ood_status` va khoang cach `dist` cua cac mau trong `nearest_reference_examples`:\n"
+        "   - Khi `ood_status == 'in_distribution'` (khoang cach nho hon nguong): uu tien cao bang `accuracy_mean` "
+        "cua nhom mau co `dist` nho nhat, chu y tinh on dinh trung binh va tranh thuat toan co phuong sai suy giam manh.\n"
+        "   - Khi `ood_status == 'out_of_distribution'` (khoang cach lon hon nguong): khong bam cung vao 1 mau don le; "
+        "ket hop xu huong trung binh cua cac mau gan nhat voi phan tich nguyen ly co che tong hop o Muc 3.\n"
+        "3. Luon tra ve DUY NHAT 1 doi tuong JSON hop le (hoac goi dung tool `select_fl_algorithm`), khong kem giai thich ngoai JSON.\n\n"
+        "# 5. QUY UOC DAU VAO VA DAU RA\n"
+        "## 5.1. Cau truc JSON dau vao (User Context):\n"
+        f"{json.dumps(input_contract, ensure_ascii=False, indent=2)}\n\n"
+        "## 5.2. Cau truc JSON dau ra bat buoc:\n"
+        f"{json.dumps(output_contract, ensure_ascii=False, indent=2)}\n"
+        f"Vi du dau ra hop le: {example_out}\n"
+    )
+
+
+def build_zero_leakage_context_payload(
+    *,
+    query_X: list[list[float]],
+    signal_names: list[str],
+    nearest_examples: list[dict[str, Any]],
+    nearest_dists: list[float],
+    retrieval_meta: dict[str, Any],
+    query_X_summary: dict[str, dict[str, float]] | None = None,
+    entries: list[AlgoEntry] | None = None,
+    round_digits: int = 4,
+    signal_repr: str = "summary",
+) -> dict[str, Any]:
+    """Build strictly leak-free User Context JSON containing the query + Top-K neighbors with `accuracy_mean`."""
+    algos = list(entries) if entries is not None else list(ALL12_CATALOG)
+    sig_list = [str(s) for s in signal_names]
+    if not sig_list:
+        raise ValueError("signal_names must be non-empty")
+    if len(query_X) != len(sig_list):
+        raise ValueError(f"query_X row count ({len(query_X)}) != signal_names ({len(sig_list)})")
+    k_clients = len(query_X[0]) if query_X else 0
+    if k_clients <= 0:
+        raise ValueError("query_X must have at least 1 client column")
+
+    rounded_x = _round_nested(query_X, digits=round_digits)
+    summary_obj = (
+        query_X_summary
+        if query_X_summary is not None
+        else _compute_summary_from_matrix(query_X, sig_list, digits=round_digits)
+    )
+
+    ref_records: list[dict[str, Any]] = []
+    for rank_idx, (s, d_val) in enumerate(zip(nearest_examples, nearest_dists), start=1):
+        a_vec = [round(float(a), round_digits) for a in _sample_accuracy_mean(s)]
+        ranked = s.get("top3_algo_ids")
+        if not ranked:
+            order = sorted(range(len(a_vec)), key=lambda i: (-a_vec[i], i))
+            ranked = [i + 1 for i in order[:3]]
+        rec: dict[str, Any] = {
+            "rank": rank_idx,
+            "dist": round(float(d_val), 4),
+        }
+        if signal_repr in ("summary", "both"):
+            rec["X_stat"] = _compact_summary_rows(s, sig_list, digits=round_digits)
+        if signal_repr in ("matrix", "both"):
+            rec["X"] = _round_nested(_sample_signals(s), digits=round_digits)
+        rec["accuracy_mean"] = a_vec
+        rec["best_algo_id"] = int(s["best_algo_id"])
+        rec["top3_algo_ids"] = [int(x) for x in ranked[:3]]
+        ref_records.append(rec)
+
+    return {
+        "query": {
+            "num_clients": int(k_clients),
+            "algo_index_map": get_algo_index_map(algos),
+            "signal_names": sig_list,
+            "data_signals_summary": summary_obj,
+            "data_signals": rounded_x,
+        },
+        "retrieval_meta": retrieval_meta,
+        "nearest_reference_examples": ref_records,
+    }
+
+
+def build_zero_leakage_prompt_bundle(
+    *,
+    nearest_examples: list[dict[str, Any]],
+    nearest_dists: list[float],
+    retrieval_meta: dict[str, Any],
+    query_X: list[list[float]],
+    signal_names: list[str],
+    query_X_summary: dict[str, dict[str, float]] | None = None,
+    entries: list[AlgoEntry] | None = None,
+    round_digits: int = 4,
+    signal_repr: str = "summary",
+    include_predicted_scores: bool = False,
+    verify_zero_leakage: bool = True,
+) -> dict[str, Any]:
+    """Return strictly zero-leakage `{'system_prompt', 'context', 'context_json_str', 'messages'}`."""
+    algos = list(entries) if entries is not None else list(ALL12_CATALOG)
+    sys_prompt = build_zero_leakage_system_prompt(
+        signal_names=signal_names,
+        entries=algos,
+        include_predicted_scores=include_predicted_scores,
+    )
+    ctx_obj = build_zero_leakage_context_payload(
+        query_X=query_X,
+        signal_names=signal_names,
+        nearest_examples=nearest_examples,
+        nearest_dists=nearest_dists,
+        retrieval_meta=retrieval_meta,
+        query_X_summary=query_X_summary,
+        entries=algos,
+        round_digits=round_digits,
+        signal_repr=signal_repr,
+    )
+    ctx_json_str = json.dumps(ctx_obj, ensure_ascii=False, separators=(",", ":"))
+    if verify_zero_leakage:
+        assert_zero_prompt_leakage(sys_prompt, ctx_json_str)
+    return {
+        "system_prompt": sys_prompt,
+        "context": ctx_obj,
+        "context_json_str": ctx_json_str,
+        "messages": [
+            {"role": "system", "content": sys_prompt},
+            {"role": "user", "content": ctx_json_str},
+        ],
+    }

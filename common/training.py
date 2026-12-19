@@ -8,8 +8,8 @@ from torch.utils.data import DataLoader
 
 
 def get_device() -> torch.device:
-    """Return CUDA device 0 if available, otherwise CPU."""
-    return torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
+    """Return the active CUDA device if available, otherwise CPU."""
+    return torch.device(f"cuda:{torch.cuda.current_device()}" if torch.cuda.is_available() else "cpu")
 
 
 def train_ce(

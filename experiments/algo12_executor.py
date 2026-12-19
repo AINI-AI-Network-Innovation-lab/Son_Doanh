@@ -196,6 +196,7 @@ def _resolve_client_trainloader(
         return trainloader, train_labels
 
     cifar_stats = bool(context.run_config.get("cifar-stats", augment))
+    stratified = bool(context.run_config.get("stratified-client-split", False))
     srv_rnd = 0 if bool(context.run_config.get("use-raw-combo-seed", False)) else 1
     trainloader, _, train_labels, _ = load_dynamic_cifar10_partition(
         partition_id=int(context.node_config["partition-id"]),
@@ -209,6 +210,7 @@ def _resolve_client_trainloader(
         partition_name_override=str(p_override) if p_override else "inner_dirichlet",
         transform_name_override=str(t_override) if t_override else "identity",
         dataset_name=dataset_name,
+        stratified_split=stratified,
     )
     return trainloader, train_labels
 
@@ -570,7 +572,9 @@ def extract_live_client_signals_for_run(
     """Extract the 15 privacy-safe client signals (`[15 x K]`) on CIFAR-10 or CIFAR-100."""
     if isinstance(device, str):
         if device == "auto":
-            dev_obj = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+            dev_obj = torch.device(
+                f"cuda:{torch.cuda.current_device()}" if torch.cuda.is_available() else "cpu"
+            )
         else:
             dev_obj = torch.device(device)
     else:

@@ -60,6 +60,34 @@ def select_round_strategy(
     return p_name, t_name, round_seed
 
 
+def _stratified_train_val_indices(
+    client_indices: np.ndarray,
+    y_all: np.ndarray,
+    test_size: float,
+    rng: np.random.Generator,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Per-class stratified train/val split inside one client preserving rare classes (count >= 2)."""
+    tr_parts: list[np.ndarray] = []
+    val_parts: list[np.ndarray] = []
+    client_y = y_all[client_indices]
+    for cls_id in np.unique(client_y):
+        cls_idx = client_indices[client_y == cls_id]
+        perm = rng.permutation(cls_idx)
+        n_c = len(perm)
+        if n_c < 2:
+            tr_parts.append(perm)
+        else:
+            n_v = max(1, min(n_c - 1, int(round(n_c * float(test_size)))))
+            val_parts.append(perm[:n_v])
+            tr_parts.append(perm[n_v:])
+    tr_idx = np.concatenate(tr_parts) if tr_parts else np.empty((0,), dtype=np.int64)
+    val_idx = np.concatenate(val_parts) if val_parts else np.empty((0,), dtype=np.int64)
+    if len(val_idx) == 0 and len(tr_idx) >= 2:
+        perm_all = rng.permutation(tr_idx)
+        val_idx, tr_idx = perm_all[:1], perm_all[1:]
+    return rng.permutation(tr_idx), rng.permutation(val_idx)
+
+
 def load_dynamic_cifar10_partition(
     partition_id: int,
     num_partitions: int,
@@ -74,6 +102,7 @@ def load_dynamic_cifar10_partition(
     partition_name_override: Optional[str] = None,
     transform_name_override: Optional[str] = None,
     dataset_name: str = "cifar10",
+    stratified_split: bool = False,
 ) -> tuple[DataLoader, DataLoader, list[int], dict[str, Any]]:
     """Run Step 1 (Partition + Validate) -> Step 2 (Transform + Validate) -> Step 3 (DataLoader)."""
     ds_name = normalize_dataset_name(dataset_name)
@@ -102,13 +131,17 @@ def load_dynamic_cifar10_partition(
 
     client_indices = _ROUND_INDEX_CACHE[cache_key][partition_id]
     rng_split = np.random.default_rng(round_seed + partition_id * 17)
-    perm_idx = rng_split.permutation(client_indices)
-
-    n_val = max(1, int(round(len(perm_idx) * test_size)))
-    if len(perm_idx) - n_val < 2:
-        n_val = max(0, len(perm_idx) - 2)
-    val_idx = perm_idx[:n_val]
-    tr_idx = perm_idx[n_val:]
+    if stratified_split:
+        tr_idx, val_idx = _stratified_train_val_indices(
+            client_indices, y_all, test_size=float(test_size), rng=rng_split
+        )
+    else:
+        perm_idx = rng_split.permutation(client_indices)
+        n_val = max(1, int(round(len(perm_idx) * test_size)))
+        if len(perm_idx) - n_val < 2:
+            n_val = max(0, len(perm_idx) - 2)
+        val_idx = perm_idx[:n_val]
+        tr_idx = perm_idx[n_val:]
 
     # Step 2: Client-level transform + validate output contract
     tr_raw = ClientRawSplit(
