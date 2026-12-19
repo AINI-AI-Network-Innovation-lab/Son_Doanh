@@ -270,21 +270,12 @@ def _resolve_parallel_workers(workers_arg: str) -> tuple[int, int]:
     return n_workers, n_gpus
 
 
-_WORKER_GPU_ID: int | None = None
-
-
-def _init_gpu_worker(gpu_queue: Any) -> None:
-    """Bind each persistent worker process cleanly to its assigned physical GPU (e.g. T4 #0 or T4 #1)."""
-    global _WORKER_GPU_ID
-    gpu_id = int(gpu_queue.get())
-    _WORKER_GPU_ID = gpu_id
+def _run_s1_contender_task(task: dict[str, Any]) -> dict[str, Any]:
+    """Execute one Scenario 1 contender to convergence on its assigned GPU/CPU."""
+    gpu_id = int(task.get("gpu_id", 0))
     if torch.cuda.is_available() and gpu_id >= 0:
         torch.cuda.set_device(gpu_id)
         torch.backends.cudnn.benchmark = True
-
-
-def _run_s1_contender_task(task: dict[str, Any]) -> dict[str, Any]:
-    """Execute one Scenario 1 contender to convergence on this worker's bound GPU/CPU."""
     device = get_device()
     c_name = str(task["c_name"])
     combo_seed = int(task["combo_seed"])
@@ -396,7 +387,11 @@ def _run_s1_contender_task(task: dict[str, Any]) -> dict[str, Any]:
 
 
 def _run_s2_contender_task(task: dict[str, Any]) -> dict[str, Any]:
-    """Execute one Scenario 2 fixed contender across all phases on this worker's bound GPU/CPU."""
+    """Execute one Scenario 2 fixed contender across all phases on its assigned GPU/CPU."""
+    gpu_id = int(task.get("gpu_id", 0))
+    if torch.cuda.is_available() and gpu_id >= 0:
+        torch.cuda.set_device(gpu_id)
+        torch.backends.cudnn.benchmark = True
     device = get_device()
     c_name = str(task["c_name"])
     trial_seed = int(task["trial_seed"])
@@ -815,7 +810,7 @@ def run_scenario1(args: argparse.Namespace) -> dict[str, Any]:
 
     if args.num_random_combos and args.num_random_combos > 0:
         rng = random.Random(int(args.seed))
-        grid55 = [(p, t) for _, _, p, t in build_55_combos()]
+        grid55 = [(str(c["partition_name"]), str(c["transform_name"])) for c in build_55_combos()]
         combos = rng.sample(grid55, k=min(int(args.num_random_combos), len(grid55)))
     else:
         combos = _parse_combo_specs(args.combos)
@@ -862,15 +857,7 @@ def run_scenario1(args: argparse.Namespace) -> dict[str, Any]:
     pool: concurrent.futures.ProcessPoolExecutor | None = None
     if n_workers > 1 and n_gpus >= 1:
         ctx = mp.get_context("spawn")
-        gpu_q = ctx.Queue()
-        for w_i in range(n_workers):
-            gpu_q.put(w_i % max(1, n_gpus))
-        pool = concurrent.futures.ProcessPoolExecutor(
-            max_workers=n_workers,
-            mp_context=ctx,
-            initializer=_init_gpu_worker,
-            initargs=(gpu_q,),
-        )
+        pool = concurrent.futures.ProcessPoolExecutor(max_workers=n_workers, mp_context=ctx)
 
     combo_records: list[dict[str, Any]] = []
     try:
@@ -966,6 +953,7 @@ def run_scenario1(args: argparse.Namespace) -> dict[str, Any]:
             task_payloads = [
                 {
                     "c_name": c_name,
+                    "gpu_id": t_i % max(1, n_gpus),
                     "combo_seed": combo_seed,
                     "ds_name": ds_name,
                     "num_classes": num_classes,
@@ -984,7 +972,7 @@ def run_scenario1(args: argparse.Namespace) -> dict[str, Any]:
                     "moon_temp": args.moon_temp,
                     "stratified_client_eval": bool(args.stratified_client_eval),
                 }
-                for c_name in ordered_contenders
+                for t_i, c_name in enumerate(ordered_contenders)
             ]
 
             if pool is not None:
@@ -1322,7 +1310,7 @@ def run_scenario2(args: argparse.Namespace) -> dict[str, Any]:
     use_loss_gate = use_wiid_gate and bool(args.loss_gate)
     run_start_wall = time.perf_counter()
 
-    grid55 = [(p, t) for _, _, p, t in build_55_combos()]
+    grid55 = [(str(c["partition_name"]), str(c["transform_name"])) for c in build_55_combos()]
     track_label = (
         f"TRACK 1 (Dual-Threshold + Loss Gate[{args.loss_gate_scope}, margin={args.loss_gate_margin:.2f}] -> w_iid / w_global)"
         if use_wiid_gate
@@ -1338,15 +1326,7 @@ def run_scenario2(args: argparse.Namespace) -> dict[str, Any]:
     pool: concurrent.futures.ProcessPoolExecutor | None = None
     if n_workers > 1 and n_gpus >= 1:
         ctx = mp.get_context("spawn")
-        gpu_q = ctx.Queue()
-        for w_i in range(n_workers):
-            gpu_q.put(w_i % max(1, n_gpus))
-        pool = concurrent.futures.ProcessPoolExecutor(
-            max_workers=n_workers,
-            mp_context=ctx,
-            initializer=_init_gpu_worker,
-            initargs=(gpu_q,),
-        )
+        pool = concurrent.futures.ProcessPoolExecutor(max_workers=n_workers, mp_context=ctx)
 
     claude_key_name = "ClaudeTrack1_DualGate" if use_wiid_gate else "ClaudeTrack2_LLMGate"
     trial_records: list[dict[str, Any]] = []
@@ -1695,6 +1675,7 @@ def run_scenario2(args: argparse.Namespace) -> dict[str, Any]:
                 s2_tasks = [
                     {
                         "c_name": c_name,
+                        "gpu_id": c_i % max(1, n_gpus),
                         "trial_seed": trial_seed,
                         "ds_name": ds_name,
                         "num_classes": num_classes,
@@ -1712,7 +1693,7 @@ def run_scenario2(args: argparse.Namespace) -> dict[str, Any]:
                         "moon_temp": args.moon_temp,
                         "stratified_client_eval": bool(args.stratified_client_eval),
                     }
-                    for c_name in fixed_contenders
+                    for c_i, c_name in enumerate(fixed_contenders)
                 ]
                 fut_map = {pool.submit(_run_s2_contender_task, tp): tp["c_name"] for tp in s2_tasks}
                 done_c = 0
