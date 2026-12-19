@@ -43,6 +43,7 @@ def render_j_plan_chart(
     export_dir: pathlib.Path,
     title_prefix: str,
     drift_threshold: float,
+    drift_reset_mode: str = "none",
 ) -> pathlib.Path | None:
     """Plot convergence curves + Server-side Drift Score timeline with vertical trigger markers."""
     if not results_json_path.is_file():
@@ -87,6 +88,7 @@ def render_j_plan_chart(
             markersize=4,
         )
 
+    trigger_label = "Drift Trigger (Switch Algo)" if drift_reset_mode == "none" else f"Drift Trigger + Reset({drift_reset_mode})"
     trigger_rounds: list[int] = []
     if claude_row is not None:
         trigger_rounds = [int(h["round"]) for h in claude_row["history"] if h.get("drift_triggered")]
@@ -97,7 +99,7 @@ def render_j_plan_chart(
                 linestyle=":",
                 linewidth=1.5,
                 alpha=0.8,
-                label="Drift Trigger + Reset" if idx_t == 0 else None,
+                label=trigger_label if idx_t == 0 else None,
             )
 
     ax_acc.set_title(f"J-Plan Drift-Gated FL — {title_prefix}", fontsize=12, fontweight="bold")
@@ -123,7 +125,8 @@ def render_j_plan_chart(
             )
         ax_drift.set_xlabel("Communication Round")
         ax_drift.set_ylabel("Drift Score d_t")
-        ax_drift.set_title("Server-Side Signal Drift Gate (Red = Triggered LLM + Reset | Grey = Held, 0 API call)", fontsize=10)
+        drift_sub = "Triggered LLM Switch" if drift_reset_mode == "none" else f"Triggered LLM + Reset({drift_reset_mode})"
+        ax_drift.set_title(f"Server-Side Signal Drift Gate (Red = {drift_sub} | Grey = Held, 0 API call)", fontsize=10)
         ax_drift.grid(axis="y", alpha=0.3)
         ax_drift.legend(fontsize=8.5, loc="upper right")
     else:
@@ -145,9 +148,15 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--schedule-mode", choices=["block", "random", "cyclic", "phased"], default="block")
     parser.add_argument("--phase-len", type=int, default=5)
     parser.add_argument("--iid-warmup-rounds", type=int, default=5)
-    parser.add_argument("--drift-threshold", type=float, default=DEFAULT_DRIFT_THRESHOLD)
-    parser.add_argument("--drift-reset-mode", choices=list(VALID_DRIFT_RESET_MODES), default="iid_init")
+    parser.add_argument("--drift-threshold", type=float, default=1.00)
+    parser.add_argument("--drift-reset-mode", choices=list(VALID_DRIFT_RESET_MODES), default="none")
     parser.add_argument("--drift-cooldown-rounds", type=int, default=0)
+    parser.add_argument("--holdout-level", choices=["none", "sample", "combo"], default="combo")
+    parser.add_argument(
+        "--no-holdout",
+        action="store_true",
+        help="Use full 550-sample reference KB without excluding matching combo (deployment mode)",
+    )
     parser.add_argument("--claude-model", type=str, default="claude-sonnet-5.5")
     parser.add_argument("--claude-base-url", type=str, default=os.environ.get("ANTHROPIC_BASE_URL", "https://api.miraiapi.com"))
     parser.add_argument("--compare-all-12", action="store_true")
@@ -164,7 +173,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--min-lr", type=float, default=0.002)
     parser.add_argument("--moon-mu", type=float, default=1.0)
     parser.add_argument("--min-interval-sec", type=float, default=1.0)
-    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--seed", type=int, default=123)
     parser.add_argument("--work-dir", type=str, default=str(REPO_ROOT / "J-plan" / "work"))
     parser.add_argument("--export-dir", type=str, default=str(REPO_ROOT / "J-plan" / "exports"))
     parser.add_argument("--cache-path", type=str, default=None)
@@ -194,7 +203,8 @@ def main() -> None:
         retrieval_mode="knn",
         top_k_examples=60,
         signal_repr="summary",
-        holdout_level="combo",
+        holdout_level="none" if args.no_holdout else args.holdout_level,
+        no_holdout=bool(args.no_holdout),
         eval_split="stratified-55",
         eval_seed=DEFAULT_10_SEEDS[0],
         limit=None,
@@ -237,14 +247,16 @@ def main() -> None:
         if src.is_file():
             shutil.copy2(src, export_dir / src.name)
 
+    eff_holdout = "none" if args.no_holdout else args.holdout_level
     chart_path = render_j_plan_chart(
         results_json_path=res_json,
         export_dir=export_dir,
         title_prefix=(
-            f"{args.dataset.upper()} | schedule={args.schedule_mode}(random n<={args.phase_len}) | "
-            f"tau={args.drift_threshold:.2f} | reset={args.drift_reset_mode} | w_iid={args.iid_warmup_rounds}r"
+            f"{args.dataset.upper()} | seed={args.seed} | block(n<={args.phase_len}) | "
+            f"tau={args.drift_threshold:.2f} | reset={args.drift_reset_mode} | holdout={eff_holdout}"
         ),
         drift_threshold=args.drift_threshold,
+        drift_reset_mode=args.drift_reset_mode,
     )
     print("\n" + "=" * 88)
     print(f"[J-Plan Exports] Thu muc chi chua Bieu do (.png) & Bang chon thuat toan (.csv): {export_dir}")

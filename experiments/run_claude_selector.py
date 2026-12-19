@@ -568,6 +568,7 @@ def run_live_fl_benchmark(args: argparse.Namespace, dynamic: bool) -> dict[str, 
     drift_threshold = float(getattr(args, "drift_threshold", 0.0))
     drift_reset_mode = str(getattr(args, "drift_reset_mode", "none"))
     drift_cooldown_rounds = int(getattr(args, "drift_cooldown_rounds", 0))
+    eff_holdout = "none" if bool(getattr(args, "no_holdout", False)) else str(getattr(args, "holdout_level", "combo"))
 
     base_run_cfg: dict[str, Any] = {
         "dataset-name": ds_name,
@@ -634,9 +635,9 @@ def run_live_fl_benchmark(args: argparse.Namespace, dynamic: bool) -> dict[str, 
         + (f", phase={phase_len}" if args.schedule_mode == "block" else "")
         + (f", drift_tau={drift_threshold:g}, reset={drift_reset_mode}" if drift_threshold > 0.0 else "")
         + (f", w_iid={iid_warmup_rounds}r" if iid_warmup_rounds > 0 else "")
-        + ")"
+        + f", holdout={eff_holdout}, seed={args.seed})"
         if dynamic
-        else f"STATIC ({args.partition} + {args.transform}, seed={args.seed})"
+        else f"STATIC ({args.partition} + {args.transform}, holdout={eff_holdout}, seed={args.seed})"
     )
     print(
         f"=== LIVE {ds_name.upper()} (C={num_classes}) FL BENCHMARK | {mode_tag} | "
@@ -650,6 +651,10 @@ def run_live_fl_benchmark(args: argparse.Namespace, dynamic: bool) -> dict[str, 
         if drift_threshold > 0.0 or drift_reset_mode != "none" or iid_warmup_rounds > 0:
             tau_str = f"{drift_threshold:.2f}".replace(".", "p")
             tag += f"_tau{tau_str}_{drift_reset_mode}_iid{iid_warmup_rounds}"
+        if eff_holdout == "none":
+            tag += "_noholdout"
+        if int(args.seed) != 42:
+            tag += f"_s{int(args.seed)}"
     else:
         tag = f"fl_static_{ds_name}_{args.partition}_{args.transform}"
     out_json = out_dir / f"claude_{tag}_{args.model}_results.json"
@@ -800,7 +805,8 @@ def run_live_fl_benchmark(args: argparse.Namespace, dynamic: bool) -> dict[str, 
                 top_k_examples=args.top_k_examples,
                 signal_repr=args.signal_repr,
                 reselect_every_round=bool(dynamic),
-                exclude_matching_combo=(args.holdout_level == "combo"),
+                exclude_matching_combo=(eff_holdout == "combo"),
+                exclude_exact_sample=(eff_holdout != "none"),
                 drift_threshold=drift_threshold,
                 drift_reset_mode=drift_reset_mode,
                 drift_cooldown_rounds=drift_cooldown_rounds,
@@ -1035,9 +1041,14 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--signal-repr", choices=["summary", "matrix", "both"], default="summary")
     parser.add_argument(
         "--holdout-level",
-        choices=["combo", "sample"],
+        choices=["combo", "sample", "none"],
         default="combo",
-        help="Holdout granularity: 'combo' excludes all 10 seeds of the queried Non-IID combo; 'sample' excludes only that seed",
+        help="Holdout granularity: 'combo' excludes all 10 seeds of queried combo; 'sample' excludes only that seed; 'none' uses full 550 KB",
+    )
+    parser.add_argument(
+        "--no-holdout",
+        action="store_true",
+        help="Alias for --holdout-level none (allow Claude to use the full 550-sample reference KB in live FL)",
     )
     parser.add_argument(
         "--eval-split",

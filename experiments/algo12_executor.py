@@ -834,6 +834,7 @@ class DynamicClaudeStrategyRouter:
         signal_repr: str = "summary",
         reselect_every_round: bool = True,
         exclude_matching_combo: bool = False,
+        exclude_exact_sample: bool = True,
         drift_threshold: float = 0.0,
         drift_reset_mode: str = "none",
         drift_cooldown_rounds: int = 0,
@@ -864,6 +865,7 @@ class DynamicClaudeStrategyRouter:
         self.signal_repr = signal_repr
         self.reselect_every_round = bool(reselect_every_round)
         self.exclude_matching_combo = bool(exclude_matching_combo)
+        self.exclude_exact_sample = bool(exclude_exact_sample)
         self.signal_device = signal_device
 
         self.drift_threshold = float(drift_threshold)
@@ -981,7 +983,7 @@ class DynamicClaudeStrategyRouter:
         )
         exact_key = (
             f"{sig_bundle['partition_name']}__{sig_bundle['transform_name']}__seed{sig_bundle['round_seed']}"
-            if is_cifar10
+            if (is_cifar10 and self.exclude_exact_sample)
             else None
         )
         choice = self.selector.select_algorithm(
