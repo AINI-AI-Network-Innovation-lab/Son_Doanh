@@ -53,19 +53,32 @@ def select_round_strategy(
         else:
             p_name, t_name = "classwise_dirichlet", "heterogeneous_label_noise"
     elif schedule_mode == "block":
-        # Hold each Non-IID regime constant for `phase_len` rounds, then shift to a distinct partition regime
-        plen = max(1, int(phase_len))
-        block_idx = (max(1, int(server_round)) - 1) // plen
+        # Hold each Non-IID regime for a random duration n in [2, max_phase_len] (n <= 5 by default),
+        # drawing partitions & transforms via non-repeating permutations so regimes are diverse and unpredictable.
+        max_len = max(1, int(phase_len))
+        min_len = 2 if max_len >= 2 else 1
+        target_round = max(1, int(server_round))
         blk_rng = np.random.default_rng(int(base_seed) * 31 + 17)
-        prev_p: Optional[str] = None
+
+        p_cycle: list[str] = []
+        t_cycle: list[str] = []
         p_name, t_name = p_list[0], t_list[0]
-        for _ in range(block_idx + 1):
-            p_candidates = [p for p in p_list if p != prev_p] if len(p_list) > 1 else list(p_list)
-            p_name = str(p_candidates[int(blk_rng.integers(0, len(p_candidates)))])
-            t_name = str(t_list[int(blk_rng.integers(0, len(t_list)))])
+        cur_end = 0
+        while cur_end < target_round:
+            if not p_cycle:
+                p_cycle = [str(p_list[i]) for i in blk_rng.permutation(len(p_list))]
+                if cur_end > 0 and len(p_cycle) > 1 and p_cycle[0] == p_name:
+                    p_cycle[0], p_cycle[-1] = p_cycle[-1], p_cycle[0]
+            if not t_cycle:
+                t_cycle = [str(t_list[i]) for i in blk_rng.permutation(len(t_list))]
+                if cur_end > 0 and len(t_cycle) > 1 and t_cycle[0] == t_name:
+                    t_cycle[0], t_cycle[-1] = t_cycle[-1], t_cycle[0]
+            p_name = p_cycle.pop(0)
+            t_name = t_cycle.pop(0)
             if p_name == "left_tail_overfit" and t_name == "heterogeneous_label_noise":
                 t_name = "identity"
-            prev_p = p_name
+            dur = int(blk_rng.integers(min_len, max_len + 1))
+            cur_end += dur
     else:  # "random" (default)
         p_name = str(p_list[int(rng.integers(0, len(p_list)))])
         t_name = str(t_list[int(rng.integers(0, len(t_list)))])

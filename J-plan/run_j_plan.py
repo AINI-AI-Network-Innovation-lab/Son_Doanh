@@ -52,7 +52,7 @@ def render_j_plan_chart(
         return None
 
     claude_row = next((r for r in ranked if r["algorithm"] == "ClaudeSelector"), None)
-    must_show = {"ClaudeSelector", "FedAvg", "MOON"}
+    must_show = {"ClaudeSelector", "FedImp", "FedAWA", "FedAvg", "MOON"}
     top_t16 = [r["algorithm"] for r in ranked if r["algorithm"] not in must_show][:3]
     keep = must_show | set(top_t16)
 
@@ -72,8 +72,8 @@ def render_j_plan_chart(
         rnds = [h["round"] for h in r["history"]]
         accs = [h["test_acc"] * 100.0 for h in r["history"]]
         is_claude = name == "ClaudeSelector"
-        lw = 2.8 if is_claude else (2.1 if name in ("FedAvg", "MOON") else 1.45)
-        ls = "-" if is_claude else ("--" if name in ("FedAvg", "MOON") else "-.")
+        lw = 2.8 if is_claude else (2.2 if name in ("FedImp", "FedAWA", "FedAvg", "MOON") else 1.45)
+        ls = "-" if is_claude else ("--" if name in ("FedImp", "FedAWA", "FedAvg", "MOON") else "-.")
         extra = ""
         if is_claude and "llm_calls_made" in r:
             extra = f" | LLM={r['llm_calls_made']}/{len(rnds)}"
@@ -151,7 +151,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--claude-model", type=str, default="claude-sonnet-5.5")
     parser.add_argument("--claude-base-url", type=str, default=os.environ.get("ANTHROPIC_BASE_URL", "https://api.miraiapi.com"))
     parser.add_argument("--compare-all-12", action="store_true")
-    parser.add_argument("--compare-algos", nargs="+", default=None)
+    parser.add_argument(
+        "--compare-algos",
+        nargs="+",
+        default=["FedImp", "FedAWA"],
+        help="Algorithms compared against ClaudeSelector (default: FedImp FedAWA — top 2 standalone algorithms)",
+    )
     parser.add_argument("--num-partitions", type=int, default=10)
     parser.add_argument("--local-epochs", type=int, default=2)
     parser.add_argument("--batch-size", type=int, default=128)
@@ -236,7 +241,7 @@ def main() -> None:
         results_json_path=res_json,
         export_dir=export_dir,
         title_prefix=(
-            f"{args.dataset.upper()} | schedule={args.schedule_mode}(M={args.phase_len}) | "
+            f"{args.dataset.upper()} | schedule={args.schedule_mode}(random n<={args.phase_len}) | "
             f"tau={args.drift_threshold:.2f} | reset={args.drift_reset_mode} | w_iid={args.iid_warmup_rounds}r"
         ),
         drift_threshold=args.drift_threshold,

@@ -589,14 +589,17 @@ def test_server_drift_gate_and_instant_wiid_reset(samples: list[dict[str, Any]])
             )
             decisions.append(dec)
 
-        # R1 calls LLM (initial), R2 & R3 hold (0 API), R4 detects block shift -> calls LLM + resets to w_iid, R5 & R6 hold!
-        assert api_calls["n"] == 2, f"Expected exactly 2 LLM calls (R1 & R4), got {api_calls['n']}"
-        assert router.llm_calls_made == 2 and router.llm_calls_skipped == 4
+        # Variable-length random block schedule (phase_len=3 => R1..3 regime A, R4..5 regime B, R6 regime C):
+        # Verify LLM triggers ONLY at R1, R4, R6 (3/6 = 50% saved), holds at R2, R3, R5, & resets to w_iid at R4 & R6!
+        assert api_calls["n"] == 3, f"Expected exactly 3 LLM calls (R1, R4, R6), got {api_calls['n']}"
+        assert router.llm_calls_made == 3 and router.llm_calls_skipped == 3
         assert decisions[0]["llm_called"] is True and decisions[0]["weights_reset_to"] == "none"
         assert decisions[1]["llm_called"] is False and decisions[2]["llm_called"] is False
         assert decisions[3]["llm_called"] is True and decisions[3]["drift_triggered"] is True
         assert decisions[3]["weights_reset_to"] == "w_iid"
-        assert decisions[4]["llm_called"] is False and decisions[5]["llm_called"] is False
+        assert decisions[4]["llm_called"] is False
+        assert decisions[5]["llm_called"] is True and decisions[5]["drift_triggered"] is True
+        assert decisions[5]["weights_reset_to"] == "w_iid"
 
         # Verify 0-round-lag reset: exact arrays broadcast at R4 == w_iid_sd!
         assert 4 in captured_pre_train_sd, "Expected Round 4 to invoke strategy #8 configure_train"
@@ -608,7 +611,7 @@ def test_server_drift_gate_and_instant_wiid_reset(samples: list[dict[str, Any]])
         assert r4_diff <= 1e-7, f"Round 4 must broadcast exact w_iid immediately (0-round lag), got diff={r4_diff}"
 
     print(
-        "[PASS 5/5] J-Plan Server Drift Gate (tau=0.90), block schedule (2/6 LLM calls = 66.7% saved), "
+        "[PASS 5/5] J-Plan Server Drift Gate (tau=0.90), random-n block schedule (3/6 LLM calls = 50% saved), "
         "& 0-round-lag instant w_iid reset verified OK!"
     )
 
