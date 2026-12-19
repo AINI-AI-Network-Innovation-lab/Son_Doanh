@@ -150,7 +150,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--schedule-mode", choices=["block", "random", "cyclic", "phased"], default="block")
     parser.add_argument("--phase-len", type=int, default=5)
     parser.add_argument("--iid-warmup-rounds", type=int, default=5)
-    parser.add_argument("--drift-threshold", type=float, default=1.00)
+    parser.add_argument("--drift-threshold", type=float, default=0.75)
     parser.add_argument("--drift-reset-mode", choices=list(VALID_DRIFT_RESET_MODES), default="none")
     parser.add_argument("--drift-cooldown-rounds", type=int, default=0)
     parser.add_argument("--holdout-level", choices=["none", "sample", "combo"], default="combo")
@@ -256,12 +256,12 @@ def main() -> None:
         if src.is_file():
             shutil.copy2(src, export_dir / src.name)
 
-    eff_holdout = "none" if args.no_holdout else args.holdout_level
+    sched_str = f"block(n<={args.phase_len})" if args.schedule_mode == "block" else f"{args.schedule_mode}(per-round)"
     chart_path = render_j_plan_chart(
         results_json_path=res_json,
         export_dir=export_dir,
         title_prefix=(
-            f"{args.dataset.upper()} | seed={args.seed} | block(n<={args.phase_len}) | "
+            f"{args.dataset.upper()} | seed={args.seed} | {sched_str} | "
             f"tau={args.drift_threshold:.2f} | reset={args.drift_reset_mode} | eval={args.eval_metric}"
         ),
         drift_threshold=args.drift_threshold,
