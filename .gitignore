@@ -12,6 +12,7 @@ build/
 *.env
 *claude_api_cache*.jsonl
 results/local_rtx3060/work/
+J-plan/work/
 activate.txt
 doc.md
 myalgo/

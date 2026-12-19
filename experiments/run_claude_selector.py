@@ -57,11 +57,13 @@ from common.models import MODEL_REGISTRY, get_model_class
 from common.training import get_device, test_model
 from experiments.algo12_executor import (
     ALL12_NAMES,
+    VALID_DRIFT_RESET_MODES,
     DynamicClaudeStrategyRouter,
     LocalFlowerGrid,
     build_algo12_strategy_and_cfg,
     build_client_train_fn_for_algo,
     build_fedavg_baseline,
+    build_iid_warmstart_weights,
     build_moon_baseline,
     build_moon_client_train_fn,
     resolve_algo_entry,
@@ -561,6 +563,12 @@ def run_live_fl_benchmark(args: argparse.Namespace, dynamic: bool) -> dict[str, 
     initial_sd = {k: v.detach().cpu().clone() for k, v in model_cls().state_dict().items()}
     testloader = load_cifar10_test_fast(batch_size=256, cifar_stats=False, dataset_name=ds_name)
 
+    phase_len = int(getattr(args, "phase_len", 5))
+    iid_warmup_rounds = int(getattr(args, "iid_warmup_rounds", 0))
+    drift_threshold = float(getattr(args, "drift_threshold", 0.0))
+    drift_reset_mode = str(getattr(args, "drift_reset_mode", "none"))
+    drift_cooldown_rounds = int(getattr(args, "drift_cooldown_rounds", 0))
+
     base_run_cfg: dict[str, Any] = {
         "dataset-name": ds_name,
         "num-classes": num_classes,
@@ -579,6 +587,7 @@ def run_live_fl_benchmark(args: argparse.Namespace, dynamic: bool) -> dict[str, 
         "cifar-stats": False,
         "dynamic-partition": bool(dynamic),
         "dynamic-schedule-mode": args.schedule_mode,
+        "dynamic-phase-len": phase_len,
         "moon-mu": args.moon_mu,
         "moon-temperature": args.moon_temp,
     }
@@ -605,25 +614,44 @@ def run_live_fl_benchmark(args: argparse.Namespace, dynamic: bool) -> dict[str, 
             "ShapFed-WA",
         ]
 
+    cache_path = pathlib.Path(args.cache_path) if args.cache_path else DEFAULT_CLAUDE_CACHE_PATH
+    out_dir = pathlib.Path(args.out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    start_sd, iid_warm_acc = build_iid_warmstart_weights(
+        model_cls=model_cls,
+        initial_sd=initial_sd,
+        base_run_cfg=base_run_cfg,
+        iid_rounds=iid_warmup_rounds,
+        lr=args.lr,
+        task_identity_cls=TaskIdentity,
+        cache_dir=out_dir if not args.no_cache else None,
+        testloader=testloader,
+    )
+
     mode_tag = (
-        f"DYNAMIC ({args.schedule_mode})"
+        f"DYNAMIC ({args.schedule_mode}"
+        + (f", phase={phase_len}" if args.schedule_mode == "block" else "")
+        + (f", drift_tau={drift_threshold:g}, reset={drift_reset_mode}" if drift_threshold > 0.0 else "")
+        + (f", w_iid={iid_warmup_rounds}r" if iid_warmup_rounds > 0 else "")
+        + ")"
         if dynamic
         else f"STATIC ({args.partition} + {args.transform}, seed={args.seed})"
     )
     print(
         f"=== LIVE {ds_name.upper()} (C={num_classes}) FL BENCHMARK | {mode_tag} | "
         f"Selector=ClaudeSelector({args.claude_model}) | Device={device} | Model={args.model} | "
-        f"Rounds={args.rounds} | Contenders={len(contenders)} ==="
+        f"Rounds={args.rounds} | Contenders={len(contenders)} ===",
+        flush=True,
     )
 
-    cache_path = pathlib.Path(args.cache_path) if args.cache_path else DEFAULT_CLAUDE_CACHE_PATH
-    out_dir = pathlib.Path(args.out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
-    tag = (
-        f"fl_dynamic_{ds_name}_{args.schedule_mode}"
-        if dynamic
-        else f"fl_static_{ds_name}_{args.partition}_{args.transform}"
-    )
+    if dynamic:
+        tag = f"fl_dynamic_{ds_name}_{args.schedule_mode}"
+        if drift_threshold > 0.0 or drift_reset_mode != "none" or iid_warmup_rounds > 0:
+            tau_str = f"{drift_threshold:.2f}".replace(".", "p")
+            tag += f"_tau{tau_str}_{drift_reset_mode}_iid{iid_warmup_rounds}"
+    else:
+        tag = f"fl_static_{ds_name}_{args.partition}_{args.transform}"
     out_json = out_dir / f"claude_{tag}_{args.model}_results.json"
     lb_csv = out_dir / f"claude_{tag}_{args.model}_leaderboard.csv"
     sel_csv = out_dir / f"claude_{tag}_{args.model}_selection_table.csv"
@@ -634,10 +662,22 @@ def run_live_fl_benchmark(args: argparse.Namespace, dynamic: bool) -> dict[str, 
         with lb_csv.open("w", newline="", encoding="utf-8") as f:
             writer = csv.DictWriter(
                 f,
-                fieldnames=["rank", "algorithm", "group", "final_acc_pct", "best_acc_pct", "mean_last3_acc_pct", "elapsed_sec"],
+                fieldnames=[
+                    "rank",
+                    "algorithm",
+                    "group",
+                    "final_acc_pct",
+                    "best_acc_pct",
+                    "mean_last3_acc_pct",
+                    "mean_all_acc_pct",
+                    "llm_calls",
+                    "elapsed_sec",
+                ],
             )
             writer.writeheader()
             for idx_r, rr in enumerate(curr_ranked, 1):
+                all_accs = [float(h["test_acc"]) for h in rr.get("history", [])]
+                mean_all = float(np.mean(all_accs)) if all_accs else float(rr["final_acc"])
                 writer.writerow(
                     {
                         "rank": idx_r,
@@ -646,6 +686,8 @@ def run_live_fl_benchmark(args: argparse.Namespace, dynamic: bool) -> dict[str, 
                         "final_acc_pct": round(float(rr["final_acc"]) * 100.0, 2),
                         "best_acc_pct": round(float(rr["best_acc"]) * 100.0, 2),
                         "mean_last3_acc_pct": round(float(rr["mean_last3_acc"]) * 100.0, 2),
+                        "mean_all_acc_pct": round(mean_all * 100.0, 2),
+                        "llm_calls": rr.get("llm_calls_made", 0),
                         "elapsed_sec": rr["elapsed_sec"],
                     }
                 )
@@ -658,6 +700,10 @@ def run_live_fl_benchmark(args: argparse.Namespace, dynamic: bool) -> dict[str, 
                         "round",
                         "partition",
                         "transform",
+                        "drift_score",
+                        "drift_triggered",
+                        "llm_called",
+                        "weights_reset_to",
                         "selected_algo_id",
                         "selected_algo_name",
                         "test_acc_pct",
@@ -671,6 +717,10 @@ def run_live_fl_benchmark(args: argparse.Namespace, dynamic: bool) -> dict[str, 
                             "round": hh["round"],
                             "partition": hh["partition"],
                             "transform": hh["transform"],
+                            "drift_score": hh.get("drift_score", ""),
+                            "drift_triggered": hh.get("drift_triggered", ""),
+                            "llm_called": hh.get("llm_called", ""),
+                            "weights_reset_to": hh.get("weights_reset_to", "none"),
                             "selected_algo_id": hh.get("selected_algo_id", ""),
                             "selected_algo_name": hh.get("selected_algo_name", ""),
                             "test_acc_pct": round(float(hh["test_acc"]) * 100.0, 2),
@@ -721,12 +771,13 @@ def run_live_fl_benchmark(args: argparse.Namespace, dynamic: bool) -> dict[str, 
         print(f"\n>>> Running {name}...", flush=True)
         set_global_seed(args.seed)
         grid = LocalFlowerGrid(args.num_partitions)
-        arrays = ArrayRecord({k: v.clone() for k, v in initial_sd.items()})
+        arrays = ArrayRecord({k: v.clone() for k, v in start_sd.items()})
         node_states = {cid: RecordDict() for cid in range(args.num_partitions)}
         TaskIdentity.run_id = 1
         TaskIdentity.task_id = 1
         TaskIdentity.node_id = 0
         history: list[dict[str, Any]] = []
+        extra_meta: dict[str, Any] = {}
         t0 = time.perf_counter()
 
         if low == "claudeselector":
@@ -750,10 +801,17 @@ def run_live_fl_benchmark(args: argparse.Namespace, dynamic: bool) -> dict[str, 
                 signal_repr=args.signal_repr,
                 reselect_every_round=bool(dynamic),
                 exclude_matching_combo=(args.holdout_level == "combo"),
+                drift_threshold=drift_threshold,
+                drift_reset_mode=drift_reset_mode,
+                drift_cooldown_rounds=drift_cooldown_rounds,
+                w_iid_sd=start_sd,
                 seed=args.seed,
                 reg_window_size=args.num_partitions,
                 reg_start_round=max(3, args.rounds // 2),
             )
+            if iid_warm_acc is not None:
+                router.update_best_anchor(iid_warm_acc, arrays)
+
             for rnd in range(1, args.rounds + 1):
                 lr_t = _compute_cosine_lr(rnd, args.rounds, args.lr, args.min_lr)
                 arrays, agg_metrics, dec = router.run_one_round(
@@ -767,12 +825,17 @@ def run_live_fl_benchmark(args: argparse.Namespace, dynamic: bool) -> dict[str, 
                 ev_model = model_cls()
                 ev_model.load_state_dict(arrays.to_torch_state_dict())
                 t_loss, t_acc = test_model(ev_model, testloader, device)
+                router.update_best_anchor(float(t_acc), arrays)
                 tr_loss = float(agg_metrics.get("train_loss", 0.0)) if agg_metrics else 0.0
                 history.append(
                     {
                         "round": rnd,
                         "partition": dec["partition_name"],
                         "transform": dec["transform_name"],
+                        "drift_score": round(float(dec.get("drift_score", 0.0)), 4),
+                        "drift_triggered": bool(dec.get("drift_triggered", False)),
+                        "llm_called": bool(dec.get("llm_called", True)),
+                        "weights_reset_to": str(dec.get("weights_reset_to", "none")),
                         "selected_algo_id": dec["selected_algo_id"],
                         "selected_algo_name": dec["selected_algo_name"],
                         "train_loss": round(tr_loss, 4),
@@ -780,10 +843,33 @@ def run_live_fl_benchmark(args: argparse.Namespace, dynamic: bool) -> dict[str, 
                         "test_acc": round(float(t_acc), 4),
                     }
                 )
+                gate_tag = (
+                    f"DRIFT={dec.get('drift_score', 0.0):.2f} -> LLM"
+                    + (f"+RESET({dec['weights_reset_to']})" if dec.get("weights_reset_to", "none") != "none" else "")
+                    if dec.get("llm_called", True)
+                    else f"HOLD(d={dec.get('drift_score', 0.0):.2f}<=tau)"
+                )
                 print(
                     f"  [ClaudeSelector->#{dec['selected_algo_id']:02d} {dec['selected_algo_name']:<10}] "
-                    f"R{rnd:02d}/{args.rounds:02d} | Acc={t_acc*100:5.2f}% | Loss={t_loss:.3f}"
+                    f"R{rnd:02d}/{args.rounds:02d} | {gate_tag:<32} | Acc={t_acc*100:5.2f}% | Loss={t_loss:.3f}",
+                    flush=True,
                 )
+            total_rnds = max(1, int(args.rounds))
+            saved_pct = round(100.0 * router.llm_calls_skipped / total_rnds, 1)
+            print(
+                f"  [DriftGate Summary] LLM calls: {router.llm_calls_made}/{total_rnds} "
+                f"(saved {saved_pct:.1f}%) | Weight resets at rounds: {router.weight_reset_rounds}",
+                flush=True,
+            )
+            extra_meta = {
+                "llm_calls_made": router.llm_calls_made,
+                "llm_calls_skipped": router.llm_calls_skipped,
+                "llm_call_savings_pct": saved_pct,
+                "weight_reset_rounds": list(router.weight_reset_rounds),
+                "drift_threshold": drift_threshold,
+                "drift_reset_mode": drift_reset_mode,
+                "iid_warmup_rounds": iid_warmup_rounds,
+            }
             grp = f"Claude_Selector({selector.model})"
             name = "ClaudeSelector"
         else:
@@ -845,7 +931,12 @@ def run_live_fl_benchmark(args: argparse.Namespace, dynamic: bool) -> dict[str, 
                 t_loss, t_acc = test_model(ev_model, testloader, device)
                 tr_loss = float(agg_metrics.get("train_loss", 0.0)) if agg_metrics else 0.0
                 if dynamic:
-                    p_n, t_n, _ = select_round_strategy(rnd, base_seed=args.seed, schedule_mode=args.schedule_mode)
+                    p_n, t_n, _ = select_round_strategy(
+                        rnd,
+                        base_seed=args.seed,
+                        schedule_mode=args.schedule_mode,
+                        phase_len=phase_len,
+                    )
                 else:
                     p_n, t_n = args.partition, args.transform
                 history.append(
@@ -873,8 +964,10 @@ def run_live_fl_benchmark(args: argparse.Namespace, dynamic: bool) -> dict[str, 
                 "final_acc": accs[-1],
                 "best_acc": max(accs),
                 "mean_last3_acc": round(float(np.mean(accs[-3:])), 4),
+                "mean_all_acc": round(float(np.mean(accs)), 4),
                 "final_loss": history[-1]["test_loss"],
                 "elapsed_sec": elapsed,
+                **extra_meta,
                 "history": history,
             }
         )
@@ -980,7 +1073,37 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--moon-temp", type=float, default=0.5, help="MOON contrastive temperature tau (default: 0.5)")
     parser.add_argument("--partition", choices=sorted(PARTITION_REGISTRY.keys()), default="inner_dirichlet")
     parser.add_argument("--transform", choices=sorted(TRANSFORM_REGISTRY.keys()), default="rotation_clusters")
-    parser.add_argument("--schedule-mode", choices=["random", "cyclic", "phased"], default="random")
+    parser.add_argument("--schedule-mode", choices=["random", "cyclic", "phased", "block"], default="random")
+    parser.add_argument(
+        "--phase-len",
+        type=int,
+        default=5,
+        help="Number of consecutive rounds per Non-IID regime when --schedule-mode=block (default: 5)",
+    )
+    parser.add_argument(
+        "--iid-warmup-rounds",
+        type=int,
+        default=0,
+        help="Optional clean IID FedAvg warmup rounds to build shared baseline w_iid (default: 0; J-plan uses 5)",
+    )
+    parser.add_argument(
+        "--drift-threshold",
+        type=float,
+        default=0.0,
+        help="Server-side SignalDriftDetector RMS z-score threshold tau (0.0 disables gate; J-plan uses 0.90)",
+    )
+    parser.add_argument(
+        "--drift-reset-mode",
+        choices=list(VALID_DRIFT_RESET_MODES),
+        default="none",
+        help="Instant 0-round-lag weight reset policy on drift trigger: none, iid_init, or best_anchor",
+    )
+    parser.add_argument(
+        "--drift-cooldown-rounds",
+        type=int,
+        default=0,
+        help="Optional minimum rounds between consecutive LLM switches (default: 0)",
+    )
     parser.add_argument("--compare-algos", nargs="+", default=None)
     parser.add_argument(
         "--compare-all-12",

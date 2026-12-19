@@ -61,6 +61,7 @@ from llm_selector.client_signals import (
     extract_client_signals_from_splits,
 )
 from llm_selector.claude_client import DEFAULT_CLAUDE_MODEL, ClaudeAlgoSelector
+from llm_selector.drift_gate import DEFAULT_DRIFT_THRESHOLD, SignalDriftDetector
 from llm_selector.fast_ops import fast_jsd_bound_disagreement
 from llm_selector.merger import load_jsonl_samples
 from llm_selector.prompt_builder import resolve_default_dataset_path
@@ -585,10 +586,12 @@ def extract_live_client_signals_for_run(
     # Case 1: Dynamic per-round (partition, transform) from 11x5 registry
     if bool(run_cfg.get("dynamic-partition", False)):
         schedule_mode = str(run_cfg.get("dynamic-schedule-mode", "random"))
+        phase_len = int(run_cfg.get("dynamic-phase-len", 5))
         p_name, t_name, r_seed = select_round_strategy(
             server_round=int(server_round),
             base_seed=base_seed,
             schedule_mode=schedule_mode,
+            phase_len=phase_len,
         )
         extracted = invoke_client_signal_extractor(
             partition_name=p_name,
@@ -700,12 +703,113 @@ def extract_live_client_signals_for_run(
 
 
 # ---------------------------------------------------------------------------
-# Dynamic / Static Claude Strategy Router Across All 12 (`T1..T6`) Strategies
+# Clean IID Baseline Warm-Start (`w_iid`) & Drift-Gated Claude Strategy Router
 # ---------------------------------------------------------------------------
+
+VALID_DRIFT_RESET_MODES: tuple[str, ...] = ("none", "iid_init", "best_anchor")
+
+
+def build_iid_warmstart_weights(
+    *,
+    model_cls: Any,
+    initial_sd: dict[str, torch.Tensor],
+    base_run_cfg: dict[str, Any],
+    iid_rounds: int,
+    lr: float,
+    task_identity_cls: Any,
+    cache_dir: str | pathlib.Path | None = None,
+    testloader: Any | None = None,
+) -> tuple[dict[str, torch.Tensor], float | None]:
+    """Pre-train (or load cached) clean IID baseline weights `w_iid` using FedAvg on `balanced_iid + identity`."""
+    n_rounds = max(0, int(iid_rounds))
+    if n_rounds <= 0:
+        return {k: v.detach().cpu().clone() for k, v in initial_sd.items()}, None
+
+    ds_name = normalize_dataset_name(str(base_run_cfg.get("dataset-name", "cifar10")))
+    model_name = str(base_run_cfg.get("model-name", "resnet20"))
+    num_partitions = int(base_run_cfg.get("num-partitions", 10))
+    local_epochs = int(base_run_cfg.get("local-epochs", 2))
+    seed = int(base_run_cfg.get("seed", 42))
+
+    cache_file: pathlib.Path | None = None
+    if cache_dir is not None:
+        cdir = pathlib.Path(cache_dir)
+        cdir.mkdir(parents=True, exist_ok=True)
+        cache_file = cdir / f"w_iid_{ds_name}_{model_name}_k{num_partitions}_e{local_epochs}_r{n_rounds}_s{seed}.pt"
+        if cache_file.is_file():
+            payload = torch.load(cache_file, map_location="cpu", weights_only=False)
+            sd = {k: v.detach().cpu().clone() for k, v in payload["state_dict"].items()}
+            cached_acc = payload.get("test_acc")
+            print(
+                f"[IID Warm-Start] Loaded cached w_iid ({cache_file.name}"
+                + (f", IID TestAcc={cached_acc * 100:.2f}%" if cached_acc is not None else "")
+                + ")",
+                flush=True,
+            )
+            return sd, (float(cached_acc) if cached_acc is not None else None)
+
+    print(
+        f"[IID Warm-Start] Pre-training clean w_iid on {ds_name.upper()} (balanced_iid + identity, "
+        f"{n_rounds} FedAvg rounds, model={model_name})...",
+        flush=True,
+    )
+    iid_cfg = dict(base_run_cfg)
+    iid_cfg["dynamic-partition"] = False
+    iid_cfg["static-partition-name"] = "balanced_iid"
+    iid_cfg["static-transform-name"] = "identity"
+    iid_cfg["use-raw-combo-seed"] = True
+
+    strat = build_fedavg_baseline(1.0, 1.0)
+    train_fn = build_client_train_fn_for_algo(None, model_cls=model_cls)
+    grid = LocalFlowerGrid(num_partitions)
+    arrays = ArrayRecord({k: v.detach().cpu().clone() for k, v in initial_sd.items()})
+    node_states = {cid: RecordDict() for cid in range(num_partitions)}
+
+    task_identity_cls.run_id = 1
+    task_identity_cls.task_id = 1
+    for rnd in range(1, n_rounds + 1):
+        cfg = ConfigRecord({"lr": float(lr), "server-round": rnd})
+        task_identity_cls.node_id = 0
+        msgs = list(strat.configure_train(rnd, arrays, cfg, grid))
+        replies = []
+        for m in msgs:
+            if "server-round" not in m.content["config"]:
+                m.content["config"]["server-round"] = rnd
+            cid = int(m.metadata.dst_node_id)
+            task_identity_cls.node_id = cid
+            ctx = Context(
+                run_id=1,
+                node_id=cid,
+                node_config={"partition-id": cid, "num-partitions": num_partitions},
+                state=node_states[cid],
+                run_config=iid_cfg,
+            )
+            replies.append(train_fn(m, ctx))
+        task_identity_cls.node_id = 0
+        agg_arrays, _ = strat.aggregate_train(rnd, replies)
+        if agg_arrays is not None:
+            arrays = agg_arrays
+
+    w_iid_sd = {k: v.detach().cpu().clone() for k, v in arrays.to_torch_state_dict().items()}
+    iid_acc: float | None = None
+    if testloader is not None:
+        from common.training import test_model as _test_model
+
+        ev_model = model_cls()
+        ev_model.load_state_dict(w_iid_sd)
+        _, acc_val = _test_model(ev_model, testloader, get_device())
+        iid_acc = float(acc_val)
+        print(f"[IID Warm-Start] Ready w_iid | Global Clean TestAcc = {iid_acc * 100:.2f}%", flush=True)
+
+    if cache_file is not None:
+        torch.save({"state_dict": w_iid_sd, "test_acc": iid_acc}, cache_file)
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+    return w_iid_sd, iid_acc
 
 
 class DynamicClaudeStrategyRouter:
-    """Maintains all 12 (`T1..T6`) strategy instances and routes each FL round to Claude's selection."""
+    """Maintains all 12 (`T1..T6`) strategy instances with Server-side Drift Gate & instant `w_iid` reset."""
 
     def __init__(
         self,
@@ -720,6 +824,10 @@ class DynamicClaudeStrategyRouter:
         signal_repr: str = "summary",
         reselect_every_round: bool = True,
         exclude_matching_combo: bool = False,
+        drift_threshold: float = 0.0,
+        drift_reset_mode: str = "none",
+        drift_cooldown_rounds: int = 0,
+        w_iid_sd: dict[str, torch.Tensor] | None = None,
         seed: int = 42,
         fraction_train: float = 1.0,
         fraction_evaluate: float = 1.0,
@@ -728,6 +836,12 @@ class DynamicClaudeStrategyRouter:
         mgda_server_lr: float | None = None,
         signal_device: torch.device | str = "auto",
     ) -> None:
+        reset_mode = str(drift_reset_mode or "none").strip().lower()
+        if reset_mode not in VALID_DRIFT_RESET_MODES:
+            raise ValueError(
+                f"Invalid drift_reset_mode='{drift_reset_mode}'. Choose from {VALID_DRIFT_RESET_MODES}."
+            )
+
         self.base_run_cfg = dict(base_run_cfg)
         self.model_cls = model_cls
         self.selector = selector or ClaudeAlgoSelector(model=claude_model)
@@ -741,6 +855,25 @@ class DynamicClaudeStrategyRouter:
         self.reselect_every_round = bool(reselect_every_round)
         self.exclude_matching_combo = bool(exclude_matching_combo)
         self.signal_device = signal_device
+
+        self.drift_threshold = float(drift_threshold)
+        self.drift_reset_mode = reset_mode
+        self.drift_detector = SignalDriftDetector(
+            threshold=self.drift_threshold,
+            reference_examples=self.reference_examples,
+            cooldown_rounds=drift_cooldown_rounds,
+        )
+        self.w_iid_sd: dict[str, torch.Tensor] | None = (
+            {k: v.detach().cpu().clone() for k, v in w_iid_sd.items()}
+            if w_iid_sd is not None
+            else None
+        )
+        self._best_anchor_sd: dict[str, torch.Tensor] | None = (
+            {k: v.detach().cpu().clone() for k, v in w_iid_sd.items()}
+            if w_iid_sd is not None
+            else None
+        )
+        self._best_anchor_acc: float = -1.0
 
         self.strategies: dict[int, Any] = {}
         self.merged_cfgs: dict[int, dict[str, Any]] = {}
@@ -763,17 +896,73 @@ class DynamicClaudeStrategyRouter:
             )
 
         self._cached_static_choice: dict[str, Any] | None = None
+        self._active_choice: dict[str, Any] | None = None
         self.selection_history: list[dict[str, Any]] = []
+        self.llm_calls_made: int = 0
+        self.llm_calls_skipped: int = 0
+        self.weight_reset_rounds: list[int] = []
+
+    def update_best_anchor(self, test_acc: float, arrays: ArrayRecord) -> None:
+        """Update server-stored `w_best_anchor` when validation/test accuracy improves."""
+        if float(test_acc) > self._best_anchor_acc:
+            self._best_anchor_acc = float(test_acc)
+            self._best_anchor_sd = {
+                k: v.detach().cpu().clone() for k, v in arrays.to_torch_state_dict().items()
+            }
+
+    def _reset_passive_buffers_on_shift(self) -> None:
+        """Clear stale cross-round parameter buffers when resetting weights for a brand-new regime."""
+        fedcw = self.strategies.get(11)
+        if fedcw is not None and hasattr(fedcw, "client_distances"):
+            fedcw.client_distances.clear()
+        regsim = self.strategies.get(10)
+        if regsim is not None and hasattr(regsim, "prev_params"):
+            regsim.prev_params.clear()
 
     def _decide_for_round(self, server_round: int) -> dict[str, Any]:
         if not self.reselect_every_round and self._cached_static_choice is not None:
-            return self._cached_static_choice
+            self.llm_calls_skipped += 1
+            return {
+                **self._cached_static_choice,
+                "server_round": int(server_round),
+                "drift_score": 0.0,
+                "drift_triggered": False,
+                "drift_reason": "static_cached",
+                "llm_called": False,
+                "weights_reset_to": "none",
+            }
 
         sig_bundle = extract_live_client_signals_for_run(
             self.base_run_cfg,
             server_round=server_round,
             device=self.signal_device,
         )
+        drift_res = self.drift_detector.check_and_update(
+            server_round=int(server_round),
+            summary=sig_bundle["data_signals_summary"],
+            signal_matrix=sig_bundle["data_signals"],
+            signal_names=sig_bundle["signal_names"],
+        )
+
+        # Gate held: reuse active strategy & keep current weights (0 LLM API calls)
+        if not drift_res.triggered and self._active_choice is not None:
+            self.llm_calls_skipped += 1
+            return {
+                **self._active_choice,
+                "dataset_name": sig_bundle.get("dataset_name", "cifar10"),
+                "num_classes": sig_bundle.get("num_classes", 10),
+                "server_round": int(server_round),
+                "partition_name": sig_bundle["partition_name"],
+                "transform_name": sig_bundle["transform_name"],
+                "round_seed": sig_bundle["round_seed"],
+                "drift_score": float(drift_res.drift_score),
+                "drift_triggered": False,
+                "drift_reason": drift_res.reason,
+                "llm_called": False,
+                "weights_reset_to": "none",
+            }
+
+        # Gate triggered (or Round 1 / Gate disabled): invoke Claude API on Server
         is_cifar10 = sig_bundle.get("dataset_name", "cifar10") == "cifar10"
         excl_pt = (
             (sig_bundle["partition_name"], sig_bundle["transform_name"])
@@ -804,6 +993,7 @@ class DynamicClaudeStrategyRouter:
                 "round_seed": sig_bundle["round_seed"],
             },
         )
+        self.llm_calls_made += 1
         decision = {
             **choice,
             "dataset_name": sig_bundle.get("dataset_name", "cifar10"),
@@ -812,9 +1002,15 @@ class DynamicClaudeStrategyRouter:
             "partition_name": sig_bundle["partition_name"],
             "transform_name": sig_bundle["transform_name"],
             "round_seed": sig_bundle["round_seed"],
+            "drift_score": float(drift_res.drift_score),
+            "drift_triggered": bool(drift_res.reason == "drift_exceeded"),
+            "drift_reason": drift_res.reason,
+            "llm_called": True,
+            "weights_reset_to": "none",
         }
+        self._active_choice = dict(decision)
         if not self.reselect_every_round:
-            self._cached_static_choice = decision
+            self._cached_static_choice = dict(decision)
         return decision
 
     def _sync_passive_state_after_round(
@@ -856,12 +1052,25 @@ class DynamicClaudeStrategyRouter:
         node_states: dict[int, RecordDict],
         task_identity_cls: Any,
     ) -> tuple[ArrayRecord, MetricRecord | None, dict[str, Any]]:
-        """Select optimal algorithm `a_t* in 1..12` via Claude API and execute round `server_round`."""
+        """Run Pre-round Drift Gate -> optional Claude API + instant `w_iid` reset (0-round lag) -> FL round."""
         decision = self._decide_for_round(server_round)
         algo_id = int(decision["selected_algo_id"])
         strategy = self.strategies[algo_id]
         run_cfg = self.merged_cfgs[algo_id]
         client_train_fn = self.client_train_fns[algo_id]
+
+        # Instant 0-round-lag weight reset BEFORE configure_train() when distribution drift exceeds threshold
+        if decision.get("drift_triggered") and int(server_round) > 1:
+            if self.drift_reset_mode == "iid_init" and self.w_iid_sd is not None:
+                arrays = ArrayRecord({k: v.clone() for k, v in self.w_iid_sd.items()})
+                decision["weights_reset_to"] = "w_iid"
+                self.weight_reset_rounds.append(int(server_round))
+                self._reset_passive_buffers_on_shift()
+            elif self.drift_reset_mode == "best_anchor" and self._best_anchor_sd is not None:
+                arrays = ArrayRecord({k: v.clone() for k, v in self._best_anchor_sd.items()})
+                decision["weights_reset_to"] = "w_best_anchor"
+                self.weight_reset_rounds.append(int(server_round))
+                self._reset_passive_buffers_on_shift()
 
         pre_round_sd = {
             k: v.detach().cpu().clone() for k, v in arrays.to_torch_state_dict().items()

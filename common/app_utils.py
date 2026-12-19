@@ -50,6 +50,7 @@ def _load_client_loaders(
     if bool(context.run_config.get("dynamic-partition", False)):
         server_round = int(msg.content["config"].get("server-round", 1))
         schedule_mode = str(context.run_config.get("dynamic-schedule-mode", "random"))
+        phase_len = int(context.run_config.get("dynamic-phase-len", 5))
         trainloader, valloader, train_labels, _ = load_dynamic_cifar10_partition(
             partition_id=partition_id,
             num_partitions=num_partitions,
@@ -61,6 +62,7 @@ def _load_client_loaders(
             augment=augment,
             cifar_stats=cifar_stats,
             dataset_name=dataset_name,
+            phase_len=phase_len,
         )
         return trainloader, valloader, train_labels
 

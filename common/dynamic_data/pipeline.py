@@ -34,6 +34,7 @@ def select_round_strategy(
     schedule_mode: str = "random",
     partition_pool: Optional[list[str]] = None,
     transform_pool: Optional[list[str]] = None,
+    phase_len: int = 5,
 ) -> tuple[str, str, int]:
     """Deterministically pick (partition_name, transform_name, round_seed) for `server_round`."""
     p_list = partition_pool or list(PARTITION_REGISTRY.keys())
@@ -51,6 +52,20 @@ def select_round_strategy(
             p_name, t_name = "inner_dirichlet", "brightness_contrast_shift"
         else:
             p_name, t_name = "classwise_dirichlet", "heterogeneous_label_noise"
+    elif schedule_mode == "block":
+        # Hold each Non-IID regime constant for `phase_len` rounds, then shift to a distinct partition regime
+        plen = max(1, int(phase_len))
+        block_idx = (max(1, int(server_round)) - 1) // plen
+        blk_rng = np.random.default_rng(int(base_seed) * 31 + 17)
+        prev_p: Optional[str] = None
+        p_name, t_name = p_list[0], t_list[0]
+        for _ in range(block_idx + 1):
+            p_candidates = [p for p in p_list if p != prev_p] if len(p_list) > 1 else list(p_list)
+            p_name = str(p_candidates[int(blk_rng.integers(0, len(p_candidates)))])
+            t_name = str(t_list[int(blk_rng.integers(0, len(t_list)))])
+            if p_name == "left_tail_overfit" and t_name == "heterogeneous_label_noise":
+                t_name = "identity"
+            prev_p = p_name
     else:  # "random" (default)
         p_name = str(p_list[int(rng.integers(0, len(p_list)))])
         t_name = str(t_list[int(rng.integers(0, len(t_list)))])
@@ -74,6 +89,7 @@ def load_dynamic_cifar10_partition(
     partition_name_override: Optional[str] = None,
     transform_name_override: Optional[str] = None,
     dataset_name: str = "cifar10",
+    phase_len: int = 5,
 ) -> tuple[DataLoader, DataLoader, list[int], dict[str, Any]]:
     """Run Step 1 (Partition + Validate) -> Step 2 (Transform + Validate) -> Step 3 (DataLoader)."""
     ds_name = normalize_dataset_name(dataset_name)
@@ -83,6 +99,7 @@ def load_dynamic_cifar10_partition(
         server_round=server_round,
         base_seed=base_seed,
         schedule_mode=schedule_mode,
+        phase_len=phase_len,
     )
     if partition_name_override is not None:
         p_name = partition_name_override
