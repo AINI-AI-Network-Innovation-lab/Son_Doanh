@@ -642,7 +642,9 @@ def pretrain_clean_wiid_model(
             grid=grid,
             node_states=node_states,
         )
-    return {k: v.detach().cpu().clone() for k, v in arrays.to_torch_state_dict().items()}
+    ref_m = model_cls()
+    ref_m.load_state_dict(arrays.to_torch_state_dict())
+    return {k: v.detach().cpu().clone() for k, v in ref_m.state_dict().items()}
 
 
 def _run_one_fl_round_with_strategy(
@@ -1264,7 +1266,10 @@ def run_scenario2(args: argparse.Namespace) -> dict[str, Any]:
         wiid_ckpt = out_dir / f"wiid_pretrained_{ds_name}_{args.model}_r{args.wiid_rounds}.pt"
         model_cls_ref = get_model_class(args.model, num_classes=num_classes)
         if wiid_ckpt.is_file():
-            wiid_sd = torch.load(wiid_ckpt, map_location="cpu", weights_only=True)
+            raw_wiid = torch.load(wiid_ckpt, map_location="cpu", weights_only=True)
+            ref_m_wiid = model_cls_ref()
+            ref_m_wiid.load_state_dict(raw_wiid)
+            wiid_sd = {k: v.detach().cpu().clone() for k, v in ref_m_wiid.state_dict().items()}
             print(f"[Track 1 | w_iid] Loaded cached clean w_iid model from {wiid_ckpt}", flush=True)
         else:
             print(

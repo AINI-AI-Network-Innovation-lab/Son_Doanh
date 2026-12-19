@@ -124,7 +124,9 @@ def find_last_linear_weight_key(state_dict: Mapping[str, torch.Tensor]) -> str:
 def _is_trainable_float_key(key: str, tensor: torch.Tensor) -> bool:
     """Return True for floating parameters/weights excluding BatchNorm running statistics."""
     return tensor.is_floating_point() and not (
-        key.endswith(".running_mean") or key.endswith(".running_var")
+        key.endswith(".running_mean")
+        or key.endswith(".running_var")
+        or key.endswith(".num_batches_tracked")
     )
 
 
@@ -146,7 +148,7 @@ def state_dict_l1_distance(
     """Compute L1 distance between floating-point tensors of two state dicts."""
     l1_sum = 0.0
     for k, va in a.items():
-        if va.is_floating_point() and k in b:
+        if va.is_floating_point() and not k.endswith(".num_batches_tracked") and k in b:
             diff = va.detach().float().cpu() - b[k].detach().float().cpu()
             l1_sum += float(torch.sum(torch.abs(diff)).item())
     return l1_sum
@@ -158,7 +160,7 @@ def state_dict_l2_distance(
     """Compute Euclidean (L2) distance between floating-point tensors of two state dicts."""
     sq_sum = 0.0
     for k, va in a.items():
-        if va.is_floating_point() and k in b:
+        if va.is_floating_point() and not k.endswith(".num_batches_tracked") and k in b:
             diff = va.detach().float().cpu() - b[k].detach().float().cpu()
             sq_sum += float(torch.sum(diff * diff).item())
     return float(sq_sum ** 0.5)
@@ -179,8 +181,9 @@ def apply_flat_update(
     offset = 0
     direction_cpu = flat_direction.detach().float().cpu()
     for key, ref_tensor in base_state_dict.items():
-        if not ref_tensor.is_floating_point():
-            updated[key] = ref_tensor.detach().cpu().clone()
+        if not ref_tensor.is_floating_point() or key.endswith(".num_batches_tracked"):
+            target_dtype = torch.int64 if key.endswith(".num_batches_tracked") else ref_tensor.dtype
+            updated[key] = ref_tensor.detach().cpu().to(target_dtype).clone()
             continue
         if not _is_trainable_float_key(key, ref_tensor):
             if fallback_state_dicts:
@@ -215,8 +218,9 @@ def weighted_state_dict_average(
 
     aggregated: dict[str, torch.Tensor] = {}
     for key, ref_tensor in state_dicts[0].items():
-        if not ref_tensor.is_floating_point():
-            aggregated[key] = ref_tensor.detach().cpu().clone()
+        if not ref_tensor.is_floating_point() or key.endswith(".num_batches_tracked"):
+            target_dtype = torch.int64 if key.endswith(".num_batches_tracked") else ref_tensor.dtype
+            aggregated[key] = ref_tensor.detach().cpu().to(target_dtype).clone()
             continue
         acc = torch.zeros_like(ref_tensor, dtype=torch.float32, device="cpu")
         for w, sd in zip(norm_weights, state_dicts):

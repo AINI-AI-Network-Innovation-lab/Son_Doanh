@@ -38,7 +38,8 @@ from llm_selector.prompt_builder import (
     select_reference_examples_with_meta,
 )
 
-DEFAULT_CLAUDE_MODEL = "claude-sonnet-4-6"
+DEFAULT_CLAUDE_MODEL = "claude-sonnet-5.5"
+PREFERRED_CLAUDE_FALLBACKS = ("claude-sonnet-5.5", "claude-opus-5.5", "claude-sonnet-5")
 ANTHROPIC_API_BASE_URL = "https://api.anthropic.com/v1"
 ANTHROPIC_API_VERSION = "2023-06-01"
 DEFAULT_CLAUDE_CACHE_PATH = REPO_ROOT / "results" / "claude_api_cache.jsonl"
@@ -555,25 +556,43 @@ class ClaudeAlgoSelector:
         if wait_for > 0.0:
             time.sleep(wait_for)
 
-    def _discover_active_claude_model(self, client: httpx.Client, headers: dict[str, str]) -> str | None:
-        """Query `GET /v1/models` to auto-select an allowed Sonnet/Claude model on 403/404 or `model='auto'`."""
+    def _discover_active_claude_model(
+        self,
+        client: httpx.Client,
+        headers: dict[str, str],
+        *,
+        exclude: set[str] | None = None,
+    ) -> str | None:
+        """Query `GET /v1/models` and select by strict preference: sonnet-5.5 -> opus-5.5 -> sonnet-5."""
+        excluded = {m.lower() for m in (exclude or set())}
         try:
             resp = client.get(f"{self.base_url}/models", headers=headers)
             if resp.status_code in (401, 403) and "x-api-key" in headers:
                 bearer_headers = {**headers, "authorization": f"Bearer {headers['x-api-key']}"}
                 resp = client.get(f"{self.base_url}/models", headers=bearer_headers)
-            if resp.status_code != 200:
-                return None
-            items = resp.json().get("data") or []
-            model_ids = [str(m.get("id", "")) for m in items if isinstance(m, dict) and m.get("id")]
-            for preferred_sub in ("sonnet", "opus", "haiku", "claude"):
-                matches = [mid for mid in model_ids if preferred_sub in mid.lower()]
-                if matches:
-                    return matches[0]
-            if model_ids:
-                return model_ids[0]
+            if resp.status_code == 200:
+                items = resp.json().get("data") or []
+                model_ids = [
+                    str(m.get("id", ""))
+                    for m in items
+                    if isinstance(m, dict) and m.get("id") and str(m.get("id", "")).lower() not in excluded
+                ]
+                by_lower = {mid.lower(): mid for mid in model_ids}
+                for exact_pref in PREFERRED_CLAUDE_FALLBACKS:
+                    if exact_pref.lower() in by_lower:
+                        return by_lower[exact_pref.lower()]
+                for preferred_sub in ("sonnet-5.5", "opus-5.5", "sonnet-5", "sonnet", "opus", "claude"):
+                    matches = [mid for mid in model_ids if preferred_sub in mid.lower()]
+                    if matches:
+                        return matches[0]
+                if model_ids:
+                    return model_ids[0]
         except Exception:
-            return None
+            pass
+        # Offline / non-200 fallback along static preference chain
+        for fallback_m in PREFERRED_CLAUDE_FALLBACKS:
+            if fallback_m.lower() not in excluded:
+                return fallback_m
         return None
 
     def select_from_prompt_bundle(
@@ -636,6 +655,7 @@ class ClaudeAlgoSelector:
                     self._auto_resolved_model = True
 
         use_sse = self.stream
+        tried_models: set[str] = {self.model}
 
         for attempt in range(self.max_retries + 1):
             payload = build_claude_messages_payload(
@@ -736,16 +756,18 @@ class ClaudeAlgoSelector:
 
             latency = round(time.perf_counter() - t0, 4)
 
-            if status_code in (403, 404) and not self._auto_resolved_model:
-                self._auto_resolved_model = True
+            if status_code in (403, 404):
                 with httpx.Client(timeout=timeout_cfg, transport=self._transport) as disc_client:
-                    discovered = self._discover_active_claude_model(disc_client, headers)
-                if discovered and discovered != self.model:
+                    discovered = self._discover_active_claude_model(
+                        disc_client, headers, exclude=tried_models
+                    )
+                if discovered and discovered not in tried_models:
                     print(
-                        f"[ClaudeAPI] Model '{self.model}' returned {status_code}; switching automatically to allowed model '{discovered}'.",
+                        f"[ClaudeAPI] Model '{self.model}' returned {status_code}; switching automatically to fallback model '{discovered}'.",
                         flush=True,
                     )
                     self.model = discovered
+                    tried_models.add(discovered)
                     continue
 
             if status_code in (408, 429, 500, 502, 503, 504, 520, 522, 524, 529):
