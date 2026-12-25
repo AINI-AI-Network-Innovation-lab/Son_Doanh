@@ -8,10 +8,6 @@ build/
 .pytest_cache/
 
 # Local environment / notes / personal files
-.env
-*.env
-*claude_api_cache*.jsonl
-results/local_rtx3060/work/
 activate.txt
 doc.md
 myalgo/

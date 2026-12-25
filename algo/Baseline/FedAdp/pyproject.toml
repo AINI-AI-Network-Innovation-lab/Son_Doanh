@@ -36,6 +36,7 @@ local-epochs = 1                 # Số epoch tối đa mỗi round tại client
 learning-rate = 0.01             # Tốc độ học (learning rate) của optimizer SGD
 batch-size = 32                  # Kích thước mỗi batch dữ liệu
 save-model = false               # Có lưu trọng số mô hình cuối cùng ra file final_model.pt không
+enable-random-transform = false
 
 # 2. Cấu hình đặc thù FedAdp
 decrease-speed = 1.0             # Tham số alpha trong hàm Gompertz của FedAdp (1.0 đến 5.0)

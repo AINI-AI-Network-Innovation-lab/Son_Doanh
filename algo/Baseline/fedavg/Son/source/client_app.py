@@ -1,3 +1,4 @@
+"""Flower ClientApp for FedAvg."""
 
 import torch
 from flwr.app import ArrayRecord, Context, Message, MetricRecord, RecordDict
@@ -7,83 +8,76 @@ from source.task import Net, load_data
 from source.task import test as test_fn
 from source.task import train as train_fn
 
-# Flower ClientApp
 app = ClientApp()
 
 
 @app.train()
-def train(msg: Message, context: Context):
-    """Train the model on local data."""
-
-    # Load the model and initialize it with the received weights
+def train(msg: Message, context: Context) -> Message:
+    """Train local model synchronized by ``data_seed``."""
     model = Net()
-    # Mở gói từ Server và áp dụng trọng số cho model tại Client (thay thế cho hàm set_weights() của code cũ)
     model.load_state_dict(msg.content["arrays"].to_torch_state_dict())
     device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
     model.to(device)
 
-    # Load the data
-    partition_id = context.node_config["partition-id"]
-    num_partitions = context.node_config["num-partitions"]
-    batch_size = context.run_config["batch-size"]
-    alpha = context.run_config.get("dataset-alpha", 0.5)
-    seed = context.run_config.get("seed", 42)
-    trainloader, _ = load_data(partition_id, num_partitions, batch_size, alpha=alpha, seed=seed)
+    partition_id = int(context.node_config["partition-id"])
+    num_partitions = int(context.node_config["num-partitions"])
+    batch_size = int(context.run_config["batch-size"])
+    data_seed = int(msg.content["config"]["data_seed"])
+    enable_random_transform = bool(
+        context.run_config.get("enable-random-transform", False)
+    )
+    trainloader, _, train_labels = load_data(
+        partition_id,
+        num_partitions,
+        batch_size,
+        data_seed,
+        enable_random_transform=enable_random_transform,
+    )
 
-    # Call the training function
     train_loss = train_fn(
         model,
         trainloader,
-        context.run_config["local-epochs"],
-        msg.content["config"]["lr"],
+        int(context.run_config["local-epochs"]),
+        float(msg.content["config"]["lr"]),
         device,
     )
 
-    # Construct and return reply Message
-    # Đóng gói dữ liệu của Client (Từ Tensor -> định dạng gửi qua mạng). Thay thế hàm get_weights() cũ
     model_record = ArrayRecord(model.state_dict())
-    
-    # Cấu hình các metrics mà Client gửi lên Server
     metrics = {
-        "train_loss": train_loss,
+        "train_loss": float(train_loss),
         "num-examples": len(trainloader.dataset),
     }
-    metric_record = MetricRecord(metrics)
-    content = RecordDict({"arrays": model_record, "metrics": metric_record})
+    content = RecordDict({"arrays": model_record, "metrics": MetricRecord(metrics)})
     return Message(content=content, reply_to=msg)
 
 
 @app.evaluate()
-def evaluate(msg: Message, context: Context):
-    """Evaluate the model on local data."""
-
-    # Load the model and initialize it with the received weights
+def evaluate(msg: Message, context: Context) -> Message:
+    """Evaluate global model on local validation split."""
     model = Net()
     model.load_state_dict(msg.content["arrays"].to_torch_state_dict())
     device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
     model.to(device)
 
-    # Load the data
-    partition_id = context.node_config["partition-id"]
-    num_partitions = context.node_config["num-partitions"]
-    batch_size = context.run_config["batch-size"]
-    alpha = context.run_config.get("dataset-alpha", 0.5)
-    seed = context.run_config.get("seed", 42)
-    _, valloader = load_data(partition_id, num_partitions, batch_size, alpha=alpha, seed=seed)
-
-    # Call the evaluation function
-    eval_loss, eval_acc = test_fn(
-        model,
-        valloader,
-        device,
+    partition_id = int(context.node_config["partition-id"])
+    num_partitions = int(context.node_config["num-partitions"])
+    batch_size = int(context.run_config["batch-size"])
+    data_seed = int(msg.content["config"]["data_seed"])
+    enable_random_transform = bool(
+        context.run_config.get("enable-random-transform", False)
+    )
+    _, valloader, _ = load_data(
+        partition_id,
+        num_partitions,
+        batch_size,
+        data_seed,
+        enable_random_transform=enable_random_transform,
     )
 
-    # Construct and return reply Message
+    eval_loss, eval_acc = test_fn(model, valloader, device)
     metrics = {
-        "eval_loss": eval_loss,
-        "eval_acc": eval_acc,
+        "eval_loss": float(eval_loss),
+        "eval_acc": float(eval_acc),
         "num-examples": len(valloader.dataset),
     }
-    metric_record = MetricRecord(metrics)
-    content = RecordDict({"metrics": metric_record})
-    return Message(content=content, reply_to=msg)
+    return Message(content=RecordDict({"metrics": MetricRecord(metrics)}), reply_to=msg)

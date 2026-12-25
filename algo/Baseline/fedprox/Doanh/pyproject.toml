@@ -44,3 +44,4 @@ learning-rate = 0.01
 batch-size = 32
 local-epochs = 2
 save-model = false
+enable-random-transform = false

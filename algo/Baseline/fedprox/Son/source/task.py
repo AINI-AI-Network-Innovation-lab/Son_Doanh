@@ -1,179 +1,119 @@
-import datasets
-import math
-from typing import Dict, List, Tuple
-import numpy as np
+"""Task module for FedProx."""
+
+import random
+from typing import Tuple
+
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from datasets import load_dataset
-from torch.utils.data import DataLoader, Subset
+from torch.utils.data import DataLoader
 from torchvision.transforms import Compose, Normalize, ToTensor
 
-datasets.disable_caching()
-
-
-# ===========================================================================
-# 1. KIẾN TRÚC MÔ HÌNH MẠNG (MODEL ARCHITECTURE - 6 LỚP CNN CHUẨN)
-# ===========================================================================
-
-
-class ConvBlock(nn.Module):
-    def __init__(self, in_channels: int, out_channels: int, pool: bool = False):
-        super().__init__()
-        self.conv = nn.Conv2d(in_channels, out_channels, kernel_size=3, padding=1)
-        self.bn = nn.BatchNorm2d(out_channels)
-        self.relu = nn.ReLU(inplace=True)
-        self.pool = nn.MaxPool2d(2, 2) if pool else None
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        x = self.conv(x)
-        x = self.bn(x)
-        x = self.relu(x)
-        if self.pool is not None:
-            x = self.pool(x)
-        return x
+from common.partition_methods import PARTITIONERS
+from common.transform_methods import TRANSFORM
 
 
 class Net(nn.Module):
+    """Simple CNN for 32x32 RGB image classification (CIFAR-10)."""
+
     def __init__(self, num_classes: int = 10):
         super().__init__()
-        self.layer0 = ConvBlock(3, 32, pool=False)      # Layer 0: 32x32 -> 32x32
-        self.layer1 = ConvBlock(32, 64, pool=True)      # Layer 1: 32x32 -> 16x16
-        self.layer2 = ConvBlock(64, 128, pool=False)    # Layer 2: 16x16 -> 16x16
-        self.layer3 = ConvBlock(128, 128, pool=True)    # Layer 3: 16x16 -> 8x8
-        self.layer4 = ConvBlock(128, 256, pool=False)   # Layer 4: 8x8 -> 8x8
-        self.layer5 = ConvBlock(256, 256, pool=True)    # Layer 5: 8x8 -> 4x4
-        self.pool = nn.AdaptiveAvgPool2d((1, 1))
-        self.classifier = nn.Linear(256, num_classes)
+        self.conv1 = nn.Conv2d(3, 6, 5)
+        self.pool = nn.MaxPool2d(2, 2)
+        self.conv2 = nn.Conv2d(6, 16, 5)
+        self.fc1 = nn.Linear(16 * 5 * 5, 120)
+        self.fc2 = nn.Linear(120, 84)
+        self.fc3 = nn.Linear(84, num_classes)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        x = self.layer0(x)
-        x = self.layer1(x)
-        x = self.layer2(x)
-        x = self.layer3(x)
-        x = self.layer4(x)
-        x = self.layer5(x)
-        x = self.pool(x)
+        x = self.pool(F.relu(self.conv1(x)))
+        x = self.pool(F.relu(self.conv2(x)))
         x = torch.flatten(x, 1)
-        return self.classifier(x)
+        x = F.relu(self.fc1(x))
+        x = F.relu(self.fc2(x))
+        return self.fc3(x)
 
 
-# ===========================================================================
-# 2. TIỀN XỬ LÝ VÀ PHÂN HOẠCH DỮ LIỆU (DATASET PARTITIONING)
-# ===========================================================================
+fds = None  # Cache dataset
 
 pytorch_transforms = Compose([ToTensor(), Normalize((0.5, 0.5, 0.5), (0.5, 0.5, 0.5))])
 
 
-def apply_transforms(batch):
+def apply_test_transforms(batch: dict) -> dict:
     batch["img"] = [pytorch_transforms(img) for img in batch["img"]]
     return batch
-
-
-_cifar_cache: Dict = {}
-
-
-def _prepare_cifar_splits(
-    seed: int = 42,
-    alpha: float = 0.5,
-    num_partitions: int = 20,
-    proxy_samples: int = 2000,
-    server_val_samples: int = 3000,
-) -> Dict:
-    cache_key = (seed, alpha, num_partitions, proxy_samples, server_val_samples)
-    if cache_key in _cifar_cache:
-        return _cifar_cache[cache_key]
-
-    raw_ds = load_dataset("uoft-cs/cifar10")
-    train_full = raw_ds["train"].with_format("torch").with_transform(apply_transforms)
-    test_full = raw_ds["test"].with_format("torch").with_transform(apply_transforms)
-
-    # 1. Trích xuất tập proxy U (bỏ qua nhãn) đặt tại Server
-    u_dataset = Subset(train_full, range(0, proxy_samples))
-
-    # 2. Trích xuất tập Validation đặt tại Server
-    val_dataset = Subset(train_full, range(proxy_samples, proxy_samples + server_val_samples))
-
-    # 3. Tập dữ liệu còn lại (45.000 mẫu) phân chia cho các Client theo Dirichlet
-    offset = proxy_samples + server_val_samples
-    labels = np.array(raw_ds["train"]["label"][offset:])
-    num_classes = 10
-    np_rng = np.random.RandomState(seed)
-
-    # Phân chia Dirichlet non-IID giữa các node
-    client_indices: List[List[int]] = [[] for _ in range(num_partitions)]
-    for c in range(num_classes):
-        c_idx = np.where(labels == c)[0]
-        np_rng.shuffle(c_idx)
-        proportions = np_rng.dirichlet(np.repeat(alpha, num_partitions))
-        proportions = proportions / proportions.sum()
-        splits = (np.cumsum(proportions) * len(c_idx)).astype(int)[:-1]
-        c_splits = np.split(c_idx, splits)
-        for i in range(num_partitions):
-            client_indices[i].extend(c_splits[i].tolist())
-
-    # Tạo DataLoader riêng cho từng client (chia 80% train, 20% validation cục bộ hoàn toàn in-memory)
-    client_partitions = []
-    for i in range(num_partitions):
-        c_idx = client_indices[i]
-        split_point = int(len(c_idx) * 0.8)
-        train_idx = [idx + offset for idx in c_idx[:split_point]]
-        val_idx = [idx + offset for idx in c_idx[split_point:]]
-        client_partitions.append({
-            "train": Subset(train_full, train_idx),
-            "test": Subset(train_full, val_idx),
-        })
-
-    result = {
-        "proxy_u": u_dataset,
-        "server_val": val_dataset,
-        "client_partitions": client_partitions,
-        "centralized_test": test_full,
-    }
-    _cifar_cache[cache_key] = result
-    return result
 
 
 def load_data(
     partition_id: int,
     num_partitions: int,
     batch_size: int,
-    alpha: float = 0.5,
-    seed: int = 42,
-) -> Tuple[DataLoader, DataLoader]:
-    splits = _prepare_cifar_splits(seed=seed, alpha=alpha, num_partitions=num_partitions)
-    client_part = splits["client_partitions"][partition_id]
-    trainloader = DataLoader(client_part["train"], batch_size=batch_size, shuffle=True)
-    valloader = DataLoader(client_part["test"], batch_size=batch_size, shuffle=False)
-    return trainloader, valloader
+    data_seed: int,
+    enable_random_transform: bool = False,
+) -> Tuple[DataLoader, DataLoader, list[int]]:
+    """Load partition CIFAR-10 data synchronized by ``data_seed``."""
+    global fds
+    if fds is None:
+        fds = load_dataset("uoft-cs/cifar10", split="train")
+
+    # 1. Chon partitioner chung theo data_seed
+    p_rng = random.Random(int(data_seed))
+    p_key = p_rng.choice(list(PARTITIONERS.keys()))
+    partitioner = PARTITIONERS[p_key]
+
+    partitioner.setup(fds, num_partitions)
+    partition = partitioner.load_partition(partition_id, seed=int(data_seed))
+
+    # 2. Tam bo qua boc random transform, mac dinh dung IdentityTransform
+    t_seed = int(data_seed) * 100 + int(partition_id)
+    if enable_random_transform:
+        t_rng = random.Random(t_seed)
+        t_key = t_rng.choice(list(TRANSFORM.keys()))
+        chosen_transform = TRANSFORM[t_key]
+    else:
+        chosen_transform = TRANSFORM["identity"]
+
+    t_gen = torch.Generator().manual_seed(t_seed)
+
+    def apply_train_transform(batch: dict) -> dict:
+        batch["img"] = [pytorch_transforms(img) for img in batch["img"]]
+        return chosen_transform(
+            batch,
+            generator=t_gen,
+            partition_id=partition_id,
+            num_partitions=num_partitions,
+        )
+
+    if len(partition) >= 5:
+        split = partition.train_test_split(test_size=0.2, seed=42)
+        tr_raw, te_raw = split["train"], split["test"]
+    else:
+        tr_raw, te_raw = partition, partition
+
+    train_labels = list(tr_raw["label"])
+    train_ds = tr_raw.with_transform(apply_train_transform)
+    test_ds = te_raw.with_transform(apply_test_transforms)
+
+    trainloader = DataLoader(train_ds, batch_size=batch_size, shuffle=True)
+    testloader = DataLoader(test_ds, batch_size=batch_size, shuffle=False)
+    return trainloader, testloader, train_labels
 
 
 def load_centralized_dataset(batch_size: int = 128) -> DataLoader:
-    splits = _prepare_cifar_splits()
-    return DataLoader(splits["centralized_test"], batch_size=batch_size, shuffle=False)
+    """Load centralized CIFAR-10 test set and return DataLoader."""
+    test_dataset = load_dataset("uoft-cs/cifar10", split="test")
+    dataset = test_dataset.with_transform(apply_test_transforms)
+    return DataLoader(dataset, batch_size=batch_size, shuffle=False)
 
 
-# ===========================================================================
-# 3. VÒNG LẶP HUẤN LUYỆN VỚI HÌNH PHẠT FEDPROX (PROXIMAL TERM)
-# ===========================================================================
-
-
-def train(
-    net: nn.Module,
-    trainloader: DataLoader,
-    epochs: int,
-    lr: float,
-    device: torch.device,
-    mu: float = 0.01,
-) -> float:
-    """Huấn luyện FedProx: L = L_ce + (mu / 2) * sum(||w - w^t||^2)"""
+def train(net, trainloader, epochs, lr, device, proximal_mu=0.0):
+    """Train local model with FedProx proximal term."""
     net.to(device)
-    global_params = [param.detach().clone() for param in net.parameters()]
-
-    criterion = nn.CrossEntropyLoss()
+    criterion = nn.CrossEntropyLoss().to(device)
     optimizer = torch.optim.SGD(net.parameters(), lr=lr, momentum=0.9)
+    global_params = [param.detach().clone() for param in net.parameters()]
     net.train()
-
     running_loss = 0.0
     total_steps = 0
     for _ in range(epochs):
@@ -181,48 +121,32 @@ def train(
             images = batch["img"].to(device)
             labels = batch["label"].to(device)
             optimizer.zero_grad()
-
-            outputs = net(images)
-            loss = criterion(outputs, labels)
-
-            if mu > 0.0:
-                proximal_term = 0.0
-                for param, global_param in zip(net.parameters(), global_params):
-                    proximal_term += torch.sum((param - global_param) ** 2)
-                loss += (mu / 2.0) * proximal_term
-
+            loss = criterion(net(images), labels)
+            if proximal_mu > 0.0:
+                prox = torch.zeros((), device=device)
+                for p, gp in zip(net.parameters(), global_params):
+                    prox += torch.sum((p - gp) ** 2)
+                loss = loss + (proximal_mu / 2.0) * prox
             loss.backward()
             optimizer.step()
-            running_loss += loss.item()
+            running_loss += float(loss.item())
             total_steps += 1
-
-    avg_trainloss = running_loss / total_steps if total_steps > 0 else 0.0
-    return avg_trainloss
+    return running_loss / max(1, total_steps)
 
 
-def test(
-    net: nn.Module,
-    testloader: DataLoader,
-    device: torch.device,
-) -> Tuple[float, float]:
+def test(net, testloader, device):
+    """Validate the model on the test set."""
     net.to(device)
     net.eval()
     criterion = nn.CrossEntropyLoss()
-    correct, total_loss = 0, 0.0
-    num_samples = 0
-    num_batches = 0
-
+    correct, loss, total = 0, 0.0, 0
     with torch.no_grad():
         for batch in testloader:
             images = batch["img"].to(device)
             labels = batch["label"].to(device)
             outputs = net(images)
-            total_loss += criterion(outputs, labels).item()
-            preds = torch.max(outputs.data, 1)[1]
-            correct += (preds == labels).sum().item()
-            num_samples += labels.size(0)
-            num_batches += 1
+            loss += float(criterion(outputs, labels).item()) * labels.size(0)
+            correct += int((outputs.argmax(dim=1) == labels).sum().item())
+            total += int(labels.size(0))
+    return (loss / total, correct / total) if total > 0 else (0.0, 0.0)
 
-    accuracy = float(correct / num_samples) if num_samples > 0 else 0.0
-    avg_loss = float(total_loss / num_batches) if num_batches > 0 else 0.0
-    return avg_loss, accuracy

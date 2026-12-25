@@ -10,11 +10,10 @@ import torch
 import torch.nn.functional as F
 from flwr.app import ArrayRecord, Message, MetricRecord
 
-from common.strategy_base import StatefulGlobalStrategy
-from common.training import find_last_linear_weight_key
+from common.strategy import MyCustomStrategy
 
 
-class ShapFedWA(StatefulGlobalStrategy):
+class ShapFedWA(MyCustomStrategy):
     """Class-Specific Shapley Value (CSSV) Weighted Aggregation on final classifier layer."""
 
     def __init__(self, mu: float = 0.2, **kwargs) -> None:
@@ -37,7 +36,7 @@ class ShapFedWA(StatefulGlobalStrategy):
             msg.content["arrays"].to_torch_state_dict() for msg in valid_replies
         ]
         cids = [int(msg.metadata.src_node_id) for msg in valid_replies]
-        head_key = find_last_linear_weight_key(local_sds[0])
+        head_key = self.find_last_linear_weight_key(local_sds[0])
 
         # Extract per-client last-layer update matrices (M classes x P hidden features).
         # PyTorch nn.Linear.weight has shape (M, P), so row j corresponds to class j.

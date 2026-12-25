@@ -26,11 +26,9 @@ FL/
 │   ├── strategy_base.py                       # Lớp nền WeightedFedAvg và StatefulGlobalStrategy tại server
 │   └── app_utils.py                           # Khởi tạo nhanh ClientApp và ServerApp của Flower
 ├── data-partition/                            # Thư viện tham chiếu độc lập mô phỏng 12 họ phân chia dữ liệu Non-IID
-├── llm_selector/                              # Nhân thực nghiệm 550 mẫu, trích xuất tín hiệu riêng tư t=0 & bộ chọn Claude API
+├── llm_selector/                              # Nhân thực nghiệm 550 mẫu, trích xuất tín hiệu riêng tư t=0 và hợp nhất kết quả
 │   ├── algo_catalog.py                        # Danh mục 12 thuật toán (1..6 nhóm T1-T3, 7..12 nhóm T4-T6) và lưới 55 tổ hợp
-│   ├── client_signals.py                      # Trích xuất 15 tín hiệu dữ liệu cục bộ bảo đảm riêng tư tại t=0 (CIFAR-10 & CIFAR-100)
-│   ├── prompt_builder.py                      # Lọc mẫu tương đồng không rò rỉ và đóng gói System/Context Prompt 12 thuật toán
-│   ├── claude_client.py                       # Trình gọi Anthropic Claude API (Prompt Caching, Tool Use, SSE Streaming & Cache)
+│   ├── client_signals.py                      # Trích xuất 15 tín hiệu dữ liệu cục bộ bảo đảm riêng tư tại t=0 (GPU/CPU)
 │   ├── fast_ops.py                            # Toán tử huấn luyện và đánh giá nhanh trên CUDA AMP
 │   ├── signal_extractor.py                    # Bộ nạp FastTensorLoader trên VRAM và trích xuất tín hiệu Vòng 1 đối chứng
 │   ├── prep_runner.py                         # Runner đa tiến trình GPU + CUDA MPS cho 6 thuật toán T1-T2-T3
@@ -41,22 +39,17 @@ FL/
 │   ├── run_t456_phase.py                      # Pha 2: Chạy hội tụ 6 thuật toán T4..T6 khớp seed gốc trên 550 mẫu
 │   ├── extract_client_signals_550.py          # Pha 3: Trích xuất 15 tín hiệu riêng tư t=0 cho 550 seed (không cần hội tụ)
 │   ├── merge_final_llm_dataset.py             # Pha 4: Tổng hợp tín hiệu t=0 và độ chính xác 12 thuật toán vào results/
-│   ├── validate_client_signals.py             # Kiểm định bất biến hoán vị, độ nhạy DP, ANOVA F và R^2 dự báo accuracy_mean
-│   ├── algo12_executor.py                     # Động cơ thực thi chung FedAvg, MOON và 12 thuật toán T1..T6 (CIFAR-10 & CIFAR-100)
-│   ├── run_claude_selector.py                 # Đánh giá offline trên 550 mẫu và chạy FL tĩnh/động với ClaudeSelector
-│   ├── test_claude_all12_suite.py             # Bộ kiểm thử tự động 4 tầng cho dataset 550 mẫu, Claude API, 12 thuật toán & CIFAR-100
+│   ├── validate_client_signals.py             # Kiểm định bất biến hoán vị, độ nhạy DP, ANOVA F và R^2 dự báo A_mean
 │   ├── visualize_partitions_and_transforms.py # Xuất biểu đồ nhiệt cho 11 cách chia và ảnh mẫu các phép biến đổi
 │   ├── visualize_dynamic_partitions.py        # Trực quan hóa phân hoạch động qua các vòng giao tiếp
 │   ├── run_dynamic_random_cifar10.py          # Thử nghiệm đổi ngẫu nhiên cách chia và biến đổi theo từng vòng
 │   └── colab_sessions/                        # Notebook chạy trên Google Colab GPU (A100 / L4 / G4)
 │       ├── session_1_identity.ipynb .. session_5_label_noise.ipynb
 │       ├── g4_all55_t456_550.ipynb
-│       ├── g4_extract_signals_550.ipynb
-│       └── colab_claude_all12_eval.ipynb
+│       └── g4_extract_signals_550.ipynb
 ├── docs/                                      # Tài liệu phương pháp thực nghiệm, thiết kế tín hiệu và báo cáo trực quan
-│   ├── experimental_methodology_and_results.md # Phương pháp thực nghiệm 4 pha, kết quả 550 mẫu và thiết kế truy hồi L-NCA
+│   ├── experimental_methodology_and_results.md # Phương pháp thực nghiệm 4 pha và mô tả chi tiết bộ kết quả 550 mẫu
 │   ├── bao_cao_tin_hieu_rieng_tu_llm.md       # Kiểm toán ma trận Y cũ, đặc tả 15 tín hiệu t=0 và kết quả validation
-│   ├── Privacy_Preserving_Signals_Client_Weighting_Report.md # Khảo sát lý thuyết tín hiệu riêng tư và gán trọng số client
 │   ├── dynamic_round_partitioning_plan.md     # Thiết kế 11 hàm chia, 5 hàm biến đổi và hợp đồng dữ liệu thống nhất
 │   ├── hyperparams&config.md                  # Cấu hình mạng ResNet20 / ResNet18CIFAR và siêu tham số 12 thuật toán
 │   ├── FL_Problems.md                         # Ghi chú trực quan về mặt loss và mặt xác suất dưới dữ liệu Non-IID
