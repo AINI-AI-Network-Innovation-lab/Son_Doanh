@@ -8,10 +8,10 @@ from typing import Iterable, Optional
 import numpy as np
 from flwr.app import ArrayRecord, Message, MetricRecord
 
-from common.strategy_base import WeightedFedAvg
+from common.strategy import MyCustomStrategy
 
 
-class FedLA(WeightedFedAvg):
+class FedLA(MyCustomStrategy):
     """Label-Aware Aggregation weighting clients by per-label sample share."""
 
     def __init__(self, num_classes: int = 10, **kwargs) -> None:

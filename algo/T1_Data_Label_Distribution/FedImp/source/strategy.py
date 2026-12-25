@@ -8,10 +8,10 @@ from typing import Iterable, Optional
 
 from flwr.app import ArrayRecord, Message, MetricRecord
 
-from common.strategy_base import WeightedFedAvg
+from common.strategy import MyCustomStrategy
 
 
-class FedImp(WeightedFedAvg):
+class FedImp(MyCustomStrategy):
     """Federated Impurity Weighting using local label entropy and temperature softmax."""
 
     def __init__(self, tau: float = 0.7, **kwargs) -> None:

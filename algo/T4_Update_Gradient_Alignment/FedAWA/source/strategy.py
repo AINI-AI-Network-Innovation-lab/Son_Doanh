@@ -9,11 +9,10 @@ import torch
 import torch.nn.functional as F
 from flwr.app import ArrayRecord, Message, MetricRecord
 
-from common.strategy_base import StatefulGlobalStrategy
-from common.training import flatten_state_dict
+from common.strategy import MyCustomStrategy
 
 
-class FedAWA(StatefulGlobalStrategy):
+class FedAWA(MyCustomStrategy):
     """Adaptive Optimization of Aggregation Weights using Client Vectors."""
 
     def __init__(
@@ -50,10 +49,10 @@ class FedAWA(StatefulGlobalStrategy):
             self._cache_arrays(arrays)
             return arrays, metrics
 
-        theta_g = flatten_state_dict(self.current_global_sd)
+        theta_g = self.flatten_state_dict(self.current_global_sd)
         thetas = torch.stack(
             [
-                flatten_state_dict(msg.content["arrays"].to_torch_state_dict())
+                self.flatten_state_dict(msg.content["arrays"].to_torch_state_dict())
                 for msg in valid_replies
             ],
             dim=0,

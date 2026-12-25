@@ -1,86 +1,21 @@
-"""Shared utilities for Federated Learning algorithms in this repository."""
+"""Shared Partitioning & Base Strategy modules (follows ``Partitioning/`` architecture)."""
 
-from common.app_utils import (
-    run_server_app,
-    standard_client_evaluate,
-    standard_client_train,
-    standard_global_evaluate,
-)
-from common.data import (
-    compute_label_counts,
-    compute_label_distribution,
-    compute_shannon_entropy,
-    load_cifar10_centralized,
-    load_cifar10_partition,
-    load_data,
-)
-from common.dynamic_data import (
-    PARTITION_LIST,
-    PARTITION_REGISTRY,
-    TRANSFORM_LIST,
-    TRANSFORM_REGISTRY,
-    ClientRawSplit,
-    load_dynamic_cifar10_partition,
-    select_round_strategy,
-)
-from common.models import (
-    ContrastiveCNN,
-    ConvBlock,
-    ResNet18CIFAR,
-    ResNet20,
-    SimpleCNN,
-    SplitLayerCNN,
-    get_model_class,
-)
-from common.strategy_base import StatefulGlobalStrategy, WeightedFedAvg
-from common.training import (
-    apply_flat_update,
-    compute_full_batch_grad_norm_sq,
-    find_last_linear_weight_key,
-    flatten_state_dict,
-    get_device,
-    state_dict_l1_distance,
-    state_dict_l2_distance,
-    test_model,
-    train_ce,
-    weighted_state_dict_average,
-)
+from common.BasePartitioner import BasePartitioner
+from common.BaseSeedPolicy import BaseSeedPolicy
+from common.BaseTransform import BaseTransform
+from common.partition_methods import PARTITIONERS
+from common.seed_policies import POLICIES, SEED_POLICIES
+from common.strategy import MyCustomStrategy, SeedPolicy
+from common.transform_methods import TRANSFORM
 
 __all__ = [
-    "ClientRawSplit",
-    "ContrastiveCNN",
-    "ConvBlock",
-    "PARTITION_LIST",
-    "PARTITION_REGISTRY",
-    "ResNet18CIFAR",
-    "ResNet20",
-    "SimpleCNN",
-    "SplitLayerCNN",
-    "StatefulGlobalStrategy",
-    "TRANSFORM_LIST",
-    "TRANSFORM_REGISTRY",
-    "WeightedFedAvg",
-    "apply_flat_update",
-    "compute_full_batch_grad_norm_sq",
-    "compute_label_counts",
-    "compute_label_distribution",
-    "compute_shannon_entropy",
-    "find_last_linear_weight_key",
-    "flatten_state_dict",
-    "get_device",
-    "get_model_class",
-    "load_cifar10_centralized",
-    "load_cifar10_partition",
-    "load_data",
-    "load_dynamic_cifar10_partition",
-    "run_server_app",
-    "select_round_strategy",
-    "standard_client_evaluate",
-    "standard_client_train",
-    "standard_global_evaluate",
-    "state_dict_l1_distance",
-    "state_dict_l2_distance",
-    "test_model",
-    "train_ce",
-    "weighted_state_dict_average",
+    "BasePartitioner",
+    "BaseSeedPolicy",
+    "BaseTransform",
+    "MyCustomStrategy",
+    "PARTITIONERS",
+    "POLICIES",
+    "SEED_POLICIES",
+    "SeedPolicy",
+    "TRANSFORM",
 ]

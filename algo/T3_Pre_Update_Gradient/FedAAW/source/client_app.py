@@ -1,27 +1,87 @@
-"""Flower ClientApp for FedAAW (Adaptive Aggregation Weights)."""
+"""Flower ClientApp for FedAAW."""
 
-from flwr.app import Context, Message
+import torch
+from flwr.app import ArrayRecord, Context, Message, MetricRecord, RecordDict
 from flwr.clientapp import ClientApp
 
-from common.app_utils import standard_client_evaluate, standard_client_train
+from source.task import Net, load_data
+from source.task import test as test_fn
+from source.task import train as train_fn
 from source.task import compute_full_batch_grad_norm_sq
 
 app = ClientApp()
 
 
-def _grad_norm_signal(model, trainloader, train_labels, context: Context, device) -> dict:
-    """Alg. 1 line 9: compute ||grad F_k(w_{t,0}^k)||^2 BEFORE local SGD steps."""
-    del train_labels, context
-    return {"grad_norm_sq": float(compute_full_batch_grad_norm_sq(model, trainloader, device))}
-
-
 @app.train()
 def train(msg: Message, context: Context) -> Message:
-    """Compute pre-update full-batch gradient norm ||grad F_k(w_t)||^2, then run local SGD."""
-    return standard_client_train(msg, context, signal_fn=_grad_norm_signal)
+    """Train local model synchronized by ``data_seed``."""
+    model = Net()
+    model.load_state_dict(msg.content["arrays"].to_torch_state_dict())
+    device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
+    model.to(device)
+
+    partition_id = int(context.node_config["partition-id"])
+    num_partitions = int(context.node_config["num-partitions"])
+    batch_size = int(context.run_config["batch-size"])
+    data_seed = int(msg.content["config"]["data_seed"])
+    enable_random_transform = bool(
+        context.run_config.get("enable-random-transform", False)
+    )
+    trainloader, _, train_labels = load_data(
+        partition_id,
+        num_partitions,
+        batch_size,
+        data_seed,
+        enable_random_transform=enable_random_transform,
+    )
+
+    grad_norm_sq = float(compute_full_batch_grad_norm_sq(model, trainloader, device))
+
+    train_loss = train_fn(
+        model,
+        trainloader,
+        int(context.run_config["local-epochs"]),
+        float(msg.content["config"]["lr"]),
+        device,
+    )
+
+    model_record = ArrayRecord(model.state_dict())
+    metrics = {
+        "train_loss": float(train_loss),
+        "num-examples": len(trainloader.dataset),
+        "grad_norm_sq": grad_norm_sq,
+    }
+    content = RecordDict({"arrays": model_record, "metrics": MetricRecord(metrics)})
+    return Message(content=content, reply_to=msg)
 
 
 @app.evaluate()
 def evaluate(msg: Message, context: Context) -> Message:
     """Evaluate global model on local validation split."""
-    return standard_client_evaluate(msg, context)
+    model = Net()
+    model.load_state_dict(msg.content["arrays"].to_torch_state_dict())
+    device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
+    model.to(device)
+
+    partition_id = int(context.node_config["partition-id"])
+    num_partitions = int(context.node_config["num-partitions"])
+    batch_size = int(context.run_config["batch-size"])
+    data_seed = int(msg.content["config"]["data_seed"])
+    enable_random_transform = bool(
+        context.run_config.get("enable-random-transform", False)
+    )
+    _, valloader, _ = load_data(
+        partition_id,
+        num_partitions,
+        batch_size,
+        data_seed,
+        enable_random_transform=enable_random_transform,
+    )
+
+    eval_loss, eval_acc = test_fn(model, valloader, device)
+    metrics = {
+        "eval_loss": float(eval_loss),
+        "eval_acc": float(eval_acc),
+        "num-examples": len(valloader.dataset),
+    }
+    return Message(content=RecordDict({"metrics": MetricRecord(metrics)}), reply_to=msg)

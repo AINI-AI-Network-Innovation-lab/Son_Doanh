@@ -9,10 +9,10 @@ from typing import Iterable, Optional
 import numpy as np
 from flwr.app import ArrayRecord, Message, MetricRecord
 
-from common.strategy_base import WeightedFedAvg
+from common.strategy import MyCustomStrategy
 
 
-class FedAAW(WeightedFedAvg):
+class FedAAW(MyCustomStrategy):
     """Adaptive Aggregation Weights using running average pre-SGD gradient norm."""
 
     def __init__(

@@ -7,10 +7,10 @@ from typing import Iterable, Optional
 
 from flwr.app import ArrayRecord, Message, MetricRecord
 
-from common.strategy_base import WeightedFedAvg
+from common.strategy import MyCustomStrategy
 
 
-class FedGBE(WeightedFedAvg):
+class FedGBE(MyCustomStrategy):
     """Generalization Bound Estimation weighting using inverse bound disagreement."""
 
     def __init__(self, gbe_eps: float = 1e-6, **kwargs) -> None:

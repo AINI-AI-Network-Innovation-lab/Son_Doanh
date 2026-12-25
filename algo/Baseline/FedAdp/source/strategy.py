@@ -1,37 +1,35 @@
+"""Flower Server strategy for FedAdp inheriting from ``StatefulGlobalStrategy`` (``MyCustomStrategy``)."""
+
 from collections.abc import Iterable
 import math
+
 import torch
-from flwr.app import ArrayRecord, ConfigRecord, Message, MetricRecord
-from flwr.serverapp import Grid
-from flwr.serverapp.strategy import FedAvg
+from flwr.app import ArrayRecord, Message, MetricRecord
+
+from common.strategy import MyCustomStrategy
 
 
-class FedAdp(FedAvg):
+class FedAdp(MyCustomStrategy):
     """FedAdp strategy weighting client updates via smoothed gradient-angle Gompertz scores."""
 
     def __init__(
         self,
         decrease_speed: float | None = 1.0,
         **kwargs,
-    ):
+    ) -> None:
         super().__init__(**kwargs)
-        self.decrease_speed = decrease_speed if decrease_speed is not None else 1.0
-        self.current_arrays: ArrayRecord | None = None
+        self.decrease_speed = float(decrease_speed) if decrease_speed is not None else 1.0
         self.smooth_angles: dict[int | str, float] = {}
         self.client_rounds: dict[int | str, int] = {}
         self.logits: dict[int | str, float] = {}
 
-    def configure_train(
-        self, server_round: int, arrays: ArrayRecord, config: ConfigRecord, grid: Grid
-    ) -> Iterable[Message]:
-        """Cache global model and delegate message construction to FedAvg."""
-        self.current_arrays = arrays
-        return list(super().configure_train(server_round, arrays, config, grid))
-
-    def aggregate_train(self, server_round: int, replies: Iterable[Message]):
+    def aggregate_train(
+        self, server_round: int, replies: Iterable[Message]
+    ) -> tuple[ArrayRecord | None, MetricRecord | None]:
         """Aggregate client deltas weighted by softmax of Gompertz scores on smoothed gradient angles."""
-        valid_replies = [msg for msg in replies if msg.has_content()]
-        if not valid_replies or self.current_arrays is None:
+        del server_round
+        valid_replies = self.filter_valid_replies(replies)
+        if not valid_replies or self.current_global_sd is None:
             return None, None
 
         client_data = []
@@ -39,13 +37,13 @@ class FedAdp(FedAvg):
 
         for msg in valid_replies:
             metrics = msg.content["metrics"]
-            lr = metrics["lr"]
-            train_loss = metrics["train_loss"]
-            num_examples = metrics["num_examples"]
+            lr = float(metrics["lr"])
+            train_loss = float(metrics["train_loss"])
+            num_examples = int(metrics.get("num-examples", metrics.get("num_examples", 1)))
             delta_w = msg.content["arrays"].to_torch_state_dict()
 
-            delta_vec = torch.cat([v.view(-1) for v in delta_w.values()])
-            grad_vec = -delta_vec / lr
+            delta_vec = torch.cat([v.float().reshape(-1) for v in delta_w.values()])
+            grad_vec = -delta_vec / max(lr, 1e-12)
             n_total += num_examples
 
             client_data.append(
@@ -61,7 +59,7 @@ class FedAdp(FedAvg):
 
         grad_vec_global = torch.zeros_like(client_data[0]["grad_vec"])
         for client in client_data:
-            grad_vec_global += (client["num_examples"] / n_total) * client["grad_vec"]
+            grad_vec_global += (client["num_examples"] / max(1, n_total)) * client["grad_vec"]
 
         for client in client_data:
             cid = client["id"]
@@ -89,20 +87,24 @@ class FedAdp(FedAvg):
             self.logits[cid] = score_f
             client["score_f"] = score_f
 
-        total_exp = sum(math.exp(client["score_f"]) for client in client_data)
-        softmax_logits = {
-            client["id"]: math.exp(client["score_f"]) / total_exp for client in client_data
-        }
+        max_score = max(client["score_f"] for client in client_data)
+        exps = [math.exp(client["score_f"] - max_score) for client in client_data]
+        total_exp = sum(exps)
+        softmax_weights = [e / total_exp for e in exps]
 
-        current_w = self.current_arrays.to_torch_state_dict()
-        new_w = {k: v.clone() for k, v in current_w.items()}
-        for client in client_data:
-            p_k = softmax_logits[client["id"]]
+        new_w = {k: v.clone() for k, v in self.current_global_sd.items()}
+        for client, p_k in zip(client_data, softmax_weights):
             delta_dict = client["delta_w"]
             for key in new_w:
-                new_w[key] += p_k * delta_dict[key]
+                if new_w[key].is_floating_point():
+                    new_w[key] = (
+                        new_w[key].float() + p_k * delta_dict[key].float()
+                    ).to(new_w[key].dtype)
 
         avg_loss = sum(
-            client["train_loss"] * (client["num_examples"] / n_total) for client in client_data
+            client["train_loss"] * (client["num_examples"] / max(1, n_total))
+            for client in client_data
         )
-        return ArrayRecord(new_w), MetricRecord({"train_loss": float(avg_loss)})
+        arrays = ArrayRecord(new_w)
+        self._cache_arrays(arrays)
+        return arrays, MetricRecord({"train_loss": float(avg_loss)})

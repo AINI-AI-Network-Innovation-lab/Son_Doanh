@@ -12,11 +12,10 @@ from flwr.app import ArrayRecord, ConfigRecord, Message, MetricRecord
 from flwr.serverapp import Grid
 from flwr.serverapp.strategy.strategy_utils import sample_nodes
 
-from common.strategy_base import WeightedFedAvg
-from common.training import state_dict_l1_distance, weighted_state_dict_average
+from common.strategy import MyCustomStrategy
 
 
-class RegSimAgg(WeightedFedAvg):
+class RegSimAgg(MyCustomStrategy):
     """Regularized Similarity Weighted Aggregation with sliding-window collaborator selection."""
 
     def __init__(
@@ -98,11 +97,11 @@ class RegSimAgg(WeightedFedAvg):
         )
 
         # Eq. (1): unweighted mean p_hat
-        p_hat = weighted_state_dict_average(local_sds, [1.0] * len(local_sds))
+        p_hat = self.weighted_state_dict_average(local_sds, [1.0] * len(local_sds))
 
         # Eq. (2)-(3): inverse L1 distance similarity weights u_c
         l1_dists = np.array(
-            [state_dict_l1_distance(sd, p_hat) for sd in local_sds],
+            [self.state_dict_l1_distance(sd, p_hat) for sd in local_sds],
             dtype=np.float64,
         )
         total_dist = float(np.sum(l1_dists))
@@ -129,7 +128,7 @@ class RegSimAgg(WeightedFedAvg):
             seen_vars = []
             for cid, sd in zip(cids, local_sds):
                 if cid in self.prev_params:
-                    var = state_dict_l1_distance(self.prev_params[cid], sd) + eps
+                    var = self.state_dict_l1_distance(self.prev_params[cid], sd) + eps
                     variations.append(var)
                     seen_vars.append(var)
                 else:

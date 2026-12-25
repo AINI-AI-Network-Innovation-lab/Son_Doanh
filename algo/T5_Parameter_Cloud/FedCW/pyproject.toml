@@ -37,6 +37,7 @@ batch-size = 32
 dataset-alpha = 0.5
 seed = 42
 save-model = false
+enable-random-transform = false
 
 # Tham số đặc thù cho FedCW
 alpha-init = 1.0

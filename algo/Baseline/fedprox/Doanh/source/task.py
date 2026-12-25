@@ -1,134 +1,152 @@
-"""pytorchexample: A Flower / PyTorch app."""
+"""Task module for FedProx."""
+
+import random
+from typing import Tuple
 
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from datasets import load_dataset
-from flwr_datasets import FederatedDataset
-from flwr_datasets.partitioner import IidPartitioner
 from torch.utils.data import DataLoader
 from torchvision.transforms import Compose, Normalize, ToTensor
 
+from common.partition_methods import PARTITIONERS
+from common.transform_methods import TRANSFORM
+
 
 class Net(nn.Module):
-    def __init__(self):
-        super(Net, self).__init__()
-        self.conv1 = nn.Conv2d(3, 32, 3, padding=1)
-        self.bn1 = nn.BatchNorm2d(32)
-        self.conv2 = nn.Conv2d(32, 64, 3, padding=1)
-        self.bn2 = nn.BatchNorm2d(64)
+    """Simple CNN for 32x32 RGB image classification (CIFAR-10)."""
+
+    def __init__(self, num_classes: int = 10):
+        super().__init__()
+        self.conv1 = nn.Conv2d(3, 6, 5)
         self.pool = nn.MaxPool2d(2, 2)
-        self.fc1 = nn.Linear(64 * 8 * 8, 256)
-        self.fc2 = nn.Linear(256, 10)
+        self.conv2 = nn.Conv2d(6, 16, 5)
+        self.fc1 = nn.Linear(16 * 5 * 5, 120)
+        self.fc2 = nn.Linear(120, 84)
+        self.fc3 = nn.Linear(84, num_classes)
 
-    def forward(self, x):
-        x = self.pool(F.relu(self.bn1(self.conv1(x)))) # 32x32 -> 16x16
-        x = self.pool(F.relu(self.bn2(self.conv2(x)))) # 16x16 -> 8x8
-        x = x.view(-1, 64 * 8 * 8)
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        x = self.pool(F.relu(self.conv1(x)))
+        x = self.pool(F.relu(self.conv2(x)))
+        x = torch.flatten(x, 1)
         x = F.relu(self.fc1(x))
-        return self.fc2(x)
+        x = F.relu(self.fc2(x))
+        return self.fc3(x)
 
 
-fds = None  # Cache FederatedDataset
+fds = None  # Cache dataset
 
 pytorch_transforms = Compose([ToTensor(), Normalize((0.5, 0.5, 0.5), (0.5, 0.5, 0.5))])
 
 
-def apply_transforms(batch):
-    """Apply transforms to the partition from FederatedDataset."""
+def apply_test_transforms(batch: dict) -> dict:
     batch["img"] = [pytorch_transforms(img) for img in batch["img"]]
     return batch
 
 
-def load_data(partition_id: int, num_partitions: int, batch_size: int):
-    """Load partition CIFAR10 data."""
+def load_data(
+    partition_id: int,
+    num_partitions: int,
+    batch_size: int,
+    data_seed: int,
+    enable_random_transform: bool = False,
+) -> Tuple[DataLoader, DataLoader, list[int]]:
+    """Load partition CIFAR-10 data synchronized by ``data_seed``."""
     global fds
     if fds is None:
-        partitioner = IidPartitioner(num_partitions=num_partitions)
-        fds = FederatedDataset(
-            dataset="uoft-cs/cifar10",
-            partitioners={"train": partitioner},
+        fds = load_dataset("uoft-cs/cifar10", split="train")
+
+    # 1. Chon partitioner chung theo data_seed
+    p_rng = random.Random(int(data_seed))
+    p_key = p_rng.choice(list(PARTITIONERS.keys()))
+    partitioner = PARTITIONERS[p_key]
+
+    partitioner.setup(fds, num_partitions)
+    partition = partitioner.load_partition(partition_id, seed=int(data_seed))
+
+    # 2. Tam bo qua boc random transform, mac dinh dung IdentityTransform
+    t_seed = int(data_seed) * 100 + int(partition_id)
+    if enable_random_transform:
+        t_rng = random.Random(t_seed)
+        t_key = t_rng.choice(list(TRANSFORM.keys()))
+        chosen_transform = TRANSFORM[t_key]
+    else:
+        chosen_transform = TRANSFORM["identity"]
+
+    t_gen = torch.Generator().manual_seed(t_seed)
+
+    def apply_train_transform(batch: dict) -> dict:
+        batch["img"] = [pytorch_transforms(img) for img in batch["img"]]
+        return chosen_transform(
+            batch,
+            generator=t_gen,
+            partition_id=partition_id,
+            num_partitions=num_partitions,
         )
-    partition = fds.load_partition(partition_id)
-    partition_train_test = partition.train_test_split(test_size=0.2, seed=42)
-    partition_train_test = partition_train_test.with_transform(apply_transforms)
-    trainloader = DataLoader(
-        partition_train_test["train"], batch_size=batch_size, shuffle=True
-    )
-    testloader = DataLoader(partition_train_test["test"], batch_size=batch_size)
-    return trainloader, testloader
+
+    if len(partition) >= 5:
+        split = partition.train_test_split(test_size=0.2, seed=42)
+        tr_raw, te_raw = split["train"], split["test"]
+    else:
+        tr_raw, te_raw = partition, partition
+
+    train_labels = list(tr_raw["label"])
+    train_ds = tr_raw.with_transform(apply_train_transform)
+    test_ds = te_raw.with_transform(apply_test_transforms)
+
+    trainloader = DataLoader(train_ds, batch_size=batch_size, shuffle=True)
+    testloader = DataLoader(test_ds, batch_size=batch_size, shuffle=False)
+    return trainloader, testloader, train_labels
 
 
-def load_centralized_dataset():
-    """Load test set and return dataloader."""
+def load_centralized_dataset(batch_size: int = 128) -> DataLoader:
+    """Load centralized CIFAR-10 test set and return DataLoader."""
     test_dataset = load_dataset("uoft-cs/cifar10", split="test")
-    dataset = test_dataset.with_transform(apply_transforms)
-    return DataLoader(dataset, batch_size=128)
+    dataset = test_dataset.with_transform(apply_test_transforms)
+    return DataLoader(dataset, batch_size=batch_size, shuffle=False)
 
 
 def train(net, trainloader, epochs, lr, device, proximal_mu=0.0):
-    """Train the model using FedProx."""
+    """Train local model with FedProx proximal term."""
     net.to(device)
-
     criterion = nn.CrossEntropyLoss().to(device)
-    optimizer = torch.optim.SGD(
-        net.parameters(),
-        lr=lr,
-        momentum=0.9,
-    )
-
-    global_params = [
-        param.detach().clone()
-        for param in net.parameters()
-    ]
-
+    optimizer = torch.optim.SGD(net.parameters(), lr=lr, momentum=0.9)
+    global_params = [param.detach().clone() for param in net.parameters()]
     net.train()
     running_loss = 0.0
-
+    total_steps = 0
     for _ in range(epochs):
         for batch in trainloader:
             images = batch["img"].to(device)
             labels = batch["label"].to(device)
-
             optimizer.zero_grad()
-
-            outputs = net(images)
-            task_loss = criterion(outputs, labels)
-
-            proximal_term = torch.zeros((), device=device)
-
-            if proximal_mu > 0:
-                for local_param, global_param in zip(
-                    net.parameters(), global_params
-                ):
-                    proximal_term += torch.sum(
-                        (local_param - global_param) ** 2
-                    )
-
-            loss = task_loss + (proximal_mu / 2.0) * proximal_term
-
+            loss = criterion(net(images), labels)
+            if proximal_mu > 0.0:
+                prox = torch.zeros((), device=device)
+                for p, gp in zip(net.parameters(), global_params):
+                    prox += torch.sum((p - gp) ** 2)
+                loss = loss + (proximal_mu / 2.0) * prox
             loss.backward()
             optimizer.step()
-
-            running_loss += loss.item()
-
-    avg_trainloss = running_loss / (epochs * len(trainloader))
-    return avg_trainloss
+            running_loss += float(loss.item())
+            total_steps += 1
+    return running_loss / max(1, total_steps)
 
 
 def test(net, testloader, device):
     """Validate the model on the test set."""
     net.to(device)
     net.eval()
-    criterion = torch.nn.CrossEntropyLoss()
-    correct, loss = 0, 0.0
+    criterion = nn.CrossEntropyLoss()
+    correct, loss, total = 0, 0.0, 0
     with torch.no_grad():
         for batch in testloader:
             images = batch["img"].to(device)
             labels = batch["label"].to(device)
             outputs = net(images)
-            loss += criterion(outputs, labels).item()
-            correct += (torch.max(outputs.data, 1)[1] == labels).sum().item()
-    accuracy = correct / len(testloader.dataset)
-    loss = loss / len(testloader)
-    return loss, accuracy
+            loss += float(criterion(outputs, labels).item()) * labels.size(0)
+            correct += int((outputs.argmax(dim=1) == labels).sum().item())
+            total += int(labels.size(0))
+    return (loss / total, correct / total) if total > 0 else (0.0, 0.0)
+

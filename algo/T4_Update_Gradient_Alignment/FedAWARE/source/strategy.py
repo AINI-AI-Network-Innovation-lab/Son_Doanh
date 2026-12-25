@@ -9,8 +9,7 @@ import numpy as np
 import torch
 from flwr.app import ArrayRecord, Message, MetricRecord
 
-from common.strategy_base import StatefulGlobalStrategy
-from common.training import apply_flat_update, flatten_state_dict
+from common.strategy import MyCustomStrategy
 
 
 def _solve_frank_wolfe_min_norm(
@@ -42,7 +41,7 @@ def _solve_frank_wolfe_min_norm(
     return lam / s if s > 0.0 else np.full(n, 1.0 / float(n), dtype=np.float64)
 
 
-class FedAWARE(StatefulGlobalStrategy):
+class FedAWARE(MyCustomStrategy):
     """Federated Adaptive Weighted AggREgator with momentum buffers and Frank-Wolfe QP."""
 
     def __init__(
@@ -74,7 +73,7 @@ class FedAWARE(StatefulGlobalStrategy):
                 valid_replies[0].content["arrays"].to_torch_state_dict()
             )
 
-        global_flat = flatten_state_dict(self.current_global_sd)
+        global_flat = self.flatten_state_dict(self.current_global_sd)
         alpha = self.momentum_alpha
 
         local_sds = [
@@ -82,7 +81,7 @@ class FedAWARE(StatefulGlobalStrategy):
         ]
         for msg, local_sd in zip(valid_replies, local_sds):
             cid = int(msg.metadata.src_node_id)
-            local_flat = flatten_state_dict(local_sd)
+            local_flat = self.flatten_state_dict(local_sd)
             pseudo_grad = global_flat - local_flat
             if cid not in self.client_momentum:
                 self.client_momentum[cid] = alpha * pseudo_grad
@@ -100,7 +99,7 @@ class FedAWARE(StatefulGlobalStrategy):
         lam_t = torch.tensor(lam, dtype=torch.float32)
         d_flat = torch.sum(lam_t.unsqueeze(1) * m_mat, dim=0)
 
-        new_sd = apply_flat_update(
+        new_sd = self.apply_flat_update(
             self.current_global_sd,
             d_flat,
             step_scale=-self.server_lr,

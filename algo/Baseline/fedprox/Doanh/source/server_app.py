@@ -1,9 +1,13 @@
-"""pytorchexample: A Flower / PyTorch app."""
+"""Flower ServerApp for FedProx."""
+
+import random
 
 import torch
 from flwr.app import ArrayRecord, ConfigRecord, Context, MetricRecord
 from flwr.serverapp import Grid, ServerApp
-from flwr.serverapp.strategy import FedProx
+
+from common.seed_policies import SEED_POLICIES
+from source.strategy import FedProxStrategy
 from source.task import Net, load_centralized_dataset, test
 
 app = ServerApp()
@@ -11,24 +15,27 @@ app = ServerApp()
 
 @app.main()
 def main(grid: Grid, context: Context) -> None:
-    """Main entry point for the ServerApp."""
+    """Main entry point for FedProx ServerApp."""
+    fraction_train: float = float(context.run_config.get("fraction-train", 1.0))
+    fraction_evaluate: float = float(context.run_config.get("fraction-evaluate", 1.0))
+    num_rounds: int = int(context.run_config.get("num-server-rounds", 20))
+    lr: float = float(context.run_config.get("learning-rate", 0.01))
 
-    # Read run config safely
-    fraction_evaluate: float = context.run_config.get("fraction-evaluate", 0.5)
-    num_rounds: int = context.run_config.get("num-server-rounds", 3)
-    lr: float = context.run_config.get("learning-rate", 0.01)
-
-    # Load global model
     global_model = Net()
     arrays = ArrayRecord(global_model.state_dict())
 
-    # Initialize FedProx strategy
-    strategy = FedProx(
+    # Chon ngau nhien 1 seed policy khi khoi tao strategy, ap dung tu dau den cuoi
+    p_key = random.choice(list(SEED_POLICIES.keys()))
+    policy = SEED_POLICIES[p_key]()
+    print(f"[ServerApp - FedProx] Selected seed policy: {p_key}")
+
+    strategy = FedProxStrategy(
+        seed_policy=policy,
+        fraction_train=fraction_train,
         fraction_evaluate=fraction_evaluate,
-        proximal_mu=0.1,
+        proximal_mu=float(context.run_config.get("proximal-mu", 0.1)),
     )
 
-    # Start strategy
     result = strategy.start(
         grid=grid,
         initial_arrays=arrays,
@@ -39,12 +46,12 @@ def main(grid: Grid, context: Context) -> None:
 
     if context.run_config.get("save-model", False):
         print("\nSaving final model to disk...")
-        state_dict = result.arrays.to_torch_state_dict()
-        torch.save(state_dict, "final_model.pt")
+        torch.save(result.arrays.to_torch_state_dict(), "final_model.pt")
 
 
 def global_evaluate(server_round: int, arrays: ArrayRecord) -> MetricRecord:
-    """Evaluate model on central data."""
+    """Evaluate global model on centralized CIFAR-10 test set."""
+    del server_round
     model = Net()
     model.load_state_dict(arrays.to_torch_state_dict())
     device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
@@ -52,5 +59,4 @@ def global_evaluate(server_round: int, arrays: ArrayRecord) -> MetricRecord:
 
     test_dataloader = load_centralized_dataset()
     test_loss, test_acc = test(model, test_dataloader, device)
-
-    return MetricRecord({"accuracy": test_acc, "loss": test_loss})
+    return MetricRecord({"accuracy": float(test_acc), "loss": float(test_loss)})
