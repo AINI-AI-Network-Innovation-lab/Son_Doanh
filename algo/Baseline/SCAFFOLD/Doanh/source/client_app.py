@@ -1,4 +1,4 @@
-"""pytorchexample: A Flower / PyTorch app."""
+"""Flower ClientApp for SCAFFOLD + FedEntropy (Doanh)."""
 
 import torch
 from flwr.app import ArrayRecord, Context, Message, MetricRecord, RecordDict
@@ -13,94 +13,92 @@ from source.task import (
 from source.task import test as test_fn
 from source.task import train as train_fn
 
-# Flower ClientApp
 app = ClientApp()
 
 
 @app.train()
-def train(msg: Message, context: Context):
-    """Train the model on local data using SCAFFOLD and compute soft labels for FedEntropy."""
-
-    # 1. Khởi tạo mô hình từ trọng số Server gửi xuống
+def train(msg: Message, context: Context) -> Message:
+    """Train local model with SCAFFOLD control variates and report soft labels."""
     model = Net()
     model.load_state_dict(msg.content["arrays"].to_torch_state_dict())
     device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
     model.to(device)
 
-    # 2. Đọc biến kiểm soát server_c từ Message và khôi phục client_c từ context.state
     server_c = msg.content["server_c"].to_torch_state_dict()
     if "client_c" in context.state.array_records:
         client_c = context.state.array_records["client_c"].to_torch_state_dict()
     else:
         client_c = get_zero_control_variate(model)
 
-    # 3. Tải dữ liệu phân mảnh cục bộ
-    partition_id = context.node_config["partition-id"]
-    num_partitions = context.node_config["num-partitions"]
-    batch_size = context.run_config["batch-size"]
-    trainloader, _ = load_data(partition_id, num_partitions, batch_size)
+    partition_id = int(context.node_config["partition-id"])
+    num_partitions = int(context.node_config["num-partitions"])
+    batch_size = int(context.run_config["batch-size"])
+    data_seed = int(msg.content["config"]["data_seed"])
+    enable_random_transform = bool(
+        context.run_config.get("enable-random-transform", False)
+    )
+    trainloader, _, _ = load_data(
+        partition_id,
+        num_partitions,
+        batch_size,
+        data_seed,
+        enable_random_transform=enable_random_transform,
+    )
 
-    # 4. Huấn luyện mô hình cục bộ với SCAFFOLD
     train_loss, new_client_c, delta_c, avg_soft_labels = train_fn(
         net=model,
         trainloader=trainloader,
-        epochs=context.run_config["local-epochs"],
+        epochs=int(context.run_config["local-epochs"]),
         lr=float(msg.content["config"]["lr"]),
         device=device,
         server_c=server_c,
         client_c=client_c,
     )
-
-    # 5. Lưu client_c mới vào context.state cho vòng huấn luyện tiếp theo
     context.state.array_records["client_c"] = ArrayRecord(new_client_c)
 
-    # 6. Đóng gói mô hình, delta_c (SCAFFOLD) và soft_labels (FedEntropy) gửi về Server
-    model_record = ArrayRecord(model.state_dict())
-    delta_c_record = ArrayRecord(delta_c)
-    local_entropy = compute_shannon_entropy(avg_soft_labels)
-
     metrics = {
-        "train_loss": train_loss,
+        "train_loss": float(train_loss),
         "num-examples": len(trainloader.dataset),
         "soft_labels": avg_soft_labels,
-        "local_entropy": local_entropy,
+        "local_entropy": float(compute_shannon_entropy(avg_soft_labels)),
     }
-    metric_record = MetricRecord(metrics)
     content = RecordDict(
         {
-            "arrays": model_record,
-            "delta_c": delta_c_record,
-            "metrics": metric_record,
+            "arrays": ArrayRecord(model.state_dict()),
+            "delta_c": ArrayRecord(delta_c),
+            "metrics": MetricRecord(metrics),
         }
     )
     return Message(content=content, reply_to=msg)
 
 
 @app.evaluate()
-def evaluate(msg: Message, context: Context):
-    """Evaluate the model on local data."""
-
+def evaluate(msg: Message, context: Context) -> Message:
+    """Evaluate global model on local validation split."""
     model = Net()
     model.load_state_dict(msg.content["arrays"].to_torch_state_dict())
     device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
     model.to(device)
 
-    partition_id = context.node_config["partition-id"]
-    num_partitions = context.node_config["num-partitions"]
-    batch_size = context.run_config["batch-size"]
-    _, valloader = load_data(partition_id, num_partitions, batch_size)
-
-    eval_loss, eval_acc = test_fn(
-        model,
-        valloader,
-        device,
+    partition_id = int(context.node_config["partition-id"])
+    num_partitions = int(context.node_config["num-partitions"])
+    batch_size = int(context.run_config["batch-size"])
+    data_seed = int(msg.content["config"]["data_seed"])
+    enable_random_transform = bool(
+        context.run_config.get("enable-random-transform", False)
+    )
+    _, valloader, _ = load_data(
+        partition_id,
+        num_partitions,
+        batch_size,
+        data_seed,
+        enable_random_transform=enable_random_transform,
     )
 
+    eval_loss, eval_acc = test_fn(model, valloader, device)
     metrics = {
-        "eval_loss": eval_loss,
-        "eval_acc": eval_acc,
+        "eval_loss": float(eval_loss),
+        "eval_acc": float(eval_acc),
         "num-examples": len(valloader.dataset),
     }
-    metric_record = MetricRecord(metrics)
-    content = RecordDict({"metrics": metric_record})
-    return Message(content=content, reply_to=msg)
+    return Message(content=RecordDict({"metrics": MetricRecord(metrics)}), reply_to=msg)

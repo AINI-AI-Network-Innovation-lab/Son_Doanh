@@ -54,6 +54,7 @@ batch-size = 64
 dataset-alpha = 0.5
 seed = 42
 save-model = false
+enable-random-transform = false
 random-steps = false
 min-steps-ratio = 0.2
 mu = 1.0

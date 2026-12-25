@@ -10,11 +10,10 @@ import torch
 from flwr.app import ArrayRecord, Message, MetricRecord
 from scipy.optimize import minimize
 
-from common.strategy_base import StatefulGlobalStrategy
-from common.training import apply_flat_update, flatten_state_dict
+from common.strategy import MyCustomStrategy
 
 
-class FedMGDAPlus(StatefulGlobalStrategy):
+class FedMGDAPlus(MyCustomStrategy):
     """Multi-Objective Gradient Descent Aggregation with normalized pseudo-gradients."""
 
     def __init__(
@@ -43,14 +42,14 @@ class FedMGDAPlus(StatefulGlobalStrategy):
                 valid_replies[0].content["arrays"].to_torch_state_dict()
             )
 
-        global_flat = flatten_state_dict(self.current_global_sd)
+        global_flat = self.flatten_state_dict(self.current_global_sd)
         local_sds = [
             msg.content["arrays"].to_torch_state_dict() for msg in valid_replies
         ]
         norm_grads: list[torch.Tensor] = []
 
         for local_sd in local_sds:
-            local_flat = flatten_state_dict(local_sd)
+            local_flat = self.flatten_state_dict(local_sd)
             g_i = global_flat - local_flat
             g_norm = float(torch.norm(g_i, p=2).item())
             if g_norm >= 1e-12:
@@ -98,7 +97,7 @@ class FedMGDAPlus(StatefulGlobalStrategy):
 
         lam_t = torch.tensor(lam_star, dtype=torch.float32)
         d_flat = torch.sum(lam_t.unsqueeze(1) * g_mat, dim=0)
-        new_sd = apply_flat_update(
+        new_sd = self.apply_flat_update(
             self.current_global_sd,
             d_flat,
             step_scale=-self.server_lr,

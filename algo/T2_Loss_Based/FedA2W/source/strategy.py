@@ -9,10 +9,10 @@ import numpy as np
 from flwr.app import ArrayRecord, Message, MetricRecord
 from scipy.stats import skew
 
-from common.strategy_base import WeightedFedAvg
+from common.strategy import MyCustomStrategy
 
 
-class FedA2W(WeightedFedAvg):
+class FedA2W(MyCustomStrategy):
     """Adaptive Aggregation with Weighted Loss Proximity to central loss tendency."""
 
     def __init__(

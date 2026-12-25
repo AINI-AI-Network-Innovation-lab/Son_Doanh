@@ -37,6 +37,7 @@ batch-size = 32
 dataset-alpha = 0.5
 seed = 42
 save-model = false
+enable-random-transform = false
 
 # Tham số đặc thù cho FedAAW (Eq. 20, Sec. VI.A.4: beta=0.01, gamma=1.0)
 aaw-beta = 0.01

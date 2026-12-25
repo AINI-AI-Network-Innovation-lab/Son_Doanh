@@ -35,6 +35,7 @@ learning-rate = 0.01
 batch-size = 32
 local-epochs = 2
 save-model = false
+enable-random-transform = false
 
 # Siêu tham số SCAFFOLD & FedEntropy
 server-lr = 1.0

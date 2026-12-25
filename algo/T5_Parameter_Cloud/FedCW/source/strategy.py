@@ -11,11 +11,10 @@ from flwr.app import ArrayRecord, ConfigRecord, Message, MetricRecord
 from flwr.serverapp import Grid
 from flwr.serverapp.strategy.strategy_utils import sample_nodes
 
-from common.strategy_base import StatefulGlobalStrategy
-from common.training import state_dict_l2_distance
+from common.strategy import MyCustomStrategy
 
 
-class FedCW(StatefulGlobalStrategy):
+class FedCW(MyCustomStrategy):
     """Client Selection with Adaptive Weight using Euclidean model divergence."""
 
     def __init__(
@@ -87,7 +86,7 @@ class FedCW(StatefulGlobalStrategy):
 
         ref_sd = self.current_global_sd if self.current_global_sd is not None else local_sds[0]
         dists = np.array(
-            [state_dict_l2_distance(ref_sd, sd) for sd in local_sds],
+            [self.state_dict_l2_distance(ref_sd, sd) for sd in local_sds],
             dtype=np.float64,
         )
         for cid, d_k in zip(cids, dists):

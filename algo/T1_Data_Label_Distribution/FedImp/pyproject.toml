@@ -37,6 +37,7 @@ batch-size = 32
 dataset-alpha = 0.5
 seed = 42
 save-model = false
+enable-random-transform = false
 
 # Tham số đặc thù cho FedImp (Sec. V.A.4 default tau = 0.7)
 impurity-tau = 0.7
