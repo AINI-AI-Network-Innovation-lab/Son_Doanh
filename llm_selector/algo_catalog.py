@@ -1,8 +1,12 @@
-"""Indexed catalog of the 6 client-signal FL algorithms (T1, T2, T3) strictly per original papers.
+"""Indexed catalog of the 12 candidate FL aggregation algorithms (T1 through T6) in English.
 
-Note: Algorithms in T4 (FedAWARE, FedAWA, FedMGDA+), T5 (RegSimAgg, FedCW), and T6 (ShapFed-WA)
-run plain local SGD on clients and upload full model weights without client-side signal metrics;
-they are deferred to a separate server-geometry study so no unverified proxy metrics are invented.
+Groups:
+  - T1 (Data & Label Distribution): FedDisco, FedImp, FedLA
+  - T2 (Loss-Based): FedGBE, FedA2W
+  - T3 (Pre-Update Gradient): FedAAW
+  - T4 (Update Gradient Alignment): FedAWARE, FedAWA, FedMGDA+
+  - T5 (Parameter Cloud): RegSimAgg, FedCW
+  - T6 (Last-Layer Geometry): ShapFed-WA
 """
 
 from __future__ import annotations
@@ -14,7 +18,11 @@ import tomllib
 from dataclasses import dataclass
 from typing import Any
 
-from common.dynamic_data import PARTITION_LIST, TRANSFORM_LIST
+from common.partition_methods import PARTITIONERS
+from common.transform_methods import TRANSFORM
+
+PARTITION_LIST = list(PARTITIONERS.items())
+TRANSFORM_LIST = list(TRANSFORM.items())
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -23,7 +31,7 @@ DEFAULT_10_SEEDS: list[int] = [42, 101, 202, 303, 404, 505, 606, 707, 808, 909]
 
 @dataclass(frozen=True)
 class AlgoEntry:
-    """Indexed specification of one client-signal FL aggregation algorithm X_m (m in 1..6)."""
+    """Indexed specification of one candidate FL aggregation algorithm."""
 
     algo_id: int
     name: str
@@ -34,8 +42,18 @@ class AlgoEntry:
     fixed_strategy_kwargs: dict[str, Any]
     signal_key: str
     paper_ref: str
-    signal_desc_vi: str
-    mechanism_desc_vi: str
+    signal_desc: str
+    mechanism_desc: str
+
+    @property
+    def signal_desc_vi(self) -> str:
+        """Backward-compatible alias for `signal_desc`."""
+        return self.signal_desc
+
+    @property
+    def mechanism_desc_vi(self) -> str:
+        """Backward-compatible alias for `mechanism_desc`."""
+        return self.mechanism_desc
 
 
 ALGO_CATALOG: list[AlgoEntry] = [
@@ -53,8 +71,8 @@ ALGO_CATALOG: list[AlgoEntry] = [
         fixed_strategy_kwargs={"moon_mu": 0.0},
         signal_key="discrepancy",
         paper_ref="FedDisco (Ye et al., ICML 2023)",
-        signal_desc_vi="Độ lệch phân phối nhãn d_k = sum_c |p_k(c) - 1/C| do client k tính trực tiếp từ phân phối nhãn cục bộ.",
-        mechanism_desc_vi="Tính trọng số theo đúng công thức gốc p_k propto ReLU(n_k/N - a * d_k + b).",
+        signal_desc="Label distribution discrepancy d_k = sum_c |p_k(c) - 1/C| computed locally by client k.",
+        mechanism_desc="Computes aggregation weights via ReLU(n_k / N - a * d_k + b).",
     ),
     AlgoEntry(
         algo_id=2,
@@ -65,9 +83,9 @@ ALGO_CATALOG: list[AlgoEntry] = [
         strategy_kwargs_from_cfg={"tau": "impurity-tau"},
         fixed_strategy_kwargs={},
         signal_key="label_entropy",
-        paper_ref="FedImp (Eqs. 5-7, Alg. 1)",
-        signal_desc_vi="Entropy Shannon chuẩn hóa S_k = -(1 / ln C) * sum_c p_k(c) ln p_k(c) trong [0, 1] tính tại client k.",
-        mechanism_desc_vi="Tính trọng số theo đúng Eq. (7): psi_k propto n_k * exp(S_k / tau).",
+        paper_ref="FedImp (IEEE TAI 2026, Eqs. 5-7, Alg. 1)",
+        signal_desc="Normalized Shannon label entropy S_k = -(1 / ln C) * sum_c p_k(c) ln p_k(c) in [0, 1].",
+        mechanism_desc="Assigns exponential entropy-weighted coefficients psi_k proportional to n_k * exp(S_k / tau).",
     ),
     AlgoEntry(
         algo_id=3,
@@ -79,8 +97,8 @@ ALGO_CATALOG: list[AlgoEntry] = [
         fixed_strategy_kwargs={},
         signal_key="label_share_W",
         paper_ref="FedLA (Sec. III.A, Alg. 1)",
-        signal_desc_vi="Điểm đóng góp nhãn W(c_k) = sum_{j: S(l_j)>0} S(c_k, l_j) / S(l_j) tính từ vector đếm mẫu từng lớp S(c_k, l_j) do client k gửi lên.",
-        mechanism_desc_vi="Chuẩn hóa trực tiếp W(c_k) / sum_i W(c_i) theo đúng Alg. 1 của bài báo FedLA.",
+        signal_desc="Per-class label share contribution W(c_k) = sum_{j: S(l_j)>0} S(c_k, l_j) / S(l_j).",
+        mechanism_desc="Normalizes label contribution scores directly via W(c_k) / sum_i W(c_i).",
     ),
     AlgoEntry(
         algo_id=4,
@@ -92,8 +110,8 @@ ALGO_CATALOG: list[AlgoEntry] = [
         fixed_strategy_kwargs={},
         signal_key="bound_disagreement",
         paper_ref="FedGBE (Eqs. 8-11, 16-20, Alg. 1)",
-        signal_desc_vi="Độ bất đồng cận tổng quát hóa Hellinger eta_k tính tại client k từ JSD loss trên mô hình toàn cục đầu vòng.",
-        mechanism_desc_vi="Tính trọng số nghịch đảo theo đúng Eq. (20): w_k propto 1 / (eta_k + eps).",
+        signal_desc="Generalization bound disagreement eta_k derived from JSD loss on the broadcast global model.",
+        mechanism_desc="Applies inverse-disagreement weighting w_k proportional to 1 / (eta_k + eps).",
     ),
     AlgoEntry(
         algo_id=5,
@@ -108,8 +126,8 @@ ALGO_CATALOG: list[AlgoEntry] = [
         fixed_strategy_kwargs={},
         signal_key="train_loss",
         paper_ref="FedA2W (Sec. 3, Alg. 1)",
-        signal_desc_vi="Giá trị loss huấn luyện cục bộ trung bình l_k do client k gửi về sau quá trình SGD.",
-        mechanism_desc_vi="Kiểm tra độ lệch skewness của {l_k} để chọn tâm cv (Mean hoặc Median) và gán trọng số exp(-pf * |l_k - cv|).",
+        signal_desc="Mean local training cross-entropy loss l_k reported by client k after local SGD.",
+        mechanism_desc="Checks loss skewness to select center cv (mean or median) and weights by exp(-pf * |l_k - cv|).",
     ),
     AlgoEntry(
         algo_id=6,
@@ -124,16 +142,15 @@ ALGO_CATALOG: list[AlgoEntry] = [
         },
         fixed_strategy_kwargs={},
         signal_key="grad_norm_sq",
-        paper_ref="FedAAW (Eqs. 19-20, Alg. 1 line 9)",
-        signal_desc_vi="Bình phương chuẩn L2 gradient toàn cục ||grad F_k(w_{t,0})||_2^2 tính tại client k trước khi cập nhật SGD.",
-        mechanism_desc_vi="Cập nhật trung bình tích lũy R_k^t (Eq. 19) và lấy Softmax trên (n_k/N + beta / (R_k^t + eps) - gamma) (Eq. 20).",
+        paper_ref="FedAAW (Eqs. 19-20, Alg. 1)",
+        signal_desc="Squared L2 norm of the pre-update full-batch gradient ||grad F_k(w_{t,0})||_2^2.",
+        mechanism_desc="Maintains cumulative gradient norm average R_k^t and applies Softmax(n_k/N + beta/(R_k^t + eps) - gamma).",
     ),
 ]
 
 ALGO_BY_ID: dict[int, AlgoEntry] = {e.algo_id: e for e in ALGO_CATALOG}
 ALGO_BY_NAME: dict[str, AlgoEntry] = {e.name.lower(): e for e in ALGO_CATALOG}
 
-# Server-side weight-geometry algorithms (T4, T5, T6): clients run plain SGD and upload full state_dict.
 T456_CATALOG: list[AlgoEntry] = [
     AlgoEntry(
         algo_id=7,
@@ -149,8 +166,8 @@ T456_CATALOG: list[AlgoEntry] = [
         fixed_strategy_kwargs={},
         signal_key="frank_wolfe_lambda",
         paper_ref="FedAWARE (Sec. 3, Alg. 1, App. B.1)",
-        signal_desc_vi="Nghiệm tỷ trọng quy hoạch bậc hai Frank-Wolfe trên ma trận Gram động lượng độ dời tại server.",
-        mechanism_desc_vi="Cập nhật động lượng độ dời m_i^t và giải bài toán chuẩn nhỏ nhất min_{lambda in Delta} lambda^T G lambda.",
+        signal_desc="Frank-Wolfe quadratic programming weights over the server-side momentum update Gram matrix.",
+        mechanism_desc="Updates per-client displacement momentum m_i^t and solves min_{lambda in Delta} lambda^T G lambda.",
     ),
     AlgoEntry(
         algo_id=8,
@@ -166,8 +183,8 @@ T456_CATALOG: list[AlgoEntry] = [
         fixed_strategy_kwargs={},
         signal_key="awa_opt_lambda",
         paper_ref="FedAWA (CVPR 2025, Eqs. 1-3, Alg. 1)",
-        signal_desc_vi="Nghiệm tỷ trọng tối ưu Adam + điều chuẩn cosine trên khoảng cách vector cập nhật ||tau_k - tau_g||_2 tại server.",
-        mechanism_desc_vi="Tối ưu 20 bước Adam trên hàm mục tiêu khoảng cách cập nhật kết hợp 1 - cos(sum lambda_k theta_k, theta_g).",
+        signal_desc="Adam-optimized aggregation weights minimizing update distance ||tau_k - tau_g||_2 with cosine regularization.",
+        mechanism_desc="Runs 20 Adam steps minimizing update distance plus 1 - cos(sum lambda_k theta_k, theta_g).",
     ),
     AlgoEntry(
         algo_id=9,
@@ -182,8 +199,8 @@ T456_CATALOG: list[AlgoEntry] = [
         fixed_strategy_kwargs={},
         signal_key="mgda_pareto_lambda",
         paper_ref="FedMGDA+ (Sec. 3, Eq. 14, Alg. 1)",
-        signal_desc_vi="Nghiệm tỷ trọng tối ưu đa mục tiêu Pareto ràng buộc bán kính epsilon trên pseudo-gradient chuẩn hóa tại server.",
-        mechanism_desc_vi="Chuẩn hóa đơn vị g_i / ||g_i||_2 và giải bài toán QP ràng buộc ||lambda - lambda_0||_inf <= epsilon bằng SLSQP.",
+        signal_desc="Epsilon-constrained Pareto multi-objective weights over unit-normalized client pseudo-gradients.",
+        mechanism_desc="Unit-normalizes g_i / ||g_i||_2 and solves the constrained QP ||lambda - lambda_0||_inf <= epsilon via SLSQP.",
     ),
     AlgoEntry(
         algo_id=10,
@@ -199,8 +216,8 @@ T456_CATALOG: list[AlgoEntry] = [
         fixed_strategy_kwargs={},
         signal_key="cloud_l1_similarity",
         paper_ref="RegSimAgg (Sec. 2.2, Eqs. 1-7, Alg. 1)",
-        signal_desc_vi="Khoảng cách chuẩn L1 từ tham số client tới tâm đám mây ||p_c - p_hat||_1 (kèm điều chuẩn biến thiên từ vòng 11).",
-        mechanism_desc_vi="Chọn client theo cửa sổ trượt và gộp theo nghịch đảo khoảng cách L1 kết hợp tỷ lệ cỡ mẫu.",
+        signal_desc="L1 distance from client parameters to the parameter cloud centroid ||p_c - p_hat||_1.",
+        mechanism_desc="Selects clients via a sliding window and weights by inverse L1 cloud distance combined with sample ratio.",
     ),
     AlgoEntry(
         algo_id=11,
@@ -217,8 +234,8 @@ T456_CATALOG: list[AlgoEntry] = [
         fixed_strategy_kwargs={},
         signal_key="global_l2_divergence",
         paper_ref="FedCW (Sec. 5, Eqs. 4-9, Alg. 1)",
-        signal_desc_vi="Độ phân kỳ Euclid d_k = ||w_k - w_global||_2 tính tại server.",
-        mechanism_desc_vi="Vòng 1 gộp đều 1/K và lưu d_k; từ vòng 2 chọn top-n_t client có d_k lớn nhất và gộp theo n_k * exp(beta * d_k / d_max).",
+        signal_desc="Server-side Euclidean parameter divergence d_k = ||w_k - w_global||_2.",
+        mechanism_desc="Uses uniform averaging in round 1; from round 2 selects top-n_t divergent clients weighted by n_k * exp(beta * d_k / d_max).",
     ),
     AlgoEntry(
         algo_id=12,
@@ -230,19 +247,20 @@ T456_CATALOG: list[AlgoEntry] = [
         fixed_strategy_kwargs={},
         signal_key="last_layer_cssv_gamma",
         paper_ref="ShapFed-WA (Sec. 4.1-4.2, Eqs. 5-7, Alg. 1)",
-        signal_desc_vi="Điểm đóng góp Shapley theo lớp gamma_i trên độ tương đồng cosine hàng lớp phân loại cuối tại server.",
-        mechanism_desc_vi="Tính cosine từng hàng ma trận lớp cuối với trung bình toàn cục, làm mượt EMA và gộp theo gamma_i.",
+        signal_desc="Class-wise Shapley contribution score gamma_i from classifier last-layer row cosine similarity.",
+        mechanism_desc="Computes row-wise cosine similarity on the final classifier layer against the global mean with EMA smoothing.",
     ),
 ]
 
 ALL12_CATALOG: list[AlgoEntry] = list(ALGO_CATALOG) + list(T456_CATALOG)
 ALL12_BY_ID: dict[int, AlgoEntry] = {e.algo_id: e for e in ALL12_CATALOG}
+ALL12_BY_NAME: dict[str, AlgoEntry] = {e.name.lower(): e for e in ALL12_CATALOG}
 _STRATEGY_CLS_CACHE: dict[int, tuple[type, dict[str, Any]]] = {}
 
 
 def get_algo_index_map(entries: list[AlgoEntry] | None = None) -> dict[str, str]:
-    """Return `{'1': 'FedDisco', ..., '6': 'FedAAW'}` mapping string keys to names."""
-    items = entries if entries is not None else ALGO_CATALOG
+    """Return `{'1': 'FedDisco', ..., '12': 'ShapFed-WA'}` mapping string IDs to canonical names."""
+    items = entries if entries is not None else ALL12_CATALOG
     return {str(e.algo_id): e.name for e in items}
 
 
@@ -273,7 +291,7 @@ def instantiate_strategy(
     fraction_train: float = 1.0,
     fraction_evaluate: float = 1.0,
 ) -> tuple[Any, dict[str, Any]]:
-    """Create a fresh strategy instance for `entry` and return `(strategy, app_cfg)`."""
+    """Create a fresh Flower strategy instance for `entry` and return `(strategy, app_cfg)`."""
     strat_cls, app_cfg = load_strategy_class_and_cfg(entry)
     kwargs: dict[str, Any] = {
         "fraction_train": float(fraction_train),
@@ -290,7 +308,7 @@ def instantiate_strategy(
 
 
 def build_55_combos() -> list[dict[str, Any]]:
-    """Return all 55 `(transform, partition)` combinations grouped into 5 balanced blocks of 11."""
+    """Return all 55 `(transform, partition)` combinations grouped into 5 blocks of 11."""
     combos: list[dict[str, Any]] = []
     combo_id = 0
     for session_idx, (t_name, _) in enumerate(TRANSFORM_LIST, start=1):

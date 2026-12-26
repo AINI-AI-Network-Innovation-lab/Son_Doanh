@@ -1,0 +1,108 @@
+\documentclass[11pt,a4paper]{article}
+
+% Ho tro tieng Viet tren trinh bien dich pdfLaTeX mac dinh cua Overleaf
+\usepackage[utf8]{inputenc}
+\usepackage[T5]{fontenc}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath, amssymb}
+\usepackage{enumitem}
+\usepackage{hyperref}
+
+\title{\textbf{Paper Outline: Drift-Resilient Dynamic Aggregator Selection in Federated Learning}}
+\author{Author Name}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Tóm tắt 150 đến 250 từ theo đúng 4 nhịp:
+\begin{enumerate}[leftmargin=*]
+    \item Bối cảnh phân phối dữ liệu thay đổi động theo thời gian tại các client trong Học liên kết.
+    \item Hạn chế của các thuật toán tổng hợp tĩnh và cơ chế phát hiện drift đơn giản.
+    \item Khung đề xuất gồm 16 tín hiệu trước tổng hợp, cổng lọc rủi ro và bộ chọn LLM dẫn hướng bởi Standard RAG.
+    \item Kết quả định lượng chính về nâng cận dưới độ chính xác và kiểm soát chi phí gọi LLM.
+\end{enumerate}
+\end{abstract}
+
+\section{Introduction}
+\begin{itemize}[leftmargin=*]
+    \item \textbf{Bối cảnh thực tế:} Dữ liệu tại client trong FL biến động liên tục theo thời gian, tạo ra các cú sốc phân phối Non-IID giữa các vòng giao tiếp.
+    \item \textbf{Khoảng trống nghiên cứu:} Các thuật toán tổng hợp tĩnh chỉ mạnh ở một vài kiểu chia nhất định và tụt mạnh khi phân phối đổi dạng. Các cơ chế kích hoạt đơn giản lại dễ bỏ sót cú sốc hoặc gọi LLM quá dày gây tốn chi phí.
+    \item \textbf{Ý tưởng cốt lõi:} Đề xuất khung chọn thuật toán tổng hợp động tại server dựa trên tín hiệu gọn nhẹ trước bước tổng hợp, cổng lọc nhận thức rủi ro và bộ chọn LLM có truy xuất tri thức Standard RAG.
+    \item \textbf{Đóng góp chính:} Liệt kê 3 đến 4 đóng góp nổi bật dạng gạch đầu dòng.
+\end{itemize}
+
+\section{Related Work}
+\subsection{Client-Side Non-IID Federated Learning}
+Các phương pháp điều chuẩn cục bộ tại client như FedProx, SCAFFOLD, MOON.
+
+\subsection{Server-Side Adaptive Aggregation}
+Các phương pháp điều chỉnh trọng số hoặc tối ưu hóa tại server như FedImp, FedAWA, FedDisco, FedAdam, FedTrimmedAvg.
+
+\subsection{Dynamic FL under Distribution Shift and LLM/RAG-Assisted Selection}
+Các hướng xử lý concept drift, phân phối động và hướng ứng dụng LLM kết hợp truy xuất tri thức để chọn cấu hình học máy.
+
+\section{Preliminaries and Problem Formulation}
+\subsection{Dynamic Non-IID Federated Learning Setup}
+Định nghĩa bài toán FL khi phân phối dữ liệu $\mathcal{D}^{(t)}$ thay đổi theo vòng $t$, tập thuật toán tổng hợp ứng viên $\mathcal{A}$, hàm mục tiêu tối ưu hóa độ chính xác trung bình kết hợp bảo vệ cận dưới $\text{WorstDrop}_\alpha$ và ràng buộc ngân sách gọi LLM.
+
+\subsection{Empirical Motivation}
+Trình bày quan sát thực nghiệm ban đầu bằng biểu đồ để chỉ rõ 2 điểm gãy của cơ chế drift gate thuần tín hiệu dữ liệu:
+\begin{itemize}[leftmargin=*]
+    \item Bỏ sót cú sốc khi chuyển từ kiểu Non-IID này sang kiểu Non-IID khác.
+    \item Báo động giả gây gọi LLM dư thừa khi dữ liệu chuyển sang gần IID.
+\end{itemize}
+
+\section{Proposed Methodology}
+Sơ đồ kiến trúc tổng thể khép kín từ client lên server qua 3 bước chính.
+
+\subsection{Pre-Aggregation Diagnostic Signals}
+Bộ 16 tín hiệu gọn nhẹ trích xuất trước bước tổng hợp, gồm 15 tín hiệu đặc trưng phân phối dữ liệu và tín hiệu thứ 16 là \texttt{pre\_update\_loss} đo trực tiếp mức sốc của mô hình toàn cục trước khi chạy SGD.
+
+\subsection{Risk-Aware Asymmetric Drift Gate}
+Cơ chế kích hoạt kết hợp ngưỡng lệch tín hiệu $\tau$, ngưỡng sốc loss $\tau_L$, và nhánh chuyển thẳng về \texttt{FedAvg} khi dữ liệu gần IID để giảm báo động giả.
+
+\subsection{Standard RAG-Guided LLM Aggregator Selection}
+Xây dựng kho tri thức từ 11 kiểu chia với các seed ngẫu nhiên, truy xuất Top-K mẫu gần nhất bằng Standard RAG, đánh giá trạng thái \texttt{ood\_status} để phân biệt tình huống quen thuộc với tình huống lạ, rồi đưa vào prompt cho LLM chọn thuật toán.
+
+\subsection{Shock Damping and Algorithm}
+Cơ chế giảm xóc khi đổi thuật toán tổng hợp và trình bày mã giả hoàn chỉnh \texttt{Algorithm 1}.
+
+\subsection{Privacy and Complexity Discussion}
+Phân tích quyền riêng tư, khẳng định không chia sẻ dữ liệu thô, không dùng tập proxy trên server và chi phí tính toán tăng thêm rất nhỏ.
+
+\section{Experiments}
+\subsection{Experimental Setup}
+\begin{itemize}[leftmargin=*]
+    \item \textbf{Bộ dữ liệu:} CIFAR-10, MNIST và CIFAR-100, huấn luyện độc lập và đánh giá trên tập test chuẩn.
+    \item \textbf{Kịch bản biến động:} 4 kịch bản động từ nhẹ đến sốc mạnh.
+    \item \textbf{Baselines:} 3 tầng đối chứng gồm thuật toán tĩnh cơ bản, thuật toán tĩnh nâng cao trong và ngoài danh sách chọn, và các bộ chọn động đối chứng.
+    \item \textbf{Chỉ số đánh giá:} Độ chính xác trung bình, cận dưới trong cú sốc, $\text{WorstDrop}_\alpha$, tỷ lệ gọi LLM và độ trễ.
+\end{itemize}
+
+\subsection{Main Results (RQ1)}
+So sánh hiệu năng tổng thể và cận dưới độ chính xác của phương pháp đề xuất với toàn bộ baseline trên cả 3 bộ dữ liệu.
+
+\subsection{Ablation Study (RQ2)}
+\begin{itemize}[leftmargin=*]
+    \item Tách từng module đề xuất để đo đóng góp riêng của tín hiệu thứ 16, cổng lọc bất đối xứng, giảm xóc và RAG.
+    \item Phân tích tìm tập tín hiệu nhỏ nhất không dư thừa.
+    \item So sánh Standard RAG với baseline Ordinary Euclidean.
+\end{itemize}
+
+\subsection{Sensitivity Analysis and Stress Tests (RQ3)}
+Đánh giá độ nhạy với các siêu tham số $\tau$, $\tau_L$ và kiểm thử dưới các kịch bản sốc phân phối khắc nghiệt.
+
+\subsection{System Cost and Efficiency (RQ4)}
+Đo chi phí gọi API LLM, độ trễ suy luận trung bình mỗi vòng và chi phí truyền thông.
+
+\section{Conclusion, Limitations, and Future Work}
+\begin{itemize}[leftmargin=*]
+    \item \textbf{Conclusion:} Tóm tắt ngắn gọn giá trị đạt được của khung chọn thuật toán tổng hợp động.
+    \item \textbf{Limitations and Future Work:} Nêu thẳng thắn giới hạn hiện tại và các hướng mở rộng tiếp theo.
+\end{itemize}
+
+\end{document}

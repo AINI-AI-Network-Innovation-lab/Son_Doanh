@@ -281,3 +281,28 @@ class MyCustomStrategy(FedAvg):
         if not weight_2d_keys:
             raise ValueError("No 2D linear layer weight found in state_dict")
         return weight_2d_keys[-1]
+
+    @staticmethod
+    def apply_shock_damping(
+        prev_state_dict: Mapping[str, torch.Tensor],
+        agg_state_dict: Mapping[str, torch.Tensor],
+        eta: float = 0.7,
+    ) -> dict[str, torch.Tensor]:
+        """Shock Damping (5.2): blend ``w_t = (1 - eta) * w_{t-1} + eta * w_agg`` on shock rounds."""
+        eta = float(min(max(eta, 0.0), 1.0))
+        damped: dict[str, torch.Tensor] = {}
+        for key, agg_t in agg_state_dict.items():
+            if not agg_t.is_floating_point() or key not in prev_state_dict:
+                damped[key] = agg_t.detach().cpu().clone()
+                continue
+            prev_t = prev_state_dict[key].detach().float().cpu()
+            cur_t = agg_t.detach().float().cpu()
+            damped[key] = ((1.0 - eta) * prev_t + eta * cur_t).to(agg_t.dtype)
+        return damped
+
+    def reset_stateful_buffers(self) -> None:
+        """Reset optional stateful EMA/momentum caches when switching aggregators after drift."""
+        for attr in ("client_momentum", "gamma_ema", "smooth_angles", "client_rounds", "client_r", "prev_params"):
+            buf = getattr(self, attr, None)
+            if isinstance(buf, dict):
+                buf.clear()

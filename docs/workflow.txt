@@ -1,0 +1,69 @@
+END-TO-END WORKFLOW — DRIFT-RESILIENT DYNAMIC FL AGGREGATOR SELECTOR
+
+PHAN 1: LUONG OFFLINE — SINH KHO TRI THUC RAG
+
+1. Khoi tao kich ban tai llm_selector/kb_builder.py
+   - Duyet qua 11 kieu chia du lieu trong common/partition_methods.py, moi kieu chia sinh ngau nhien 20 data_seed, tong cong 220 kich ban cho tung bo du lieu CIFAR-10, MNIST, CIFAR-100.
+   - Goi llm_selector/signals/splits.py de tao tap train va validation cua K client cung tap test chuan toan cuc.
+
+2. Trich xuat 16 tin hieu tai t = 0
+   - Goi llm_selector/client_signals.py tren tap du lieu vua chia va mo hinh khoi tao w_0.
+   - Thu ve ma tran chi tiet data_signals co 16 x K va bang tom tat data_signals_summary co 16 x 4 gom mean, std, min, max cho 16 tin hieu.
+
+3. Chay hoi tu 12 thuat toan ung vien va luu JSONL
+   - Lan luot khoi tao 12 chien luoc tong hop tu llm_selector/algo_catalog.py, chay den khi hoi tu tren cung chia du lieu va w_0.
+   - Ghi lai 2 vector do chinh xac kem bang xep hang giam dan:
+     - client_mean_acc va client_mean_ranking: do chinh xac trung binh tren tap validation cua cac client.
+     - global_test_acc va global_test_ranking: do chinh xac cua mo hinh toan cuc tren tap test chuan.
+   - Luu moi kich ban thanh 1 dong JSONL gom data_signals, data_signals_summary, client_mean_acc, global_test_acc, best_algo_id va top3_algo_ids.
+
+
+PHAN 2: LUONG ONLINE — CHON THUAT TOAN TONG HOP TRONG 1 VONG FL
+
+Buoc 1: Trich xuat 16 tin hieu truoc buoc tong hop
+- File xu ly: llm_selector/client_signals.py goi cac module con trong llm_selector/signals/
+  - image_stats.py      : tinh 7 tin hieu anh va dac trung 20 chieu trong 1 luot.
+  - label_shape.py      : tinh 4 tin hieu phan phoi nhan va phac thao Haar.
+  - feature_geometry.py : tinh vendi_diversity va phac thao DP-RFF 32 chieu.
+  - knn_disagreement.py : tinh r_knn_disagree phat hien nhieu lat nhan.
+  - peer_alignment.py   : tinh label_peer_align va feat_mmd_peer giua cac client.
+  - pre_update_loss.py  : chay 1 luot forward mo hinh w_{t-1} dau vong truoc SGD de tinh tin hieu thu 16 pre_update_loss.
+- Dau ra: ma tran chi tiet data_signals co 16 x K va bang thong ke data_signals_summary co 16 x 4 gom mean, std, min, max.
+
+Buoc 2: Ma hoa tin hieu va do do lech phan phoi d_t
+- File xu ly: llm_selector/retriever.py va cac lop ke thua BaseRetriever trong llm_selector/retrievers/
+  - euclidean.py  : chuan hoa Z-score tren 64 so, do khoang cach L2.
+  - rag_cosine.py : chuan hoa Z-score + chuan hoa do dai L2, do khoang cach Cosine.
+  - rag_text.py   : chuyen 16 tin hieu thanh chuoi van ban co cau truc, ma hoa thanh vector nhung va do khoang cach Cosine.
+- Server FL goi retriever.encode_summary tren data_signals_summary de lay vector dai dien vong t, sau do tinh khoang cach voi vector vong neo de thu duoc do lech d_t.
+
+Buoc 3: Loc rui ro bat doi xung tai cong drift
+- File xu ly: llm_selector/retrievers/drift_gate.py — lop RiskAwareDriftGate.evaluate
+- Tinh 3 muc tang cua tin hieu pre_update_loss: delta_mean, delta_std, delta_max.
+- Tinh co soc loss theo quy tac ket hop lai:
+    loss_shock = (delta_mean > tau_loss) HOAC (delta_std > tau_loss_std VA delta_max > tau_loss_max)
+- Kiem tra theo dung thu tu uu tien:
+  1. Neu vong 1 hoac loss_shock == True -> tra ve action = "call_llm" va bat co trigger_shock_damping = True. Kiem tra loss_shock truoc giup chan bay nhieu lat nhan gia dang approx-IID.
+  2. Neu d_t > tau va du lieu thuoc vung approx-IID voi loss di ngang hoac giam -> tra ve action = "fallback_fedavg", chuyen thang ve FedAvg voi 0 luot goi API.
+  3. Neu d_t > tau va delta_mean > 0 -> tra ve action = "call_llm".
+  4. Cac truong hop con lai -> tra ve action = "hold", giu nguyen thuat toan vong truoc voi 0 luot goi API.
+
+Buoc 4: Truy xuat RAG va dung Prompt JSON — chi chay khi action == "call_llm"
+- File xu ly: llm_selector/prompt_builder.py
+- Goi select_reference_examples_with_meta -> goi retriever.retrieve_top_k theo mode dang chon trong RETRIEVERS de boc Top-K mau lich su gan nhat kem retrieval_meta gom ood_status, nearest_dist, median_top10_dist, tau_p99.
+- Goi build_zero_leakage_prompt_bundle de dong goi:
+  - System Prompt tinh bang tieng Anh de tan dung Prompt Caching.
+  - User Context JSON gom query.data_signals_summary co 16 x 4, query.data_signals co 16 x K, retrieval_meta va nearest_reference_examples voi ma tran X_stat co 16 x 4 cung bang hieu nang 12 thuat toan.
+- Chay assert_zero_prompt_leakage dam bao khong lo ten kieu chia du lieu vao prompt.
+
+Buoc 5: Goi API Claude va parse ket qua thanh doi tuong SelectionResult
+- File xu ly: llm_selector/claude_client.py dieu phoi 3 module con trong llm_selector/claude/
+  - claude/config.py  : doc API key an toan, chuan hoa base URL, kiem tra disk cache SHA-256.
+  - claude/request.py : dung payload chuan Anthropic co tool_choice, tu dong fallback model neu 403/404, gui HTTP/SSE co retry.
+  - claude/parser.py  : boc goi SSE hoac JSON thanh chuoi raw_text va usage, sau do goi parse_and_validate_llm_choice trong prompt_builder.py de kiem tra hop le selected_algo_id trong 1..12 va dong goi thanh doi tuong SelectionResult.
+
+Buoc 6: Server FL doi chien luoc tong hop va cap nhat mo hinh toan cuc w_t
+- File xu ly: vong lap Server FL trong script thuc nghiem nhu experiments/run_llm_two_scenarios.py va common/strategy.py.
+- Server FL nhan SelectionResult tu claude_client.py, doc selected_algo_id va selected_algo_name.
+- Tra cuu thuat toan trong llm_selector/algo_catalog.py va goi instantiate_strategy de khoi tao chien luoc tong hop moi thay cho thuat toan vong truoc.
+- Neu drift_gate bat co trigger_shock_damping = True, server FL ap dung giam xoc truoc khi goi strategy.aggregate_train de tong hop trong so mo hinh toan cuc w_t cho vong hien tai.

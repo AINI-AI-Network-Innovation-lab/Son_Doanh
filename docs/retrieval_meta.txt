@@ -1,0 +1,36 @@
+
+
+`retrieval_meta` là gói thông tin tóm tắt do bộ truy xuất RAG tính ra.
+Nó giúp LLM trả lời đúng một câu hỏi: các mẫu lịch sử vừa tìm được có thực sự giống tình huống hiện tại không, hay đây là tình huống lạ.
+
+Các trường bên trong `retrieval_meta`:
+
+1. `method`
+   Tên phương pháp truy xuất đang dùng, ví dụ StandardRAG Cosine, Ordinary Euclidean, hoặc Text-Embedding RAG.
+
+2. `metric`
+   Hàm đo khoảng cách đang dùng, có thể là `cosine` hoặc `euclidean`.
+
+3. `top_k`
+   Số lượng mẫu lịch sử gần nhất được gửi kèm cho LLM.
+
+4. `nearest_dist`
+   Khoảng cách từ tình huống hiện tại tới mẫu lịch sử gần nhất ở hạng 1.
+   Số càng nhỏ nghĩa là càng giống.
+
+5. `median_top10_dist`
+   Trung vị khoảng cách của 10 mẫu lịch sử gần nhất.
+   Dùng trung vị của 10 mẫu để ổn định hơn so với chỉ nhìn 1 mẫu duy nhất.
+
+6. `intra_regime_p99_threshold`
+   Ngưỡng khoảng cách chuẩn `tau_p99`, lấy ở mức phân vị 99% của khoảng cách giữa các cặp mẫu cùng một kiểu chia trong kho tri thức.
+   Đây là thước đo độ khác nhau tự nhiên trong nội bộ cùng một chế độ dữ liệu.
+
+7. `ood_status`
+   Nhãn trạng thái so sánh `median_top10_dist` với `1.15 * tau_p99`:
+   - `in_distribution`     : tình huống hiện tại nằm sát kho tri thức, bảng `accuracy_mean` của Top-K mẫu gần nhất rất đáng tin cậy.
+   - `out_of_distribution` : tình huống hiện tại nằm xa kho tri thức, đây là tình huống lạ nên LLM không được bám cứng vào 1 mẫu duy nhất mà phải kết hợp thêm nguyên lý toán học của 12 thuật toán.
+
+Tóm lại, LLM tập trung đọc 2 thông số quan trọng nhất:
+- `ood_status` : quyết định mức độ tin tưởng vào kết quả truy xuất RAG.
+- `dist`       : xác định mẫu nào gần nhất để ưu tiên khi đối chiếu bảng `accuracy_mean` của 12 thuật toán.
