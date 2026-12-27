@@ -62,8 +62,12 @@ Buoc 5: Goi API Claude va parse ket qua thanh doi tuong SelectionResult
   - claude/request.py : dung payload chuan Anthropic co tool_choice, tu dong fallback model neu 403/404, gui HTTP/SSE co retry.
   - claude/parser.py  : boc goi SSE hoac JSON thanh chuoi raw_text va usage, sau do goi parse_and_validate_llm_choice trong prompt_builder.py de kiem tra hop le selected_algo_id trong 1..12 va dong goi thanh doi tuong SelectionResult.
 
-Buoc 6: Server FL doi chien luoc tong hop va cap nhat mo hinh toan cuc w_t
-- File xu ly: vong lap Server FL trong script thuc nghiem nhu experiments/run_llm_two_scenarios.py va common/strategy.py.
-- Server FL nhan SelectionResult tu claude_client.py, doc selected_algo_id va selected_algo_name.
-- Tra cuu thuat toan trong llm_selector/algo_catalog.py va goi instantiate_strategy de khoi tao chien luoc tong hop moi thay cho thuat toan vong truoc.
-- Neu drift_gate bat co trigger_shock_damping = True, server FL ap dung giam xoc truoc khi goi strategy.aggregate_train de tong hop trong so mo hinh toan cuc w_t cho vong hien tai.
+Buoc 6: Orchestrator khoi tao chien luoc tong hop va cap nhat mo hinh toan cuc w_t
+- File dieu phoi chinh (orchestrator): experiments/run_experiment.py (ket hop voi llm_selector/algo_catalog.py va lop co so MyCustomStrategy(FedAvg) trong common/strategy.py).
+- experiments/run_experiment.py goi ClaudeAlgoSelector.select_algorithm(...) trong llm_selector/claude_client.py va nhan truc tiep doi tuong SelectionResult (chua selected_algo_id trong 1..12 va selected_algo_name).
+- Tu selected_algo_id, orchestrator lay AlgoEntry da dang ky trong ALL12_BY_ID (llm_selector/algo_catalog.py) va goi ham factory dung chung instantiate_strategy(active_entry, seed=...):
+  - load_strategy_class_and_cfg doc cau hinh sieu tham so tu file pyproject.toml tuong ung cua thuat toan ([tool.flwr.app.config]) va nap dong lop strategy trong algo/<nhom>/<ten>/source/strategy.py.
+  - Khi chay that, ham nay khoi tao va tra ve dung 1 doi tuong strategy cu the cua thuat toan duoc chon (vi du: FedImp(...), FedLA(...), FedAWA(...), ... — thuoc 1 trong 12 lop ung vien, tat ca deu ke thua MyCustomStrategy(FedAvg) tu common/strategy.py).
+  - Truong hop drift_gate tra ve action == "fallback_fedavg", orchestrator dat active_strategy = None va dung thang _fedavg_aggregate.
+- Trong _run_one_fl_round(...), orchestrator chay local SGD tren cac client, gom replies va goi active_strategy.aggregate_train(server_round=r, replies=replies) de thu trong so tong hop new_sd.
+- Neu drift_gate bat co trigger_shock_damping = True, orchestrator ap dung giam xoc _apply_shock_damping(prev_sd, new_sd) (tron trong so moi voi trong so vong truoc) roi moi nap vao global_model de cap nhat w_t cho vong hien tai.

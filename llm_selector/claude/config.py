@@ -11,7 +11,7 @@ from typing import Any
 
 from llm_selector.algo_catalog import REPO_ROOT
 
-DEFAULT_CLAUDE_MODEL = "claude-sonnet-5.5"
+DEFAULT_CLAUDE_MODEL = "claude-opus-5.5"
 PREFERRED_CLAUDE_FALLBACKS = ("claude-sonnet-5.5", "claude-opus-5.5", "claude-sonnet-5")
 ANTHROPIC_API_BASE_URL = "https://api.anthropic.com/v1"
 ANTHROPIC_API_VERSION = "2023-06-01"

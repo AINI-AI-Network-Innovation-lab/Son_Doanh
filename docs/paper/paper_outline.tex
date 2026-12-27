@@ -1,0 +1,273 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T5]{fontenc}
+
+\usepackage[margin=0.9in]{geometry}
+\usepackage{amsmath, amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+
+\title{\textbf{Outline Bài Báo:}\\
+Chọn Thuật Toán Tổng Hợp Động Chống Sốc Phân Phối trong Federated Learning}
+\author{Bản khung chốt ý tưởng, cấu trúc và thông số thực nghiệm}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\section*{Abstract (5 ý chính)}
+\begin{enumerate}[leftmargin=*]
+    \item Dữ liệu ở các client trong Federated Learning (FL) vừa không đồng nhất (Non-IID) vừa thay đổi theo từng vòng giao tiếp.
+    \item Các thuật toán tổng hợp phía server thường chỉ làm tốt trên một kiểu Non-IID cố định, nên khi phân phối đổi giữa chừng, độ chính xác hay bị tụt mạnh. Nếu dùng cổng phát hiện drift chỉ dựa vào thống kê dữ liệu để gọi LLM đổi thuật toán, hệ thống lại dính hai lỗi ngược nhau: bỏ sót cú sốc khi chuyển từ kiểu Non-IID này sang kiểu Non-IID khác (False Negative), và gọi LLM vô ích khi dữ liệu chuyển về gần IID (False Positive).
+    \item Bài báo đề xuất một khung chọn thuật toán tổng hợp động phía server, không chia sẻ dữ liệu thô và không cần tập dữ liệu mẫu (proxy dataset) ở server. Đầu mỗi vòng, client trích 16 tín hiệu gọn, trong đó tín hiệu thứ 16 (pre\_update\_loss) chạy 1 lượt forward trên mô hình toàn cục trước khi train cục bộ. Cổng drift bất đối xứng kết hợp khoảng cách dữ liệu với luật sốc loss để quyết định giữ nguyên thuật toán, chuyển thẳng về FedAvg (0 API call) khi dữ liệu gần IID, hoặc mở bộ chọn LLM.
+    \item Khi mở bộ chọn, Standard RAG lấy ra $k_{\text{ret}}$ kịch bản gần nhất từ kho tri thức offline kèm cờ OOD để làm ngữ cảnh cho LLM chọn trong 12 thuật toán ứng viên (không lộ tên kiểu chia dữ liệu). Sau khi đổi thuật toán, server reset trạng thái cũ và áp dụng cập nhật giảm chấn (Shock Damping) ở vòng sốc (sẽ chốt giữ hay bỏ sau Ablation RQ2).
+    \item Trên CIFAR-10 và Tiny-ImageNet qua 4 kịch bản S1--S4, khung đề xuất nâng cận dưới độ chính xác (Worst-Case Floor) lên [+X.X\%], giảm $\text{WorstDrop}_{20\%}$ đi [Y.Y\%] so với các thuật toán tĩnh mạnh, trong khi chỉ gọi LLM ở [Z\%] số vòng.
+\end{enumerate}
+
+\section{Introduction}
+
+Phần mở đầu đi theo 4 đoạn nối tiếp nhau rồi chốt 3 đóng góp chính:
+
+\paragraph{Đoạn 1: Dữ liệu FL thực tế luôn thay đổi theo thời gian.}
+Mở bằng thực tế triển khai FL: dữ liệu giữ nguyên trên thiết bị nhưng phân phối thay đổi liên tục giữa các vòng (bệnh viện đổi nhóm bệnh theo mùa, camera đường phố đổi ánh sáng và thời tiết trong ngày, ứng dụng di động liên tục có người dùng mới với ít mẫu). Từ đó kéo thẳng vào vấn đề: phần lớn thuật toán tổng hợp hiện nay lại giả định kiểu Non-IID giữ nguyên từ đầu đến cuối, nên dễ gãy ngay khi phân phối đổi giữa chừng.
+
+\paragraph{Đoạn 2: Vì sao không có thuật toán tĩnh nào gánh được hết.}
+Gom các thuật toán tổng hợp phía server hiện có thành 6 nhóm cơ chế (G1--G6): trọng số theo phân phối nhãn (FedDisco, FedImp, FedLA), theo hàm mất mát (FedGBE, FedA2W), theo chuẩn gradient trước cập nhật (FedAAW), theo căn chỉnh hướng gradient sau cập nhật (FedAWARE, FedAWA, FedMGDA+), theo đám mây tham số (RegSimAgg, FedCW), và theo hình học tầng phân loại cuối (ShapFed-WA). Nêu rõ điểm mạnh/yếu trái ngược nhau: nhóm G1 xử lý lệch nhãn tốt nhưng hụt hơi khi lệch cỡ mẫu hoặc đặc trưng; nhóm G4--G6 dễ tụt sâu khi gặp chia pathological cực đoan. Chốt đoạn bằng hệ quả: giữ cứng một thuật toán tĩnh qua nhiều pha Non-IID luôn kéo đáy độ chính xác xuống thấp, buộc phải chuyển sang chọn động theo vòng.
+
+\paragraph{Đoạn 3: Hai cách chọn động đơn giản đều vướng lỗi.}
+Chuyển từ nhu cầu chọn động sang lý do các cách làm trực tiếp không ổn:
+\begin{itemize}[leftmargin=*]
+    \item Gọi LLM ở mọi vòng (Always-LLM) thì tốn tiền API, tăng độ trễ, và đổi thuật toán liên tục làm hỏng bộ nhớ momentum/EMA của các thuật toán có trạng thái.
+    \item Chặn bằng ngưỡng khoảng cách thống kê dữ liệu ($d_t > \tau$) lại mắc hai lỗi ngược chiều nhau. Thứ nhất, khi chuyển từ kiểu Non-IID nặng này sang kiểu Non-IID nặng khác, các thống kê riêng tư (bất biến theo tên lớp) cho ra con số gộp khá giống nhau nên $d_t \le \tau$ và hệ thống bỏ sót cú sốc (False Negative). Thứ hai, khi dữ liệu chuyển từ Non-IID về gần IID, $d_t$ nhảy vọt khiến cổng gọi LLM dư thừa dù bài toán vừa dễ đi và FedAvg đã đủ dùng (False Positive).
+\end{itemize}
+Chốt đoạn: muốn lọc đúng lúc cần đổi, cổng kích hoạt không thể chỉ nhìn thống kê dữ liệu mà phải đo thêm phản ứng trực tiếp của mô hình toàn cục và dựa vào dữ liệu lịch sử để chọn.
+
+\paragraph{Đoạn 4: Ý tưởng khung đề xuất.}
+Tóm gọn mạch hoạt động khép kín giải quyết đúng hai lỗi ở Đoạn 3 mà không đụng vào dữ liệu thô hay proxy dataset: bổ sung tín hiệu pre\_update\_loss qua 1 lượt forward đầu vòng để lộ cú sốc giữa các pha Non-IID; dùng cổng drift bất đối xứng có nhánh fallback miễn phí về FedAvg cho vùng gần IID; dùng Standard RAG kéo bằng chứng lịch sử cho LLM chọn trong 12 thuật toán; và ổn định pha chuyển bằng reset trạng thái kết hợp cập nhật giảm chấn.
+
+\paragraph{Đóng góp chính.}
+\begin{enumerate}[leftmargin=*]
+    \item Chỉ ra và chứng minh bằng thực nghiệm hai lỗi ngược chiều của cổng drift thuần dữ liệu trong FL động, cho thấy chỉ cần 1 lượt forward đầu vòng (pre\_update\_loss) là bắt được cú sốc chuyển pha giữa hai kiểu Non-IID.
+    \item Xây dựng khung chọn thuật toán động phía server không dùng dữ liệu thô hay proxy data, kết hợp cổng drift bất đối xứng, fallback FedAvg 0 API call, Standard RAG + LLM không lộ metadata trên 12 thuật toán (G1--G6), và cơ chế giảm chấn khi sốc.
+    \item Đánh giá trên CIFAR-10 và Tiny-ImageNet qua 4 kịch bản biến động phân phối (S1--S4), kèm phân tích ablation chi tiết cho từng thành phần, tập tín hiệu rút gọn và bộ truy xuất dưới ngân sách gọi API chặt.
+\end{enumerate}
+
+\section{Related Work}
+
+\subsection{Client-Side Non-IID Federated Learning}
+Nhắc ngắn FedProx (phạt proximal giữ trọng số cục bộ gần mô hình toàn cục), SCAFFOLD (biến kiểm soát sửa lệch gradient) và MOON (contrastive loss trên biểu diễn). Các cách này đều can thiệp vào vòng lặp train ở client, tốn thêm tính toán/bộ nhớ cục bộ và mặc định phân phối không đổi. Cách làm của mình chỉ chạy ở tầng tổng hợp phía server nên độc lập và có thể ghép cùng nhóm này.
+
+\subsection{Server-Side Adaptive Aggregation}
+Điểm qua 12 thuật toán trong 6 nhóm G1--G6: G1 (FedDisco, FedImp, FedLA), G2 (FedGBE, FedA2W), G3 (FedAAW), G4 (FedAWARE, FedAWA, FedMGDA+), G5 (RegSimAgg, FedCW), G6 (ShapFed-WA). Nhấn mạnh mỗi nhóm bám theo một giả định riêng về kiểu Non-IID; khi phân phối client đổi pha giữa chừng, giữ nguyên bất kỳ thuật toán nào cũng dễ bị sụt độ chính xác.
+
+\subsection{Dynamic FL under Distribution Shift and RAG-Assisted Selection}
+Đi qua hai nhánh gần bài toán nhất: FL dưới phân phối biến thiên theo thời gian (gom cụm client động, train lại khi phát hiện drift, chỉnh step-size phía server -- nhưng thường chỉ giữ một quy tắc tổng hợp hoặc cần tập proxy ở server để chấm điểm), và dùng LLM + RAG cho bài toán chọn thuật toán / AutoML. Chỉ rõ khoảng trống: gọi LLM mọi vòng quá tốn kém và làm rối thuật toán stateful, còn dùng ngưỡng khoảng cách dữ liệu đơn thuần lại không phân biệt được chiều dữ liệu khó lên hay dễ đi.
+
+\section{Preliminaries and Problem Formulation}
+
+\subsection{Dynamic Non-IID Federated Learning Formulation}
+Xét hệ thống FL gồm $K$ client và 1 server huấn luyện mô hình $w_t \in \mathbb{R}^d$ qua $T$ vòng. Tại vòng $t$, dữ liệu chia cho client là $\mathcal{D}^{(t)} = \{D_1^{(t)}, \dots, D_K^{(t)}\}$ theo trạng thái ẩn $s_t$; tập các vòng có đổi phân phối là $\mathcal{T}_{\text{drift}} = \{t \in \{2,\dots,T\} : s_t \neq s_{t-1}\}$. Server chọn từ tập 12 thuật toán $\mathcal{A}$ cùng với FedAvg (gọi tập đầy đủ là $\mathcal{A}^+ = \mathcal{A} \cup \{\text{FedAvg}\}$), dựa trên vector tóm tắt 64 chiều $\mathbf{Z}_t = (\mathbf{Z}_t^{\text{data}}, \mathbf{Z}_t^{\text{model}})$.
+
+Chính sách chọn động $\pi$ rẽ 3 nhánh theo cổng $g_t \in \{0,1\}$ và cờ gần IID ($\text{iid}_t$): gọi LLM chọn $a_t \in \mathcal{A}$ khi $g_t = 1$; chuyển thẳng FedAvg khi $g_t = 0$ và $\text{iid}_t = 1$; giữ nguyên $a_{t-1}$ trong các trường hợp còn lại.
+
+Hệ thống chịu 4 ràng buộc thực tế: không biết trước thời điểm lẫn kiểu đổi $s_t$; không đụng dữ liệu thô và không có proxy dataset ở server; tín hiệu mô hình chỉ được phép tốn 1 lượt forward không backward trên $w_{t-1}$; và tổng tỷ lệ gọi LLM cùng độ trễ mỗi vòng phải nằm trong ngưỡng cho phép ($\frac{1}{T}\sum_{t=1}^T g_t \le B_{\text{call}}$, $\text{Latency} \le L_{\max}$).
+
+Đặt độ tụt tại vòng $t$ so với thuật toán tĩnh tốt nhất ở vòng đó là $\Delta_t(\pi) = \max(0, \max_{a \in \mathcal{A}^+} \text{Acc}(a, t) - \text{Acc}(\pi, t))$, và $\text{WorstDrop}_{20\%}(\pi)$ là trung bình 20\% vòng có $\Delta_t(\pi)$ lớn nhất. Chính sách $\pi$ hướng tới mục tiêu thiết kế (Design Objective) cân bằng 3 đại lượng: tăng Mean Accuracy, giảm $\text{WorstDrop}_{20\%}$, và giảm tỷ lệ đổi thuật toán $\frac{1}{T-1}\sum_{t=2}^T \mathbb{I}(a_t \neq a_{t-1})$ (tính từ $t=2$ vì trước vòng 1 chưa có $a_0$), sao cho đáy độ chính xác trên $\mathcal{T}_{\text{drift}}$ không tụt dưới đáy của thuật toán tĩnh bền nhất quá biên dung sai $\epsilon$.
+
+\subsection{Empirical Motivation}
+Chạy kịch bản chẩn đoán 4 pha (S4: approx-IID $\rightarrow$ Non-IID A $\rightarrow$ Non-IID B $\rightarrow$ approx-IID) trên CIFAR-10 ($K=10$, ResNet-18-GN), vẽ Hình 1 tối giản 2 biểu đồ xếp dọc so sánh trực tiếp Data-Only Gate ($d_t > \tau$) với Risk-Aware Gate ($\Delta \bar{L}_t > \tau_L$):
+\begin{itemize}[leftmargin=*]
+    \item Khi chuyển từ Non-IID A sang Non-IID B, nhóm lớp chiếm đa số ở các client đổi hẳn nhưng 15 thống kê bất biến tên lớp gần như đứng yên ($d_t \le \tau$), làm cổng dữ liệu bỏ sót hoàn toàn. Tín hiệu pre\_update\_loss nhảy vọt ngay và bắt được cú sốc.
+    \item Khi quay về approx-IID, $d_t$ nhảy vượt $\tau$ làm cổng dữ liệu gọi LLM vô ích, trong khi $\Delta \bar{L}_t \le 0$ và cổng bất đối xứng tự chuyển thẳng về FedAvg mà không tốn API.
+\end{itemize}
+
+\section{Proposed Methodology}
+
+Mở đầu bằng 1 đoạn ngắn tóm tắt vòng lặp 4 bước mỗi vòng giao tiếp: trích tín hiệu $\rightarrow$ qua cổng drift $\rightarrow$ truy xuất RAG + gọi LLM $\rightarrow$ tổng hợp và giảm chấn khi sốc.
+
+\subsection{Pre-Aggregation Diagnostic Signals}
+Đầu vòng $t$, mỗi client tính 16 tín hiệu bị chặn từ dữ liệu cục bộ và mô hình $w_{t-1}$; server gom 4 thống kê (mean, std, min, max) qua $K$ client thành vector 64 chiều $\mathbf{Z}_t$:
+\begin{itemize}[leftmargin=*]
+    \item Nhánh 1A -- Cỡ mẫu và trùng lặp (2 tín hiệu không nhãn): log\_n\_eff, r\_dup.
+    \item Nhánh 1B -- Hình dạng nhãn và độ khớp liên-client (5 tín hiệu): S\_entropy, HD\_uniform, m\_missing\_tau5, log\_IR\_capped, cùng label\_peer\_align do server tính từ sketch xoay trực giao Haar $Q(q_k - u)$ để giấu tên lớp.
+    \item Nhánh 1C -- Đặc trưng ảnh và miền dữ liệu (7 tín hiệu không nhãn): mu\_luminance, sigma\_contrast, r\_clip\_sat, r\_hf\_noise, edge\_anisotropy, vendi\_diversity, cùng feat\_mmd\_peer do server tính từ sketch 32-D DP-RFF $\psi_k$.
+    \item Nhánh 1D -- Nhất quán nhãn và đặc trưng (1 tín hiệu): r\_knn\_disagree ($k=5$ trên vector mô tả ảnh 20-D) để phát hiện nhiễu lật nhãn.
+    \item Nhánh 1E -- Sốc mô hình trước SGD (tín hiệu thứ 16): pre\_update\_loss chuẩn hóa theo $\ln C$, chặn trên ở 2.0, tính bằng 1 lượt forward không backward trên $w_{t-1}$.
+\end{itemize}
+
+\subsection{Risk-Aware Asymmetric Drift Gate}
+Cổng kết hợp khoảng cách đặc trưng $d_t$ với biến thiên của pre\_update\_loss theo luật sốc lai:
+\[
+    \text{shock}_t \;\equiv\; (\Delta \bar{L}_t > \tau_L) \;\lor\; (\Delta \sigma_{L,t} > \tau_{L,\text{std}} \land \Delta L_t^{\max} > \tau_{L,\text{max}}).
+\]
+Giải thích ngắn lý do không dùng thuần AND (bỏ sót sốc đồng đều toàn mạng khi std đứng yên, và bỏ sót sốc cục bộ ở vài client khi mean tăng nhẹ) và không dùng thuần OR (dễ báo động giả khi chỉ 1 client nhiễu nhẹ).
+
+Sau khi hết cooldown $C_{\text{cd}}$, cổng kiểm tra đúng theo thứ tự ưu tiên của code drift\_gate.py: (1) kiểm tra $\text{shock}_t$ trước để tránh bẫy lật nhãn nhìn giống cân bằng $\rightarrow$ gọi LLM; (2) nếu $d_t > \tau$ và nằm trong vùng gần IID ($\bar{S}_{\text{ent}} \ge 0.85 \land \overline{\text{HD}} \le 0.20$) $\rightarrow$ chuyển thẳng FedAvg với 0 API call; (3) nếu $d_t > \tau$ và $\Delta \bar{L}_t > 0$ $\rightarrow$ gọi LLM; (4) còn lại giữ nguyên thuật toán hiện tại và tăng biến đếm cooldown.
+
+\subsection{Offline Knowledge Base and Metadata-Blind RAG-LLM Selection}
+Đặt \textbf{Algorithm 1} (dựng kho tri thức offline) ngay tại mục này: chạy 11 partitioners $\times$ 20 data\_seed ngẫu nhiên = 220 kịch bản cho mỗi dataset, chạy đủ 12 thuật toán từ cùng $w_0$ đến mốc hội tụ hoặc dừng sớm để lưu lại hồ sơ tín hiệu và bảng xếp hạng thực tế.
+
+Hệ thống cài đặt sẵn hai biến thể Standard RAG dùng chung khoảng cách cosine và một baseline Euclidean để so sánh ở Bảng 5C (RQ2), chưa chốt cứng trước khi có kết quả thực nghiệm:
+\begin{itemize}[leftmargin=*]
+    \item Numerical Cosine RAG (rag\_cosine): chuẩn hóa Z-score chặn biên trên vector 64-D rồi chuẩn hóa $\ell_2$ và lấy khoảng cách cosine.
+    \item Text-Embedding RAG (rag\_text): chuyển 16 tín hiệu sang chuỗi văn bản ngắn có cấu trúc, nhúng bằng mô hình all-MiniLM-L6-v2 rồi lấy khoảng cách cosine.
+    \item Ordinary Euclidean (euclidean): khoảng cách $\ell_2$ trực tiếp trên vector 64-D chuẩn hóa Z-score làm mốc đối chứng.
+\end{itemize}
+
+Cả hai biến thể RAG đều tính ngưỡng $\tau_{p99}$ nội-kiểu chia ngay trên kho tri thức offline và gắn cờ OOD nếu trung vị khoảng cách $k_{\text{ret}}$ mẫu gần nhất vượt $1.15\,\tau_{p99}$. Trước khi gửi cho LLM, prompt JSON bỏ sạch tên kiểu chia, tên phép biến đổi và seed để tránh rò rỉ metadata; LLM chạy ở temperature 0 với đầu ra tool-choice có cấu trúc.
+
+\subsection{Shock Damping, State Reset, and Complete Online Algorithm}
+Mỗi khi đổi thuật toán, server khởi tạo lại đối tượng strategy mới để xóa trạng thái momentum/EMA cũ. Riêng ở vòng có $\text{shock}_t = 1$, server cập nhật giảm chấn:
+\[
+    w_t = w_{t-1} + \eta\bigl(w_t^{\text{agg}} - w_{t-1}\bigr), \qquad \eta = 0.5.
+\]
+Giải thích theo góc nhìn bước nhảy server chứ không phải "trộn với mô hình cũ": vì bài toán toàn cục trên $\mathcal{D}_{\text{test}}$ không đổi khi cách chia Non-IID thay đổi, $w_{t-1}$ vẫn giữ biểu diễn chung có ích; hạ hệ số bước nhảy $\eta$ ở vòng sốc giúp hấp thụ nhiễu gradient phương sai lớn giữa các client (client-drift overshoot) và đỡ rủi ro cho vòng đầu tiên của thuật toán stateful vừa reset. Ghi chú rõ: nếu Ablation RQ2 cho thấy tắt Shock Damping đi không ảnh hưởng hoặc tốt hơn thì bỏ hẳn bước này khỏi bản chốt. Đặt \textbf{Algorithm 2} (vòng lặp FL online đầy đủ) ngay cuối mục này.
+
+\subsection{Privacy-Preserving Design and Complexity Analysis}
+Trình bày ngắn hai ý: (i) thiết kế bảo toàn riêng tư (độ nhạy đơn mẫu của cả 16 tín hiệu đều bị chặn giải tích nên tương thích gắn nhiễu DP cục bộ; bản mặc định chạy không nhiễu để đo riêng hiệu quả bộ chọn; che tên lớp bằng xoay Haar $Q$, chặn lớp hiếm $n_{k,c} < 5$, nén đặc trưng 32-D DP-RFF); (ii) chi phí truyền thông và tính toán (tải lên $< 1\,\text{KB}$/client, nhỏ hơn $0.003\%$ so với trọng số ResNet-18 $\approx 44\,\text{MB}$; 1 lượt forward không backward tốn khoảng $1/3$ thời gian 1 epoch SGD; truy xuất RAG chỉ mất dưới vài chục mili-giây).
+
+\section{Experiments}
+
+\subsection{Experimental Setup}
+
+\paragraph{1. Dữ liệu và tiền xử lý.}
+Đánh giá độc lập trên hai bộ ảnh màu chuẩn có độ khó tăng dần (bỏ MNIST vì quá dễ, không tách được sự khác nhau giữa 12 thuật toán):
+\begin{itemize}[leftmargin=*]
+    \item CIFAR-10: 50.000 ảnh train / 10.000 ảnh test chuẩn, 10 lớp, kích thước $3 \times 32 \times 32$.
+    \item Tiny-ImageNet: 100.000 ảnh train / 10.000 ảnh validation chuẩn, 200 lớp, kích thước $3 \times 64 \times 64$.
+\end{itemize}
+Mỗi client tự tách 80\% train / 20\% val từ phần dữ liệu nhận được ở vòng đó. Toàn bộ độ chính xác báo cáo được đo trực tiếp trên tập test toàn cục chuẩn $\mathcal{D}_{\text{test}}$, không dùng proxy dataset và không đưa thông tin tập test vào tín hiệu hay prompt.
+
+\paragraph{2. Mô hình mạng (ResNet-18-GN).}
+Cả hai bộ dữ liệu dùng chung mạng ResNet-18-GN ($\approx 11.17\text{M}$ tham số):
+\begin{itemize}[leftmargin=*]
+    \item Tầng đầu vào đổi thành Conv2d(3 $\rightarrow$ 64, kernel $3 \times 3$, stride 1, padding 1, không bias) và bỏ tầng MaxPool2d đầu để không làm mất chi tiết ảnh $32 \times 32$ và $64 \times 64$.
+    \item Bốn cụm BasicBlock với số kênh 64 (stride 1), 128 (stride 2), 256 (stride 2), 512 (stride 2).
+    \item Thay toàn bộ BatchNorm2d bằng GroupNorm (8 nhóm) để tránh hỏng thống kê running mean/var khi client chỉ có 1--2 lớp dưới Non-IID nặng.
+    \item Kết thúc bằng AdaptiveAvgPool2d(1, 1) và Linear(512 $\rightarrow C$), chạy thống nhất cho cả $C = 10$ và $C = 200$.
+\end{itemize}
+
+\paragraph{3. Giao thức huấn luyện FL dùng chung.}
+Cố định 100\% mọi tham số chung cho toàn bộ thuật toán, xuất phát từ cùng $w_0$ và cùng chuỗi chia dữ liệu theo seed (Bảng~\ref{tab:fl_protocol}).
+
+\begin{table}[h]
+\centering
+\caption{Giao thức huấn luyện FL dùng chung cho mọi thuật toán ở cả hai pha (dựng KB offline và đánh giá online).}
+\label{tab:fl_protocol}
+\footnotesize
+\begin{tabularx}{\textwidth}{@{}l l >{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Thông số} & \textbf{Giá trị} & \textbf{Ghi chú} \\
+\midrule
+Số client ($K$) & 10 & Tham gia đủ 10/10 client mỗi vòng (fraction\_train $= 1.0$) \\
+Tối ưu cục bộ & SGD & lr $= 0.01$, momentum $= 0.9$, weight\_decay $= 5 \times 10^{-4}$ \\
+Huấn luyện cục bộ & 1 epoch, batch 64 & Giữ nguyên như nhau giữa mọi thuật toán \\
+Số vòng tối đa ($T$) & 20 vòng & Dùng chung cho dựng KB offline và chạy online \\
+Dừng sớm (chỉ lúc dựng KB) & $P_{\text{acc}} = 5$ ($\delta = 0.002$) hoặc $P_{\text{loss}} = 3$ ($\delta = 0.02$) & Đo trên $\mathcal{D}_{\text{test}}$ để lấy điểm hội tụ sạch cho kho tri thức \\
+Mô hình & ResNet-18-GN & Khởi tạo chung $w_0$ theo seed \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{4. Siêu tham số hệ thống và dải khảo sát RQ3.}
+Toàn bộ tham số của cổng drift, RAG, LLM và ổn định hóa chốt ở Bảng~\ref{tab:sys_hparams}.
+
+\begin{table}[h]
+\centering
+\caption{Siêu tham số hệ thống đề xuất và dải khảo sát độ nhạy (RQ3).}
+\label{tab:sys_hparams}
+\footnotesize
+\begin{tabularx}{\textwidth}{@{}l l c >{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Thành phần} & \textbf{Tham số} & \textbf{Mặc định} & \textbf{Dải khảo sát (RQ3) / Ghi chú} \\
+\midrule
+LLM Selector & Model & Claude Sonnet/Opus 5.5* & Temperature $= 0$, tool-choice JSON (*chốt 1 tên thống nhất với config.py trước khi chạy) \\
+RAG KB & Quy mô kho & $11 \times 20 = 220$ & 11 kiểu chia $\times$ 20 data\_seed độc lập / dataset \\
+RAG Retrieval & $k_{\text{ret}}$ và metric & $k_{\text{ret}} = 10$, cosine & So rag\_cosine và rag\_text qua Bảng 5C để chốt \\
+OOD Calibration & Ngưỡng OOD & $1.15 \times \tau_{p99}$ & $\tau_{p99}$ tính nội-kiểu chia trên KB offline \\
+Drift Gate & Lệch dữ liệu $\tau$ & 0.75 & $\{0.50, 0.75, 1.00\}$ \\
+Drift Gate & Sốc loss mean $\tau_L$ & 0.12 & $\{0.08, 0.12, 0.18\}$ \\
+Drift Gate & Sốc loss std $\tau_{L,\text{std}}$ & 0.15 & $\{0.10, 0.15, 0.20\}$ \\
+Drift Gate & Sốc loss max $\tau_{L,\text{max}}$ & 0.25 & $\{0.20, 0.25, 0.35\}$ \\
+IID Fallback & Vùng gần IID & $\bar{S}_{\text{ent}} \ge 0.85,\; \overline{\text{HD}} \le 0.20$ & Chuyển thẳng FedAvg (0 API call) \\
+Ổn định hóa & Cooldown / Damping $\eta$ & 1 vòng / $\eta = 0.5$ & Giảm chấn tại vòng sốc (chốt giữ/bỏ ở RQ2) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{5. Siêu tham số nội tại của 12 thuật toán ứng viên và các baseline.}
+Giữ đúng giá trị mặc định trong bài báo gốc trên CIFAR-10 và mang nguyên sang Tiny-ImageNet để không bị rò rỉ tinh chỉnh trên tập test (Bảng~\ref{tab:algo_hparams}).
+
+\begin{table}[h]
+\centering
+\caption{Siêu tham số mặc định của 12 thuật toán ứng viên $\mathcal{A}$ (G1--G6) và 3 baseline phía client.}
+\label{tab:algo_hparams}
+\footnotesize
+\begin{tabularx}{\textwidth}{@{}c l l >{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{ID} & \textbf{Thuật toán} & \textbf{Nhóm} & \textbf{Siêu tham số mặc định} \\
+\midrule
+1 & FedDisco & G1 (Label Dist.) & $a = 0.5,\; b = 0.1,\; \text{temp} = 0.5,\; \mu_{\text{moon}} = 0.0$ \\
+2 & FedImp & G1 (Label Dist.) & $\tau_{\text{imp}} = 0.7$ \\
+3 & FedLA & G1 (Label Dist.) & Không có siêu tham số tinh chỉnh (num\_classes $= C$) \\
+4 & FedGBE & G2 (Loss-Based) & $\epsilon_{\text{gbe}} = 10^{-6},\; \epsilon_H = 0.2,\; M_\delta = 10,\; B = 1.0$ \\
+5 & FedA2W & G2 (Loss-Based) & push\_factor $= 1.0$, skew\_threshold $= 1.0$ \\
+6 & FedAAW & G3 (Pre-Update Grad.) & $\beta = 0.01,\; \gamma = 1.0,\; \epsilon = 10^{-8}$ \\
+7 & FedAWARE & G4 (Grad. Alignment) & $\alpha_{\text{mom}} = 0.5,\; \eta_{\text{srv}} = 1.0$, FW iters $= 20$ \\
+8 & FedAWA & G4 (Grad. Alignment) & $\eta_{\text{awa}} = 0.01$, steps $= 20,\; \gamma_{\text{reg}} = 1.0$ \\
+9 & FedMGDA+ & G4 (Grad. Alignment) & $\epsilon = 0.5,\; \eta_{\text{srv}} = 1.0$ \\
+10 & RegSimAgg & G5 (Param. Cloud) & window\_size $= 5$, reg\_start\_round $= 10,\; \epsilon = 10^{-5}$ \\
+11 & FedCW & G5 (Param. Cloud) & $\alpha_{\text{init}} = 1.0,\; \lambda_{\text{decay}} = 0.05$, min\_clients $= 2,\; \beta = 1.0$ \\
+12 & ShapFed-WA & G6 (Last-Layer Geom.) & $\mu_{\text{cssv}} = 0.2$ \\
+\midrule
+-- & FedProx / MOON / SCAFFOLD & Client-side Baselines & FedProx: $\mu = 0.01$; MOON: $\mu = 1.0$, temp $= 0.5$; SCAFFOLD: $\eta_{\text{srv}} = 1.0$ \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{6. 11 kiểu chia dữ liệu và 4 kịch bản biến động (S1--S4).}
+Mỗi vòng $t$, SeedPolicy quyết định giữ hay đổi data\_seed để xoay vòng qua 11 kiểu chia: balanced\_iid, inner\_dirichlet, classwise\_dirichlet, pathological\_k2, majority\_skew, rare\_class\_isolated, log\_normal\_quantity, coupled\_qty\_label, fds\_embedding, dirichlet\_sinkhorn, left\_tail\_overfit.
+\begin{itemize}[leftmargin=*]
+    \item S1 -- Định kỳ / Theo mốc (nhẹ): giữ nguyên 5 vòng rồi mới đổi sang kiểu chia Non-IID mới, kiểm tra bắt đúng mốc chuyển pha và không gọi LLM ở các vòng yên ổn.
+    \item S2 -- Sốc dồn dập (trung bình--nặng): 4 vòng ổn định xen 2 vòng đổi liên tiếp, kiểm tra khả năng chống rung lắc của cooldown và giảm chấn.
+    \item S3 -- Biến động cực đoan (nặng nhất): đổi ngẫu nhiên gần như mọi vòng, ép tải tối đa cho Worst-Case Floor và khống chế số lần gọi API.
+    \item S4 -- Chuyển pha chẩn đoán: chạy đúng chuỗi approx-IID $\rightarrow$ Non-IID A $\rightarrow$ Non-IID B $\rightarrow$ approx-IID để kiểm tra trực tiếp 2 lỗi False Negative và False Positive.
+\end{itemize}
+
+\paragraph{7. Baselines, chỉ số đánh giá, kiểm định thống kê và môi trường chạy.}
+So sánh với 3 tầng baseline: (1) nhóm kinh điển và phía client (FedAvg, RandomSelector, FedProx, MOON, SCAFFOLD); (2) nhóm thuật toán tĩnh đại diện G1--G6 (FedImp, FedLA, FedA2W, FedAWA, FedCW, ShapFed-WA); (3) nhóm chọn động và mốc trên (Euclidean k-NN + LLM, Always-LLM, Static Best-in-Hindsight).
+
+Đo 7 chỉ số: Mean Accuracy, Final Accuracy, Worst-Case Floor ($\min_{t \in \mathcal{T}_{\text{drift}}} \text{Acc}(t)$), $\text{WorstDrop}_{20\%}$, LLM Call Rate, Switching Rate, và Latency/Round. Mỗi kịch bản chạy lặp 5 random seeds độc lập, báo cáo mean $\pm$ std, kèm khoảng tin cậy paired bootstrap 95\% và kiểm định Wilcoxon signed-rank một phía theo cặp ($p < 0.05$) gộp qua các kịch bản cho Worst-Case Floor và $\text{WorstDrop}_{20\%}$. Môi trường phần cứng/phần mềm (PyTorch, Flower, GPU/VRAM, CPU) sẽ điền đúng cấu hình máy chạy thực nghiệm chính.
+
+\subsection{Main Results (RQ1 -- Bảng 4 và Hình 2)}
+So sánh Mean Accuracy, Worst-Case Floor và $\text{WorstDrop}_{20\%}$ giữa khung đề xuất với 3 tầng baseline trên CIFAR-10 và Tiny-ImageNet qua S1--S4.
+
+\subsection{Ablation Study (RQ2 -- Bảng 5A, 5B, 5C)}
+\begin{itemize}[leftmargin=*]
+    \item Bảng 5A (gỡ từng module): đi từ B0 (cổng dữ liệu thuần + Euclidean) rồi bật lần lượt Signal \#16, Risk Gate, Fallback FedAvg, Standard RAG, Shock Damping, đối chiếu thêm Zero-shot LLM.
+    \item Bảng 5B (tập tín hiệu gọn): ma trận tương quan Spearman trên 220 kịch bản KB và gỡ từng nhánh (1A--1E) để tìm tập 6--8 tín hiệu không dư thừa.
+    \item Bảng 5C (so sánh Retriever): Ordinary Euclidean vs Numerical Cosine RAG (rag\_cosine) vs Text-Embedding RAG (rag\_text) để chốt bộ truy xuất mặc định, vẫn giữ bản thua trong bảng làm đối chứng.
+\end{itemize}
+
+\subsection{Sensitivity Analysis and Stress Tests (RQ3 -- Hình 3 và Bảng 6)}
+Quét độ nhạy 4 ngưỡng $\tau, \tau_L, \tau_{L,\text{std}}, \tau_{L,\text{max}}$ và kiểm thử tải nặng trên S3, S4.
+
+\subsection{System Cost and Efficiency (RQ4 -- Bảng 7)}
+Đo tỷ lệ tiết kiệm API so với Always-LLM, tách thời gian xử lý mỗi vòng (trích tín hiệu, truy xuất RAG, gọi LLM) và so dung lượng tải 16 tín hiệu với trọng số mô hình.
+
+\section{Conclusion, Limitations, and Future Work}
+Tóm gọn đóng góp chính sau khi có số liệu thực nghiệm, đồng thời nêu thẳng giới hạn hiện tại (chưa xét nhiễu biến đổi miền ảnh và rớt mạng cross-device quy mô hàng nghìn client) cùng hướng mở rộng.
+
+\section*{4 việc cần chốt sau khi chạy xong thực nghiệm}
+\begin{enumerate}[leftmargin=*]
+    \item Đồng bộ đúng 1 tên model LLM giữa config.py (claude-sonnet-5.5) và bảng cấu hình (Claude Opus 5.5).
+    \item Chốt bộ truy xuất mặc định giữa rag\_cosine và rag\_text theo Bảng 5C (giữ bản còn lại trong Ablation).
+    \item Chốt giữ hay bỏ Shock Damping ($\eta = 0.5$) theo Bảng 5A.
+    \item Chạy lại Hình 1 (empirical\_motivation) trên GPU với 100\% CIFAR-10 (subsample\_ratio $= 1.0$) trước khi đưa vào bản full.
+\end{enumerate}
+
+\end{document}

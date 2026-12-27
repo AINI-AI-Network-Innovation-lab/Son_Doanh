@@ -299,10 +299,3 @@ class MyCustomStrategy(FedAvg):
             cur_t = agg_t.detach().float().cpu()
             damped[key] = ((1.0 - eta) * prev_t + eta * cur_t).to(agg_t.dtype)
         return damped
-
-    def reset_stateful_buffers(self) -> None:
-        """Reset optional stateful EMA/momentum caches when switching aggregators after drift."""
-        for attr in ("client_momentum", "gamma_ema", "smooth_angles", "client_rounds", "client_r", "prev_params"):
-            buf = getattr(self, attr, None)
-            if isinstance(buf, dict):
-                buf.clear()

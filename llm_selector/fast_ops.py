@@ -30,17 +30,51 @@ def _amp_ctx(device: torch.device, enabled: bool = True):
     return nullcontext()
 
 
+def _iter_batches(
+    data,
+    labels: torch.Tensor | None = None,
+    batch_size: int = 64,
+    shuffle: bool = False,
+):
+    """Yield `(images, labels)` batches from either a DataLoader or `(images, labels)` tensors."""
+    if labels is None:
+        for batch in data:
+            yield batch["img"], batch["label"]
+        return
+
+    n = int(labels.size(0))
+    if n == 0:
+        return
+    bs = max(1, int(batch_size))
+    if shuffle:
+        perm = torch.randperm(n, device=data.device)
+        for start in range(0, n, bs):
+            idx = perm[start : start + bs]
+            yield data[idx], labels[idx]
+    else:
+        for start in range(0, n, bs):
+            end = min(start + bs, n)
+            yield data[start:end], labels[start:end]
+
+
 def fast_train_ce(
     model: nn.Module,
     trainloader,
-    epochs: int,
-    lr: float,
+    labels: torch.Tensor | None = None,
+    *,
+    epochs: int = 1,
+    lr: float = 0.01,
     device: torch.device,
+    batch_size: int = 64,
     momentum: float = 0.9,
     weight_decay: float = 5e-4,
     use_amp: bool = True,
 ) -> float:
-    """Train `model` with multi-tensor `foreach` SGD, Ampere bf16 / T4 fp16 AMP, and zero per-batch `.item()` stalls."""
+    """Train `model` with multi-tensor `foreach` SGD, Ampere bf16 / T4 fp16 AMP, and zero per-batch `.item()` stalls.
+
+    Accepts either `(model, dataloader, epochs=..., lr=..., device=...)` or
+    `(model, images_tensor, labels_tensor, epochs=..., batch_size=..., lr=..., device=...)`.
+    """
     first_param = next(model.parameters(), None)
     if first_param is not None and first_param.device != device:
         model.to(device)
@@ -60,19 +94,19 @@ def fast_train_ce(
     ctx = torch.amp.autocast("cuda", dtype=amp_dtype) if amp_dtype is not None else nullcontext()
     scaler = torch.amp.GradScaler("cuda") if need_scaler else None
 
-    for _ in range(epochs):
-        for batch in trainloader:
-            images = batch["img"]
-            labels = batch["label"]
+    for _ in range(int(epochs)):
+        for images, batch_labels in _iter_batches(
+            trainloader, labels=labels, batch_size=batch_size, shuffle=(labels is not None)
+        ):
             if images.device != device:
                 images = images.to(device, non_blocking=True)
-                labels = labels.to(device, non_blocking=True)
+                batch_labels = batch_labels.to(device, non_blocking=True)
             optimizer.zero_grad(set_to_none=True)
             with ctx:
                 outputs = model(images)
                 if isinstance(outputs, tuple):
                     outputs = outputs[0]
-                loss = F.cross_entropy(outputs, labels)
+                loss = F.cross_entropy(outputs, batch_labels)
             if scaler is not None:
                 scaler.scale(loss).backward()
                 scaler.step(optimizer)
@@ -88,38 +122,63 @@ def fast_train_ce(
     return float((running_loss / float(steps)).item())
 
 
-def fast_eval_accuracy(
+def fast_eval_acc_and_loss(
     model: nn.Module,
     valloader,
+    labels: torch.Tensor | None = None,
+    *,
     device: torch.device,
+    batch_size: int = 256,
     use_amp: bool = True,
-) -> float:
-    """Compute accuracy on `valloader` with a single device-to-host sync at the end."""
+) -> tuple[float, float]:
+    """Compute `(accuracy, mean_ce_loss)` in a single GPU pass with one host sync."""
     first_param = next(model.parameters(), None)
     if first_param is not None and first_param.device != device:
         model.to(device)
     model.eval()
     correct = torch.zeros((), dtype=torch.int64, device=device)
+    loss_sum = torch.zeros((), dtype=torch.float32, device=device)
     total = 0
     ctx = _amp_ctx(device, enabled=use_amp)
 
     with torch.no_grad():
-        for batch in valloader:
-            images = batch["img"]
-            labels = batch["label"]
+        for images, batch_labels in _iter_batches(valloader, labels=labels, batch_size=batch_size, shuffle=False):
             if images.device != device:
                 images = images.to(device, non_blocking=True)
-                labels = labels.to(device, non_blocking=True)
+                batch_labels = batch_labels.to(device, non_blocking=True)
             with ctx:
                 outputs = model(images)
                 if isinstance(outputs, tuple):
                     outputs = outputs[0]
-            correct += (outputs.argmax(dim=1) == labels).sum()
-            total += int(labels.size(0))
+                batch_loss = F.cross_entropy(outputs.float(), batch_labels, reduction="sum")
+            correct += (outputs.argmax(dim=1) == batch_labels).sum()
+            loss_sum += batch_loss.detach().float()
+            total += int(batch_labels.size(0))
 
     if total == 0:
-        return 0.0
-    return float(correct.item()) / float(total)
+        return 0.0, 0.0
+    return float(correct.item()) / float(total), float(loss_sum.item()) / float(total)
+
+
+def fast_eval_accuracy(
+    model: nn.Module,
+    valloader,
+    labels: torch.Tensor | None = None,
+    *,
+    device: torch.device,
+    batch_size: int = 256,
+    use_amp: bool = True,
+) -> float:
+    """Compute accuracy on a DataLoader or `(images, labels)` tensors."""
+    acc, _ = fast_eval_acc_and_loss(
+        model,
+        valloader,
+        labels=labels,
+        device=device,
+        batch_size=batch_size,
+        use_amp=use_amp,
+    )
+    return acc
 
 
 def fast_eval_packed_clients(
@@ -176,7 +235,10 @@ def fast_eval_packed_clients(
 def fast_full_batch_grad_norm_sq(
     model: nn.Module,
     loader,
+    labels: torch.Tensor | None = None,
+    *,
     device: torch.device,
+    batch_size: int = 256,
 ) -> float:
     """Compute exact full-batch pre-SGD squared gradient norm with single GPU sync."""
     criterion = nn.CrossEntropyLoss(reduction="sum")
@@ -186,18 +248,16 @@ def fast_full_batch_grad_norm_sq(
     model.zero_grad(set_to_none=True)
 
     total_samples = 0
-    for batch in loader:
-        images = batch["img"]
-        labels = batch["label"]
+    for images, batch_labels in _iter_batches(loader, labels=labels, batch_size=batch_size, shuffle=False):
         if images.device != device:
             images = images.to(device, non_blocking=True)
-            labels = labels.to(device, non_blocking=True)
+            batch_labels = batch_labels.to(device, non_blocking=True)
         outputs = model(images)
         if isinstance(outputs, tuple):
             outputs = outputs[0]
-        loss = criterion(outputs, labels)
+        loss = criterion(outputs, batch_labels)
         loss.backward()
-        total_samples += int(labels.size(0))
+        total_samples += int(batch_labels.size(0))
 
     if total_samples <= 0:
         model.zero_grad(set_to_none=True)
@@ -221,7 +281,10 @@ def fast_full_batch_grad_norm_sq(
 def fast_jsd_bound_disagreement(
     model: nn.Module,
     loader,
+    labels: torch.Tensor | None = None,
+    *,
     device: torch.device,
+    batch_size: int = 256,
     hellinger_eps: float = 0.2,
     num_delta_points: int = 10,
     bound_m: float = 1.0,
@@ -234,21 +297,19 @@ def fast_jsd_bound_disagreement(
     log2 = math.log(2.0)
 
     with torch.no_grad():
-        for batch in loader:
-            images = batch["img"]
-            labels = batch["label"]
+        for images, batch_labels in _iter_batches(loader, labels=labels, batch_size=batch_size, shuffle=False):
             if images.device != device:
                 images = images.to(device, non_blocking=True)
-                labels = labels.to(device, non_blocking=True)
+                batch_labels = batch_labels.to(device, non_blocking=True)
             outputs = model(images)
             if isinstance(outputs, tuple):
                 outputs = outputs[0]
             probs = F.softmax(outputs.float(), dim=-1).clamp(min=1e-12, max=1.0)
-            one_hot = F.one_hot(labels, num_classes=probs.size(-1)).float()
+            one_hot = F.one_hot(batch_labels, num_classes=probs.size(-1)).float()
             mix = (0.5 * (probs + one_hot)).clamp(min=1e-12)
 
             kl_p_m = torch.sum(probs * (torch.log(probs) - torch.log(mix)), dim=-1)
-            true_mix = mix.gather(dim=1, index=labels.unsqueeze(1)).squeeze(1)
+            true_mix = mix.gather(dim=1, index=batch_labels.unsqueeze(1)).squeeze(1)
             kl_y_m = -torch.log(true_mix)
             jsd = torch.clamp(0.5 * (kl_p_m + kl_y_m) / log2, min=0.0, max=1.0)
             jsd_chunks.append(jsd)

@@ -39,10 +39,12 @@ from llm_selector.claude_client import DEFAULT_CLAUDE_MODEL, ClaudeAlgoSelector
 from llm_selector.client_signals import SIGNAL_NAMES, extract_client_signals_from_splits
 from llm_selector.fast_ops import fast_eval_accuracy, fast_train_ce
 from llm_selector.kb_builder import (
-    KBNet,
+    LocalReplyMessage,
     _build_global_test_tensors,
     _compute_client_metrics_for_strategy,
+    build_model,
     load_kb_jsonl,
+    resolve_model_arch,
 )
 from llm_selector.retriever import RETRIEVERS, RiskAwareDriftGate, build_retriever
 from llm_selector.signals.splits import build_client_train_splits, resolve_device
@@ -106,7 +108,7 @@ def _build_dynamic_round_schedule(
 
 
 def _run_one_fl_round(
-    global_model: KBNet,
+    global_model: torch.nn.Module,
     strategy: Any | None,
     entry: AlgoEntry | None,
     server_round: int,
@@ -115,6 +117,7 @@ def _run_one_fl_round(
     test_imgs_norm: torch.Tensor,
     test_lbls: torch.Tensor,
     *,
+    arch: str,
     in_channels: int,
     image_size: int,
     num_classes: int,
@@ -126,15 +129,19 @@ def _run_one_fl_round(
     damping_alpha: float = 0.5,
 ) -> tuple[float, float]:
     """Execute 1 federated round and return `(global_test_acc, client_mean_acc)`."""
-    prev_sd = copy.deepcopy(global_model.state_dict())
-    replies: list[RecordDict] = []
+    prev_sd = {k: v.detach().cpu().clone() for k, v in global_model.state_dict().items()}
+    if strategy is not None:
+        strategy.current_global_sd = copy.deepcopy(prev_sd)
+    replies: list[LocalReplyMessage] = []
     local_sds: list[dict[str, torch.Tensor]] = []
     local_counts: list[int] = []
 
-    for tr_x, tr_y in train_splits_norm:
+    for cid, (tr_x, tr_y) in enumerate(train_splits_norm):
         if int(tr_y.numel()) == 0:
             continue
-        local_model = KBNet(in_channels=in_channels, num_classes=num_classes, image_size=image_size).to(device)
+        local_model = build_model(
+            arch, in_channels=in_channels, num_classes=num_classes, image_size=image_size
+        ).to(device)
         local_model.load_state_dict(copy.deepcopy(prev_sd))
         model_before = copy.deepcopy(local_model)
 
@@ -155,11 +162,14 @@ def _run_one_fl_round(
                 entry, model_before, tr_x, tr_y, tr_loss, num_classes=num_classes, device=device
             )
             replies.append(
-                RecordDict(
-                    {
-                        "arrays": ArrayRecord(local_model.state_dict()),
-                        "metrics": MetricRecord(c_metrics),
-                    }
+                LocalReplyMessage(
+                    content=RecordDict(
+                        {
+                            "arrays": ArrayRecord(local_model.state_dict()),
+                            "metrics": MetricRecord(c_metrics),
+                        }
+                    ),
+                    src_node_id=cid,
                 )
             )
 
@@ -333,7 +343,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description="Run live Dynamic FL evaluation vs static baselines and export plots to docs/test/."
     )
-    parser.add_argument("--dataset", type=str, default="cifar10", choices=["cifar10", "mnist", "cifar100"])
+    parser.add_argument("--dataset", type=str, default="cifar10", choices=["cifar10", "tiny_imagenet"])
+    parser.add_argument(
+        "--arch",
+        type=str,
+        default="auto",
+        choices=["auto", "lenet", "resnet20_gn", "resnet18_gn", "resnet18"],
+    )
     parser.add_argument("--kb-path", type=str, default=str(REPO_ROOT / "results" / "kb_cifar10_220.jsonl"))
     parser.add_argument("--retrieval-mode", type=str, default="rag_cosine", choices=sorted(RETRIEVERS.keys()))
     parser.add_argument("--seed-policy", type=str, default="periodic", choices=sorted(POLICIES.keys()))
@@ -396,14 +412,19 @@ def main() -> None:
             va_norm = [((x.float() - 0.5) / 0.5, torch.as_tensor(y, dtype=torch.long)) for x, y in va_raw]
             splits_cache[key] = (tr_raw, tr_norm, va_norm)
 
+    resolved_arch = resolve_model_arch(args.arch, args.dataset)
     torch.manual_seed(args.seed)
-    init_sd = copy.deepcopy(KBNet(in_channels=in_ch, num_classes=num_classes, image_size=img_sz).state_dict())
+    init_sd = copy.deepcopy(
+        build_model(resolved_arch, in_channels=in_ch, num_classes=num_classes, image_size=img_sz).state_dict()
+    )
 
     # 1. Run Static Baselines
     baseline_names = [b.strip() for b in args.baselines.split(",") if b.strip()]
     baseline_accs: dict[str, list[float]] = {}
     for b_name in baseline_names:
-        model_b = KBNet(in_channels=in_ch, num_classes=num_classes, image_size=img_sz).to(device)
+        model_b = build_model(
+            resolved_arch, in_channels=in_ch, num_classes=num_classes, image_size=img_sz
+        ).to(device)
         model_b.load_state_dict(copy.deepcopy(init_sd))
         entry_b = ALL12_BY_NAME.get(b_name.lower())
         strat_b = instantiate_strategy(entry_b, seed=args.seed)[0] if entry_b is not None else None
@@ -419,6 +440,7 @@ def main() -> None:
                 va_norm,
                 test_imgs_norm,
                 test_lbls,
+                arch=resolved_arch,
                 in_channels=in_ch,
                 image_size=img_sz,
                 num_classes=num_classes,
@@ -432,7 +454,9 @@ def main() -> None:
         print(f"[Baseline {b_name}] mean={np.mean(accs_b):.4f} final={accs_b[-1]:.4f}", flush=True)
 
     # 2. Run Dynamic RAG + Risk-Aware Drift Gate + LLM Selector
-    dyn_model = KBNet(in_channels=in_ch, num_classes=num_classes, image_size=img_sz).to(device)
+    dyn_model = build_model(
+        resolved_arch, in_channels=in_ch, num_classes=num_classes, image_size=img_sz
+    ).to(device)
     dyn_model.load_state_dict(copy.deepcopy(init_sd))
     anchor_vec: np.ndarray | None = None
     active_entry: AlgoEntry | None = None
@@ -496,6 +520,7 @@ def main() -> None:
             va_norm,
             test_imgs_norm,
             test_lbls,
+            arch=resolved_arch,
             in_channels=in_ch,
             image_size=img_sz,
             num_classes=num_classes,

@@ -18,6 +18,7 @@ import copy
 import json
 import pathlib
 import random
+from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
@@ -33,6 +34,7 @@ from llm_selector.client_signals import (
     extract_client_signals_from_splits,
 )
 from llm_selector.fast_ops import (
+    fast_eval_acc_and_loss,
     fast_eval_accuracy,
     fast_full_batch_grad_norm_sq,
     fast_jsd_bound_disagreement,
@@ -44,6 +46,25 @@ from llm_selector.signals.splits import (
     load_hf_dataset_split,
     resolve_device,
 )
+
+
+@dataclass
+class _LocalMsgMeta:
+    src_node_id: int
+
+
+class LocalReplyMessage:
+    """Lightweight Flower `Message`-compatible wrapper for in-process strategy execution."""
+
+    def __init__(self, content: RecordDict, src_node_id: int) -> None:
+        self.content = content
+        self.metadata = _LocalMsgMeta(src_node_id=int(src_node_id))
+
+    def has_content(self) -> bool:
+        return self.content is not None
+
+    def has_error(self) -> bool:
+        return False
 
 
 class KBNet(nn.Module):
@@ -66,6 +87,103 @@ class KBNet(nn.Module):
         x = F.relu(self.fc1(x))
         x = F.relu(self.fc2(x))
         return self.fc3(x)
+
+
+def _make_norm(num_channels: int, use_gn: bool = True) -> nn.Module:
+    if not use_gn:
+        return nn.BatchNorm2d(num_channels)
+    groups = 8 if num_channels % 8 == 0 else (4 if num_channels % 4 == 0 else 1)
+    return nn.GroupNorm(groups, num_channels)
+
+
+class _BasicBlock(nn.Module):
+    def __init__(self, in_planes: int, planes: int, stride: int = 1, use_gn: bool = True) -> None:
+        super().__init__()
+        self.conv1 = nn.Conv2d(in_planes, planes, kernel_size=3, stride=stride, padding=1, bias=False)
+        self.norm1 = _make_norm(planes, use_gn=use_gn)
+        self.conv2 = nn.Conv2d(planes, planes, kernel_size=3, stride=1, padding=1, bias=False)
+        self.norm2 = _make_norm(planes, use_gn=use_gn)
+        if stride != 1 or in_planes != planes:
+            self.shortcut: nn.Module = nn.Sequential(
+                nn.Conv2d(in_planes, planes, kernel_size=1, stride=stride, bias=False),
+                _make_norm(planes, use_gn=use_gn),
+            )
+        else:
+            self.shortcut = nn.Identity()
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        out = F.relu(self.norm1(self.conv1(x)))
+        out = self.norm2(self.conv2(out))
+        out = out + self.shortcut(x)
+        return F.relu(out)
+
+
+class CifarResNet(nn.Module):
+    """CIFAR-stem ResNet (3x3 conv1, no maxpool) supporting ResNet-18 and ResNet-20 with GN or BN."""
+
+    def __init__(
+        self,
+        in_channels: int,
+        num_classes: int,
+        channels: list[int],
+        num_blocks: list[int],
+        use_gn: bool = True,
+    ) -> None:
+        super().__init__()
+        self.in_planes = channels[0]
+        self.conv1 = nn.Conv2d(in_channels, channels[0], kernel_size=3, stride=1, padding=1, bias=False)
+        self.norm1 = _make_norm(channels[0], use_gn=use_gn)
+        layers: list[nn.Module] = []
+        for idx, (ch, nb) in enumerate(zip(channels, num_blocks)):
+            stride = 1 if idx == 0 else 2
+            layers.append(self._make_layer(ch, nb, stride=stride, use_gn=use_gn))
+        self.stages = nn.Sequential(*layers)
+        self.avgpool = nn.AdaptiveAvgPool2d((1, 1))
+        self.fc = nn.Linear(channels[-1], num_classes)
+
+    def _make_layer(self, planes: int, num_blocks: int, stride: int, use_gn: bool) -> nn.Sequential:
+        strides = [stride] + [1] * (num_blocks - 1)
+        blocks = []
+        for s in strides:
+            blocks.append(_BasicBlock(self.in_planes, planes, stride=s, use_gn=use_gn))
+            self.in_planes = planes
+        return nn.Sequential(*blocks)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        out = F.relu(self.norm1(self.conv1(x)))
+        out = self.stages(out)
+        out = self.avgpool(out)
+        out = torch.flatten(out, 1)
+        return self.fc(out)
+
+
+def resolve_model_arch(arch: str, dataset_name: str) -> str:
+    """Resolve `arch='auto'` to `resnet18_gn` for both CIFAR-10 and Tiny-ImageNet."""
+    del dataset_name
+    key = arch.strip().lower()
+    if key == "auto":
+        return "resnet18_gn"
+    return key
+
+
+def build_model(
+    arch: str,
+    *,
+    in_channels: int = 3,
+    num_classes: int = 10,
+    image_size: int = 32,
+) -> nn.Module:
+    """Instantiate the selected backbone (`lenet`, `resnet20_gn`, `resnet18_gn`, or `resnet18`)."""
+    key = arch.strip().lower()
+    if key == "lenet":
+        return KBNet(in_channels=in_channels, num_classes=num_classes, image_size=image_size)
+    if key == "resnet20_gn":
+        return CifarResNet(in_channels, num_classes, channels=[16, 32, 64], num_blocks=[3, 3, 3], use_gn=True)
+    if key == "resnet18_gn":
+        return CifarResNet(in_channels, num_classes, channels=[64, 128, 256, 512], num_blocks=[2, 2, 2, 2], use_gn=True)
+    if key == "resnet18":
+        return CifarResNet(in_channels, num_classes, channels=[64, 128, 256, 512], num_blocks=[2, 2, 2, 2], use_gn=False)
+    raise ValueError(f"Unsupported model arch '{arch}'. Choose from: auto, lenet, resnet20_gn, resnet18_gn, resnet18.")
 
 
 def load_kb_jsonl(path: str | pathlib.Path) -> list[dict[str, Any]]:
@@ -96,7 +214,7 @@ def _build_global_test_tensors(dataset_name: str) -> tuple[torch.Tensor, torch.T
     hf_test = load_hf_dataset_split(ds_key, split="test")
     to_tensor = ToTensor()
 
-    imgs = torch.stack([to_tensor(item[img_col]) for item in hf_test], dim=0).float()
+    imgs = torch.stack([to_tensor(item[img_col].convert("RGB")) for item in hf_test], dim=0).float()
     lbls = torch.tensor(list(hf_test[lbl_col]), dtype=torch.long)
     in_ch = int(imgs.shape[1])
     img_sz = int(imgs.shape[2])
@@ -149,6 +267,7 @@ def _run_algorithm_to_convergence(
     test_imgs_norm: torch.Tensor,
     test_lbls: torch.Tensor,
     *,
+    arch: str,
     in_channels: int,
     image_size: int,
     num_classes: int,
@@ -158,28 +277,35 @@ def _run_algorithm_to_convergence(
     lr: float,
     patience: int,
     min_delta: float,
+    loss_patience: int,
+    loss_delta: float,
     seed: int,
     device: torch.device,
-) -> tuple[float, float]:
-    """Run one FL algorithm until convergence and return `(client_mean_acc, global_test_acc)`."""
+) -> tuple[float, float, float]:
+    """Run one FL algorithm until convergence and return `(client_mean_acc, global_test_acc, global_test_loss)`."""
     torch.manual_seed(int(seed))
     strategy, _ = instantiate_strategy(entry, seed=int(seed))
-    global_model = KBNet(in_channels=in_channels, num_classes=num_classes, image_size=image_size).to(device)
+    global_model = build_model(
+        arch, in_channels=in_channels, num_classes=num_classes, image_size=image_size
+    ).to(device)
     global_model.load_state_dict(copy.deepcopy(init_state_dict))
 
     best_global_acc = -1.0
+    best_global_loss = float("inf")
     best_client_acc = 0.0
-    stale_rounds = 0
+    stale_acc_rounds = 0
+    loss_rise_streak = 0
 
     for srv_round in range(1, int(max_rounds) + 1):
-        replies: list[RecordDict] = []
-        global_sd = copy.deepcopy(global_model.state_dict())
+        replies: list[LocalReplyMessage] = []
+        global_sd = {k: v.detach().cpu().clone() for k, v in global_model.state_dict().items()}
+        strategy.current_global_sd = copy.deepcopy(global_sd)
 
         for cid, (tr_x, tr_y) in enumerate(train_splits_norm):
             if int(tr_y.numel()) == 0:
                 continue
-            local_model = KBNet(
-                in_channels=in_channels, num_classes=num_classes, image_size=image_size
+            local_model = build_model(
+                arch, in_channels=in_channels, num_classes=num_classes, image_size=image_size
             ).to(device)
             local_model.load_state_dict(copy.deepcopy(global_sd))
 
@@ -203,11 +329,14 @@ def _run_algorithm_to_convergence(
                 device=device,
             )
             replies.append(
-                RecordDict(
-                    {
-                        "arrays": ArrayRecord(local_model.state_dict()),
-                        "metrics": MetricRecord(c_metrics),
-                    }
+                LocalReplyMessage(
+                    content=RecordDict(
+                        {
+                            "arrays": ArrayRecord(local_model.state_dict()),
+                            "metrics": MetricRecord(c_metrics),
+                        }
+                    ),
+                    src_node_id=cid,
                 )
             )
 
@@ -219,8 +348,10 @@ def _run_algorithm_to_convergence(
         if agg_arrays is not None:
             global_model.load_state_dict(agg_arrays.to_torch_state_dict(), strict=True)
 
-        # Evaluate on standard global test set and per-client validation sets
-        g_acc = float(fast_eval_accuracy(global_model, test_imgs_norm, test_lbls, device=device))
+        # Evaluate on standard global test set (acc + loss) and per-client validation sets
+        g_acc, g_loss = fast_eval_acc_and_loss(
+            global_model, test_imgs_norm, test_lbls, device=device
+        )
         c_accs = [
             float(fast_eval_accuracy(global_model, vx, vy, device=device))
             for vx, vy in val_splits_norm
@@ -231,18 +362,31 @@ def _run_algorithm_to_convergence(
         if g_acc > best_global_acc + float(min_delta):
             best_global_acc = g_acc
             best_client_acc = c_mean
-            stale_rounds = 0
+            stale_acc_rounds = 0
         else:
-            stale_rounds += 1
-            if patience > 0 and stale_rounds >= int(patience):
-                break
+            stale_acc_rounds += 1
 
-    return round(best_client_acc, 4), round(best_global_acc, 4)
+        if g_loss < best_global_loss - float(loss_delta):
+            best_global_loss = g_loss
+            loss_rise_streak = 0
+        elif g_loss > best_global_loss + float(loss_delta):
+            loss_rise_streak += 1
+        else:
+            loss_rise_streak = 0
+
+        if (patience > 0 and stale_acc_rounds >= int(patience)) or (
+            loss_patience > 0 and loss_rise_streak >= int(loss_patience)
+        ):
+            break
+
+    final_loss = best_global_loss if np.isfinite(best_global_loss) else 0.0
+    return round(best_client_acc, 4), round(best_global_acc, 4), round(final_loss, 4)
 
 
 def build_knowledge_base(
     *,
     dataset_name: str = "cifar10",
+    arch: str = "auto",
     seeds_per_partition: int = 20,
     num_clients: int = 10,
     max_rounds: int = 20,
@@ -251,14 +395,22 @@ def build_knowledge_base(
     lr: float = 0.01,
     patience: int = 5,
     min_delta: float = 0.002,
-    base_rng_seed: int = 2026,
+    loss_patience: int = 3,
+    loss_delta: float = 0.02,
+    base_rng_seed: int | None = None,
     output_path: str | pathlib.Path = "results/kb_cifar10_220.jsonl",
     entries: list[AlgoEntry] | None = None,
+    partition_names: list[str] | None = None,
     device: torch.device | str | None = None,
 ) -> list[dict[str, Any]]:
     """Generate the unified RAG knowledge base (`11 partitioners x seeds_per_partition` samples)."""
     exec_device = resolve_device(device)
+    resolved_arch = resolve_model_arch(arch, dataset_name)
     algos = list(entries) if entries is not None else list(ALL12_CATALOG)
+    selected_parts = list(partition_names) if partition_names else list(PARTITIONERS.keys())
+    unknown_parts = [p for p in selected_parts if p not in PARTITIONERS]
+    if unknown_parts:
+        raise ValueError(f"Unknown partitioner(s): {unknown_parts}. Valid: {list(PARTITIONERS.keys())}")
     out_p = pathlib.Path(output_path)
     out_p.parent.mkdir(parents=True, exist_ok=True)
 
@@ -267,11 +419,18 @@ def build_knowledge_base(
     records = list(existing)
 
     test_imgs_norm, test_lbls, in_ch, img_sz, num_classes = _build_global_test_tensors(dataset_name)
-    rng = random.Random(int(base_rng_seed))
+    rng = random.SystemRandom() if base_rng_seed is None else random.Random(int(base_rng_seed))
+    used_seeds: set[int] = {int(r["seed"]) for r in existing if "seed" in r}
 
-    for p_name in PARTITIONERS.keys():
-        # Draw distinct random seeds for this partitioner
-        seeds = [rng.randint(1, 1_000_000) for _ in range(int(seeds_per_partition))]
+    for p_name in selected_parts:
+        # Draw genuinely random distinct seeds for this partitioner
+        seeds: list[int] = []
+        while len(seeds) < int(seeds_per_partition):
+            cand = rng.randint(1, 2_000_000_000)
+            if cand not in used_seeds:
+                used_seeds.add(cand)
+                seeds.append(cand)
+
         for seed in seeds:
             sample_key = f"{dataset_name}__{p_name}__identity__seed{seed}"
             if sample_key in done_keys:
@@ -288,7 +447,9 @@ def build_knowledge_base(
 
             # Initialize shared w_0 for fair comparison and Signal #16 extraction at t=0
             torch.manual_seed(int(seed))
-            init_model = KBNet(in_channels=in_ch, num_classes=num_classes, image_size=img_sz)
+            init_model = build_model(
+                resolved_arch, in_channels=in_ch, num_classes=num_classes, image_size=img_sz
+            )
             init_sd = copy.deepcopy(init_model.state_dict())
 
             sig_out = extract_client_signals_from_splits(
@@ -309,14 +470,16 @@ def build_knowledge_base(
 
             client_mean_acc: list[float] = []
             global_test_acc: list[float] = []
+            global_test_loss: list[float] = []
             for entry in algos:
-                c_acc, g_acc = _run_algorithm_to_convergence(
+                c_acc, g_acc, g_loss = _run_algorithm_to_convergence(
                     entry=entry,
                     init_state_dict=init_sd,
                     train_splits_norm=train_splits_norm,
                     val_splits_norm=val_splits_norm,
                     test_imgs_norm=test_imgs_norm,
                     test_lbls=test_lbls,
+                    arch=resolved_arch,
                     in_channels=in_ch,
                     image_size=img_sz,
                     num_classes=num_classes,
@@ -326,11 +489,14 @@ def build_knowledge_base(
                     lr=lr,
                     patience=patience,
                     min_delta=min_delta,
+                    loss_patience=loss_patience,
+                    loss_delta=loss_delta,
                     seed=seed,
                     device=exec_device,
                 )
                 client_mean_acc.append(c_acc)
                 global_test_acc.append(g_acc)
+                global_test_loss.append(g_loss)
 
             client_ranking = [
                 algos[i].algo_id
@@ -344,6 +510,7 @@ def build_knowledge_base(
             record: dict[str, Any] = {
                 "sample_key": sample_key,
                 "dataset_name": dataset_name,
+                "model_arch": resolved_arch,
                 "partition_name": p_name,
                 "transform_name": "identity",
                 "seed": int(seed),
@@ -355,6 +522,7 @@ def build_knowledge_base(
                 "client_mean_acc": client_mean_acc,
                 "client_mean_ranking": client_ranking,
                 "global_test_acc": global_test_acc,
+                "global_test_loss": global_test_loss,
                 "global_test_ranking": global_ranking,
                 "accuracy_mean": global_test_acc,
                 "best_algo_id": global_ranking[0],
@@ -366,9 +534,9 @@ def build_knowledge_base(
             records.append(record)
             done_keys.add(sample_key)
             print(
-                f"[KB] {sample_key} | best_global={global_ranking[0]} "
-                f"({max(global_test_acc):.4f}) | best_client={client_ranking[0]} "
-                f"({max(client_mean_acc):.4f})",
+                f"[KB:{resolved_arch}] {sample_key} | best_global={global_ranking[0]} "
+                f"(acc={max(global_test_acc):.4f}, loss={global_test_loss[global_ranking[0]-1]:.4f}) "
+                f"| best_client={client_ranking[0]} ({max(client_mean_acc):.4f})",
                 flush=True,
             )
 
@@ -377,7 +545,13 @@ def build_knowledge_base(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Build unified RAG knowledge base (11 partitioners x N seeds).")
-    parser.add_argument("--dataset", type=str, default="cifar10", choices=["cifar10", "mnist", "cifar100"])
+    parser.add_argument("--dataset", type=str, default="cifar10", choices=["cifar10", "tiny_imagenet"])
+    parser.add_argument(
+        "--arch",
+        type=str,
+        default="auto",
+        choices=["auto", "lenet", "resnet20_gn", "resnet18_gn", "resnet18"],
+    )
     parser.add_argument("--seeds-per-partition", type=int, default=20)
     parser.add_argument("--num-clients", type=int, default=10)
     parser.add_argument("--max-rounds", type=int, default=20)
@@ -385,12 +559,14 @@ def main() -> None:
     parser.add_argument("--batch-size", type=int, default=64)
     parser.add_argument("--lr", type=float, default=0.01)
     parser.add_argument("--patience", type=int, default=5)
-    parser.add_argument("--base-seed", type=int, default=2026)
+    parser.add_argument("--loss-patience", type=int, default=3)
+    parser.add_argument("--base-seed", type=int, default=None)
     parser.add_argument("--out", type=str, default="results/kb_cifar10_220.jsonl")
     args = parser.parse_args()
 
     build_knowledge_base(
         dataset_name=args.dataset,
+        arch=args.arch,
         seeds_per_partition=args.seeds_per_partition,
         num_clients=args.num_clients,
         max_rounds=args.max_rounds,
@@ -398,6 +574,7 @@ def main() -> None:
         batch_size=args.batch_size,
         lr=args.lr,
         patience=args.patience,
+        loss_patience=args.loss_patience,
         base_rng_seed=args.base_seed,
         output_path=args.out,
     )

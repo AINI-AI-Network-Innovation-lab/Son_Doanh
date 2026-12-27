@@ -1,4 +1,4 @@
-"""Dataset loading and client split builders for CIFAR-10, MNIST, and CIFAR-100."""
+"""Dataset loading and client split builders for CIFAR-10 and Tiny-ImageNet."""
 
 from __future__ import annotations
 
@@ -13,8 +13,12 @@ _HF_DATASET_CACHE: dict[tuple[str, str], object] = {}
 DATASET_HF_MAP: dict[str, tuple[str, str, str, int]] = {
     # dataset_name -> (hf_repo, image_col, label_col, num_classes)
     "cifar10": ("uoft-cs/cifar10", "img", "label", 10),
-    "mnist": ("ylecun/mnist", "image", "label", 10),
-    "cifar100": ("uoft-cs/cifar100", "img", "fine_label", 100),
+    "tiny_imagenet": ("zh-plus/tiny-imagenet", "image", "label", 200),
+}
+
+DATASET_EVAL_SPLIT_MAP: dict[str, str] = {
+    "cifar10": "test",
+    "tiny_imagenet": "valid",
 }
 
 
@@ -28,17 +32,19 @@ def resolve_device(device: torch.device | str | None) -> torch.device:
 
 
 def load_hf_dataset_split(dataset_name: str = "cifar10", split: str = "train"):
-    """Load and cache a HuggingFace dataset split for `cifar10`, `mnist`, or `cifar100`."""
-    key = (dataset_name.strip().lower(), split)
+    """Load and cache a HuggingFace dataset split for `cifar10` or `tiny_imagenet`."""
+    ds_key = dataset_name.strip().lower()
+    resolved_split = DATASET_EVAL_SPLIT_MAP.get(ds_key, split) if split == "test" else split
+    key = (ds_key, resolved_split)
     if key not in _HF_DATASET_CACHE:
         from datasets import load_dataset
 
-        if key[0] not in DATASET_HF_MAP:
+        if ds_key not in DATASET_HF_MAP:
             raise ValueError(
                 f"Unsupported dataset '{dataset_name}'. Supported: {sorted(DATASET_HF_MAP.keys())}"
             )
-        hf_repo, _, _, _ = DATASET_HF_MAP[key[0]]
-        _HF_DATASET_CACHE[key] = load_dataset(hf_repo, split=split)
+        hf_repo, _, _, _ = DATASET_HF_MAP[ds_key]
+        _HF_DATASET_CACHE[key] = load_dataset(hf_repo, split=resolved_split)
     return _HF_DATASET_CACHE[key]
 
 
@@ -90,9 +96,10 @@ def build_client_train_splits(
 
         def _extract_tensor_pair(indices: list[int]) -> tuple[torch.Tensor, np.ndarray]:
             if not indices:
-                return torch.empty((0, 3, 32, 32), dtype=torch.float32), np.empty((0,), dtype=np.int64)
+                img_sz = 64 if ds_key == "tiny_imagenet" else 32
+                return torch.empty((0, 3, img_sz, img_sz), dtype=torch.float32), np.empty((0,), dtype=np.int64)
             subset = hf_train.select(indices)
-            raw_imgs = torch.stack([to_tensor(item[img_col]) for item in subset], dim=0)
+            raw_imgs = torch.stack([to_tensor(item[img_col].convert("RGB")) for item in subset], dim=0)
             raw_lbls = torch.tensor(list(subset[lbl_col]), dtype=torch.long)
             t_gen = torch.Generator().manual_seed(int(seed) * 100 + cid)
             batch = tf_obj(

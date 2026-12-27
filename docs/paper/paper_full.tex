@@ -1,0 +1,348 @@
+\documentclass[journal]{IEEEtran}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T5]{fontenc}
+
+\usepackage{amsmath, amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{enumitem}
+\usepackage{cite}
+\usepackage[hidelinks]{hyperref}
+
+\begin{document}
+
+\title{Drift-Resilient Dynamic Aggregator Selection in Federated Learning}
+
+\author{Author~Name}
+
+\maketitle
+
+\begin{abstract}
+Client data in deployed Federated Learning (FL) is heterogeneous (Non-IID) and shifts across communication rounds. Server-side aggregation algorithms are usually built for one form of heterogeneity, so holding a single strategy fixed often causes steep accuracy drops when the underlying Non-IID regime changes. Switching aggregators dynamically can avoid these drops, yet simple drift triggers fail in two opposite ways: they miss genuine model shocks when one Non-IID regime gives way to another (false negatives), and they make unnecessary LLM calls when data shifts toward easier, near-IID rounds (false positives). We present a dynamic FL aggregator selection framework that operates without raw data sharing or server proxy datasets. Clients first extract 16 compact pre-aggregation signals, including a pre-update loss from a single forward pass of the broadcast global model before local SGD. A Risk-Aware Asymmetric Drift Gate then pairs feature-drift distance with a hybrid loss-shock rule to decide whether to query an LLM selector, fall back directly to \texttt{FedAvg} on near-IID rounds at zero API cost, or hold the current strategy. When the gate opens, Standard RAG retrieves the $k_{\text{ret}}$ closest historical runs and an out-of-distribution flag from an offline knowledge base to guide metadata-blind LLM selection across 12 candidate aggregators, followed by a damped server update during shock rounds. On CIFAR-10 and Tiny-ImageNet across four dynamic drift scenarios, the framework raises the worst-case accuracy floor by up to \textbf{[+X.X\%]} and cuts $\text{WorstDrop}_{20\%}$ by \textbf{[Y.Y\%]} over strong static baselines while keeping LLM calls to \textbf{[Z\%]} of rounds.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Federated Learning, Non-IID Distribution Shift, Dynamic Aggregator Selection, Retrieval-Augmented Generation, Large Language Models, Privacy-Preserving Diagnostics.
+\end{IEEEkeywords}
+
+\section{Introduction}
+\IEEEPARstart{F}{ederated} Learning (FL) trains a shared global model across decentralized clients while keeping raw data on device. In practice, local data distributions vary across clients and change from one communication round to the next. Hospital networks see disease prevalence shift across seasons; roadside cameras and autonomous vehicles encounter changing traffic and weather over the course of a day; mobile deployments regularly absorb new users with only a few labeled samples. Most server-side aggregation methods still assume a fixed heterogeneity regime throughout training, which breaks down as soon as client distributions change mid-run.
+
+Existing adaptive aggregators target distinct forms of heterogeneity across six mechanism groups (G1--G6): label-distribution weighting, loss-based weighting, pre-update gradient norms, update-gradient alignment, parameter-cloud geometry, and last-layer geometry. Because each group relies on a specific assumption, no single static strategy performs well everywhere. Label-distribution methods (G1: \texttt{FedDisco}, \texttt{FedImp}, \texttt{FedLA}) handle label skew well but lose ground under quantity or feature skew, whereas gradient-alignment and parameter-cloud methods (G4--G6: \texttt{FedAWA}, \texttt{FedMGDA+}, \texttt{ShapFed-WA}) can degrade sharply under extreme pathological splits. Holding one aggregator fixed across regime shifts therefore exposes the global model to steep accuracy drops and lowers its worst-case floor.
+
+Selecting the aggregator per round avoids committing to a single weak choice, but naive implementations hit two bottlenecks. Querying an LLM on every round (\textit{Always-LLM}) incurs high API cost and latency, and frequent switching disrupts stateful aggregators that rely on running momentum or exponential moving averages. Conversely, gating LLM calls with a symmetric distance threshold on data statistics ($d_t > \tau$) produces opposite errors: it misses shocks when one severe Non-IID regime shifts to another with similar aggregate statistics, and it fires false alarms when rounds become easier and close to IID, where plain \texttt{FedAvg} already suffices.
+
+To resolve this tradeoff, we move from data-only drift detection to risk-aware, retrieval-guided dynamic selection. Our work makes three contributions:
+\begin{itemize}[leftmargin=*]
+    \item We characterize the two failure modes of data-only drift gates in dynamic FL and show how a single pre-SGD forward-pass signal (\texttt{pre\_update\_loss}) exposes inter-Non-IID shocks that aggregate data statistics miss.
+    \item We design a privacy-preserving server framework combining an asymmetric risk-aware drift gate, zero-cost \texttt{FedAvg} fallback in near-IID rounds, metadata-blind Standard RAG + LLM selection over 12 candidate aggregators (G1--G6), and damped server updates to stabilize shock transitions.
+    \item We evaluate the framework on CIFAR-10 and Tiny-ImageNet across four dynamic drift scenarios (S1--S4), targeting higher worst-case accuracy floors and lower $\text{WorstDrop}_{20\%}$ under tight LLM call budgets.
+\end{itemize}
+
+\section{Related Work}
+\subsection{Client-Side Non-IID Federated Learning}
+A large body of work mitigates statistical heterogeneity by modifying local client training relative to \texttt{FedAvg}. \texttt{FedProx} adds a proximal penalty that keeps local parameters close to the broadcast global model, \texttt{SCAFFOLD} maintains client and server control variates to correct local gradient drift, and \texttt{MOON} introduces a model-contrastive loss between local and global representations. These methods improve convergence under fixed heterogeneity, but they require extra local computation, memory, or persistent client state across rounds. Our work operates strictly at the server aggregation layer and is orthogonal to client-side regularizers.
+
+\subsection{Server-Side Adaptive Aggregation}
+Server-side methods leave local SGD unchanged and adjust aggregation weights or update directions using client statistics and model updates. Existing strategies span six mechanism groups (G1--G6). Label-distribution methods (G1) reweight clients from local class statistics, including label discrepancy (\texttt{FedDisco}), Shannon label entropy (\texttt{FedImp}), and per-class label share (\texttt{FedLA}). Loss-based methods (G2) rely on generalization-bound disagreement (\texttt{FedGBE}) or skewed local training losses (\texttt{FedA2W}). Pre-update gradient methods (G3), such as \texttt{FedAAW}, track cumulative pre-SGD gradient norms. Gradient-alignment methods (G4) solve multi-objective or cosine-regularized weighting problems over client displacements, as in \texttt{FedAWARE}, \texttt{FedAWA}, and \texttt{FedMGDA+}. Parameter-cloud methods (G5) weight or filter clients by $\ell_1$ or $\ell_2$ parameter divergence (\texttt{RegSimAgg}, \texttt{FedCW}), while last-layer geometry methods (G6) such as \texttt{ShapFed-WA} score per-class classifier rows via cosine similarity. Each group is built around a specific heterogeneity assumption; when the client distribution shifts to a different regime mid-training, keeping any single aggregator fixed can cause sharp accuracy drops.
+
+\subsection{Dynamic FL under Distribution Shift and RAG-Assisted Selection}
+When client distributions evolve over time, FL encounters concept drift and abrupt regime shifts. Prior work addresses time-varying distributions through dynamic client clustering, drift-triggered retraining, or adaptive server step sizes, but typically keeps a single aggregation rule fixed or relies on a server-side proxy dataset to score candidate updates. Separately, large language models paired with retrieval-augmented generation (RAG) have been used for algorithm selection, AutoML configuration, and hyperparameter tuning by grounding decisions in historical performance logs. Directly querying an LLM at every FL round is expensive and destabilizes stateful aggregators, while gating calls solely on data-distribution distances confuses benign shifts toward IID with harmful shifts between Non-IID regimes. Unlike proxy-dependent or always-on selectors, our framework operates strictly at the server from compact pre-aggregation signals and historical retrieval logs.
+
+\section{Preliminaries and Problem Formulation}
+\subsection{Dynamic Non-IID Federated Learning Formulation}
+Consider a synchronous FL system with $K$ clients and a central server training a global model $w_t \in \mathbb{R}^d$ over $T$ communication rounds. At round $t \in \{1, \dots, T\}$, the client datasets are partitioned as $\mathcal{D}^{(t)} = \{D_1^{(t)}, \dots, D_K^{(t)}\}$ under a latent distribution state $s_t$ governed by a dynamic shift policy (e.g., a changing partitioner or \texttt{data\_seed}). Let
+\begin{equation}
+    \mathcal{T}_{\text{drift}} = \{t \in \{2, \dots, T\} : s_t \neq s_{t-1}\}
+\end{equation}
+denote the set of rounds where the underlying client distribution changes. The server has access to a finite pool of $M$ candidate server-side aggregation algorithms $\mathcal{A} = \{a_1, \dots, a_M\}$ ($M = 12$ spanning G1--G6) and plain \texttt{FedAvg}; we denote the full reference pool by $\mathcal{A}^{+} = \mathcal{A} \cup \{\texttt{FedAvg}\}$.
+
+Before local SGD in round $t$, each client $k \in \{1, \dots, K\}$ computes a compact vector of 16 privacy-preserving diagnostic signals from its local split $D_k^{(t)}$ and the broadcast global model $w_{t-1}$. Aggregating across clients produces a $16 \times 4 = 64$-dimensional server summary $\mathbf{Z}_t = (\mathbf{Z}_t^{\text{data}}, \mathbf{Z}_t^{\text{model}}) \in \mathcal{Z}$, where $\mathbf{Z}_t^{\text{data}}$ summarizes 15 local data-distribution signals and $\mathbf{Z}_t^{\text{model}}$ summarizes Signal~\#16 (\texttt{pre\_update\_loss}). A dynamic selection policy $\pi$ maps $(\mathbf{Z}_t, \mathcal{H}_{t-1})$---where $\mathcal{H}_{t-1}$ is the server's history of anchor embeddings, prior pre-update losses, and cooldown state---to a gating indicator $g_t \in \{0, 1\}$ and an aggregator choice $a_t$:
+\begin{equation}
+    a_t =
+    \begin{cases}
+        \pi_{\text{LLM}}(\mathbf{Z}_t, \mathcal{H}_{t-1}) \in \mathcal{A}, & g_t = 1 \text{ (shock / drift)}, \\
+        \texttt{FedAvg}, & g_t = 0,\; \text{iid}_t = 1 \text{ (near-IID)}, \\
+        a_{t-1}, & g_t = 0 \text{ otherwise (hold)}.
+    \end{cases}
+    \label{eq:policy_rule}
+\end{equation}
+
+\subsubsection*{Practical Constraints}
+A deployable server policy $\pi$ must satisfy four constraints:
+\begin{enumerate}[leftmargin=*]
+    \item \textbf{Unknown shift dynamics:} The server observes neither the shift times $\mathcal{T}_{\text{drift}}$ nor the identity of the active Non-IID regime $s_t$.
+    \item \textbf{Privacy and zero proxy data:} Selection relies strictly on the summary $\mathbf{Z}_t$; raw images, sample-level labels, and server-side proxy datasets are unavailable.
+    \item \textbf{Lightweight signal overhead:} Evaluating $\mathbf{Z}_t^{\text{model}}$ costs at most a single inference-only forward pass of $w_{t-1}$ per client, with no extra communication round and no parallel trial runs of multiple aggregators.
+    \item \textbf{API budget and latency:} The LLM call rate and per-round decision latency are bounded by
+    \begin{equation}
+        \frac{1}{T}\sum_{t=1}^{T} g_t \le B_{\text{call}}, \qquad \text{Latency}(\mathbf{Z}_t, \pi) \le L_{\max}.
+    \end{equation}
+\end{enumerate}
+
+\subsubsection*{Design Objective and Worst-Case Safety Floor}
+Let $\text{Acc}(\pi, t)$ be the global test accuracy of policy $\pi$ at round $t$, and let $\text{Acc}(a, t)$ be the accuracy of holding static aggregator $a \in \mathcal{A}^{+}$ fixed from round $1$ to $T$. Define the per-round disadvantage relative to the best static aggregator at round $t$ as
+\begin{equation}
+    \Delta_t(\pi) = \max\!\left(0,\; \max_{a \in \mathcal{A}^{+}} \text{Acc}(a, t) - \text{Acc}(\pi, t)\right),
+\end{equation}
+and let $\text{WorstDrop}_{\alpha}(\pi)$ denote the mean of the $\alpha\%$ largest values of $\{\Delta_t(\pi)\}_{t=1}^{T}$ (with $\alpha = 20\%$, i.e., the 4 worst rounds out of 20). Under unknown shift dynamics, our policy $\pi$ targets the following multi-criteria design objective:
+\begin{multline}
+    \min_{\pi} \;\; -\frac{1}{T}\sum_{t=1}^{T} \text{Acc}(\pi, t) \;+\; \lambda_1\,\text{WorstDrop}_{\alpha}(\pi) \\
+    +\; \lambda_2\,\frac{1}{T-1}\sum_{t=2}^{T} \mathbb{I}(a_t \neq a_{t-1}),
+    \label{eq:objective}
+\end{multline}
+subject to the \textit{Worst-Case Safety Floor} criterion across drift rounds:
+\begin{equation}
+    \min_{t \in \mathcal{T}_{\text{drift}}} \text{Acc}(\pi, t) \;\ge\; \max_{a \in \mathcal{A}^{+}} \min_{t \in \mathcal{T}_{\text{drift}}} \text{Acc}(a, t) - \epsilon,
+    \label{eq:safety_floor}
+\end{equation}
+for a small tolerance $\epsilon \ge 0$. The three terms in Eq.~\eqref{eq:objective} jointly favor high mean accuracy, suppress deep tail drops during regime transitions, and discourage unnecessary switching that resets stateful aggregators.
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=0.80\textwidth]{figures/empirical_motivation}
+    \caption{Diagnostic 12-round regime transition on CIFAR-10 ($K=10$, ResNet-18-GN). \textbf{Top:} Data-only drift $d_t$ misses the inter-Non-IID shift in Phase~3 (False Negative, $d_{7..9} = 0.13 \le \tau$) and fires a false alarm on the return to \texttt{approx-IID} at Round~10 (False Positive, $d_{10} = 1.11 > \tau$). \textbf{Bottom:} Signal~\#16 (\texttt{pre\_update\_loss}) catches the Round~8 shock ($\Delta \bar{L}_8 = +0.53 > \tau_L$) and skips the LLM call at Round~10 ($\Delta \bar{L}_{10} = -0.32 \le 0$).}
+    \label{fig:empirical_motivation}
+\end{figure*}
+
+\subsection{Empirical Motivation: Failure Modes of Data-Only Drift Gates}
+To motivate the move from data-only drift triggers to risk-aware gating, we run a controlled 12-round diagnostic experiment on CIFAR-10 ($K=10$ clients, warm-started ResNet-18-GN, \texttt{lr} $= 0.01$) following a four-phase transition trajectory (S4): \texttt{approx-IID} (Rounds 1--3, \texttt{balanced\_iid}) $\rightarrow$ \texttt{Non-IID A} (Rounds 4--6, \texttt{majority\_skew} seed 101) $\rightarrow$ \texttt{Non-IID B} (Rounds 7--9, \texttt{majority\_skew} seed 505 with shifted dominant classes) $\rightarrow$ \texttt{approx-IID} (Rounds 10--12). Fig.~\ref{fig:empirical_motivation} compares a symmetric data-only gate ($d_t > \tau = 0.75$ on the 15 data signals) against our Risk-Aware Asymmetric Drift Gate using Signal~\#16 (\texttt{pre\_update\_loss}).
+
+The diagnostic trace confirms two opposite blind spots:
+\begin{itemize}[leftmargin=*]
+    \item \textbf{Inter-Non-IID False Negative (Phase~3, Rounds 7--9):} Because privacy-preserving label statistics are class-permutation-invariant, shifting from \texttt{Non-IID A} to \texttt{Non-IID B} changes the dominant classes per client while leaving aggregate data statistics nearly unchanged ($d_{7..9} = 0.129 \le \tau = 0.75$). The data-only gate stays closed throughout Phase~3. In contrast, once the global model clashes with the shifted client dominance, Signal~\#16 spikes sharply at Round~8 ($\Delta \bar{L}_8 = +0.529 > \tau_L$, $\Delta \sigma_{L,8} = +0.304 > \tau_{L,\text{std}}$, $\Delta L_8^{\max} = +0.694 > \tau_{L,\text{max}}$), triggering the risk-aware gate immediately.
+    \item \textbf{Benign-Shift False Positive (Phase~4, Round~10):} Returning from \texttt{Non-IID B} to \texttt{approx-IID} produces a large scalar distance ($d_{10} = 1.105 > \tau$), causing the data-only gate to spend an API call even though the task just became easier ($\Delta \bar{L}_{10} = -0.317 \le 0$) and plain \texttt{FedAvg} is sufficient. Our asymmetric gate recognizes the near-IID regime ($\bar{S}_{\text{entropy}} = 0.988 \ge 0.85$, $\overline{\text{HD}}_{\text{uniform}} = 0.081 \le 0.20$) and switches directly to \texttt{FedAvg} at zero API cost.
+\end{itemize}
+
+\section{Proposed Methodology}
+Our framework executes a four-stage loop at each communication round $t$: pre-aggregation signal extraction, asymmetric drift gating, retrieval-guided LLM selection, and damped server aggregation on shock rounds.
+
+\subsection{Pre-Aggregation Diagnostic Signals}
+At the start of round $t$, each client $k$ computes 16 bounded scalar signals from its local training split $D_k^{(t)}$ and the broadcast global model $w_{t-1}$, organized into five diagnostic branches (1A--1E):
+\begin{itemize}[leftmargin=*]
+    \item \textbf{Branch 1A -- Quantity \& Duplication (2 signals, unlabeled):} effective deduplicated sample scale $\texttt{log\_n\_eff} = \ln(1 + n_{\text{eff},k}) / \ln(5001)$ via 64-bit $8\times 8$ perceptual hashing, and duplicate ratio $\texttt{r\_dup} = 1 - n_{\text{eff},k}/n_k$.
+    \item \textbf{Branch 1B -- Class-Permutation-Invariant Label Shape \& Peer Sketch (5 signals):} normalized Shannon entropy $\texttt{S\_entropy} \in [0,1]$, Hellinger distance to uniform $\texttt{HD\_uniform} \in [0,1]$, missing-class fraction $\texttt{m\_missing\_tau5} = \frac{1}{C}\sum_c \mathbb{I}[n_{k,c} < 5]$, capped log imbalance ratio $\texttt{log\_IR\_capped}$ restricted to classes with $n_{k,c} \ge 5$, and cross-client label alignment $\texttt{label\_peer\_align} = \frac{1}{K-1}\sum_{j \neq k} \cos(\tilde{q}_k, \tilde{q}_j)$, computed at the server from client-uploaded masked sketches $\tilde{q}_k = Q(q_k - u)$, where $Q \in O(C)$ is a client-shared Haar orthogonal matrix that conceals class identities.
+    \item \textbf{Branch 1C -- Unlabeled Feature \& Domain Geometry (7 signals):} pixel luminance mean $\texttt{mu\_luminance}$, contrast $\texttt{sigma\_contrast}$, saturation fraction $\texttt{r\_clip\_sat}$, high-frequency gradient ratio $\texttt{r\_hf\_noise}$, edge orientation anisotropy $\texttt{edge\_anisotropy}$, normalized 20-D Vendi score $\texttt{vendi\_diversity}$, and cross-client feature MMD $\texttt{feat\_mmd\_peer} = \frac{1}{K-1}\sum_{j \neq k} \|\psi_k - \psi_j\|_2$, computed at the server from client-uploaded 32-D unit-norm Random Fourier Feature (DP-RFF) embeddings $\psi_k$.
+    \item \textbf{Branch 1D -- Label-Feature Consistency (1 signal):} local $k$-NN label disagreement rate $\texttt{r\_knn\_disagree}$ ($k=5$) in the 20-D spatial-color-gradient descriptor space, exposing label-flipping noise without revealing class names.
+    \item \textbf{Branch 1E -- Model-Aware Pre-SGD Shock (Signal~\#16):} normalized cross-entropy loss of the broadcast global model $w_{t-1}$ evaluated on $D_k^{(t)}$ in a single \texttt{no\_grad} forward pass prior to local SGD:
+    \begin{equation}
+        L_k^{(t)} = \min\!\left(\frac{1}{\ln C}\,\mathbb{E}_{(x,y)\in D_k^{(t)}}\bigl[\text{CE}(w_{t-1}(x), y)\bigr],\; 2.0\right).
+        \label{eq:pre_loss}
+    \end{equation}
+\end{itemize}
+Uploading the $16 \times K$ scalar matrix allows the server to compute four cross-client statistics $\{\text{mean}, \text{std}, \text{min}, \text{max}\}$ per signal, forming a fixed-size $64$-D summary $\mathbf{Z}_t$ independent of $K$.
+
+\subsection{Risk-Aware Asymmetric Drift Gate}
+To avoid both missed inter-Non-IID shocks and redundant API calls on easy rounds, the server tracks two quantities at round $t$: (i) the encoded feature-drift distance $d_t = \text{dist}(\mathbf{v}_{\text{anchor}}, \mathbf{v}_t)$ between the current embedding $\mathbf{v}_t = \phi(\mathbf{Z}_t)$ and the last anchor embedding $\mathbf{v}_{\text{anchor}}$ (with $d_1 = 0$), and (ii) the round-over-round shifts in the cross-client statistics of Signal~\#16:
+\begin{align}
+    \Delta \bar{L}_t &= \bar{L}_t - \bar{L}_{t-1}, &
+    \Delta \sigma_{L,t} &= \sigma_{L,t} - \sigma_{L,t-1}, \nonumber \\
+    \Delta L_t^{\max} &= L_t^{\max} - L_{t-1}^{\max}.
+\end{align}
+
+\subsubsection*{Hybrid Loss-Shock Rule}
+We define the binary loss-shock flag as
+\begin{multline}
+    \text{shock}_t \;\equiv\; \bigl(\Delta \bar{L}_t > \tau_L\bigr) \\
+    \lor\; \bigl(\Delta \sigma_{L,t} > \tau_{L,\text{std}} \;\land\; \Delta L_t^{\max} > \tau_{L,\text{max}}\bigr).
+    \label{eq:hybrid_shock}
+\end{multline}
+A pure conjunction (AND across all three terms) would miss both uniform network-wide shocks (where $\Delta \bar{L}_t$ spikes while $\Delta \sigma_{L,t}$ stays small) and localized shocks affecting 2--3 clients (where $\Delta \sigma_{L,t}$ and $\Delta L_t^{\max}$ surge while the global mean shifts modestly). Conversely, a pure disjunction (OR across all three) would fire false alarms whenever a single noisy client nudges $L_t^{\max}$. Eq.~\eqref{eq:hybrid_shock} captures network-wide shocks via the first clause and localized multi-client shocks via the paired second clause.
+
+\subsubsection*{Asymmetric Gating, Zero-Cost Fallback, and Cooldown}
+We identify easy near-IID rounds via the label-balance predicate
+\begin{equation}
+    \text{iid}_t \;\equiv\; \bigl(\bar{S}_{\text{entropy},t} \ge 0.85\bigr) \;\land\; \bigl(\overline{\text{HD}}_{\text{uniform},t} \le 0.20\bigr).
+\end{equation}
+Let $\text{cd}$ count consecutive \texttt{hold} rounds since the last switch, with minimum cooldown $C_{\text{cd}}$ (default $C_{\text{cd}}=1$) to prevent thrashing stateful aggregators. For $t > 1$ and $\text{cd} \ge C_{\text{cd}}$, the gate evaluates conditions in strict priority order:
+\begin{enumerate}[leftmargin=*]
+    \item \textbf{Confirm shock first:} If $\text{shock}_t$ holds, open the LLM selector ($g_t = 1$). Checking $\text{shock}_t$ before $\text{iid}_t$ prevents label-flipping traps whose label histogram looks uniform while pre-update loss surges.
+    \item \textbf{Zero-cost IID fallback:} Else if $d_t > \tau$ and $\text{iid}_t$ holds, switch directly to \texttt{FedAvg} at zero API cost ($g_t = 0$) and refresh $\mathbf{v}_{\text{anchor}} \leftarrow \mathbf{v}_t$.
+    \item \textbf{Directional data drift:} Else if $d_t > \tau$ and $\Delta \bar{L}_t > 0$, open the LLM selector ($g_t = 1$).
+    \item \textbf{Hold:} Otherwise, keep $a_t = a_{t-1}$ and increment $\text{cd}$.
+\end{enumerate}
+
+\subsection{Offline Knowledge Base and Metadata-Blind RAG-LLM Selection}
+When the gate opens ($g_t = 1$), the LLM selector needs empirical evidence linking the observed signal profile $\mathbf{Z}_t$ to aggregator performance. We build an offline knowledge base $\mathcal{K}$ per dataset across all 11 partitioners and $S = 20$ distinct random \texttt{data\_seed}s (220 scenarios per dataset), as detailed in \textbf{Algorithm~\ref{alg:offline_kb}}. For each scenario, all 12 candidate aggregators in $\mathcal{A}$ start from the same initialization $w_0$ and run under identical local SGD settings until convergence or early stopping on $\mathcal{D}_{\text{test}}$, recording $(\mathbf{X}_0, \mathbf{Z}_0, \{\text{acc}_a, \text{loss}_a\}_{a \in \mathcal{A}}, a^*, \text{top3})$.
+
+\begin{algorithm*}[t]
+\caption{Offline RAG Knowledge Base Construction}
+\label{alg:offline_kb}
+\begin{algorithmic}[1]
+\Require Dataset $\mathcal{D}$, partitioners $\mathcal{P}$ ($|\mathcal{P}|=11$), candidates $\mathcal{A}$ ($|\mathcal{A}|=12$), seeds $S=20$, clients $K=10$, max rounds $T_{\max}$, patiences $(P_{\text{acc}}, P_{\text{loss}})$.
+\Ensure Knowledge base $\mathcal{K}$ (JSONL).
+\State Initialize $\mathcal{K} \leftarrow \emptyset$ and load standard evaluation split $\mathcal{D}_{\text{test}}$.
+\For{each partitioner $p \in \mathcal{P}$ \textbf{and} each distinct random seed $s \in \{s_1, \dots, s_S\}$}
+    \State Partition $\mathcal{D}_{\text{train}}$ into $\{D_k^{\text{tr}}, D_k^{\text{val}}\}_{k=1}^{K}$ via $(p, s)$ and initialize shared $w_0$ (ResNet-18-GN).
+    \State Extract 16 pre-aggregation signals $(\mathbf{X}_0, \mathbf{Z}_0)$ on $(\{D_k^{\text{tr}}\}_{k=1}^{K}, w_0)$.
+    \For{each candidate aggregator $a \in \mathcal{A}$}
+        \State Instantiate fresh $\text{Strat}_a$ (paper defaults) and run FL from $w_0$ for at most $T_{\max}$ rounds.
+        \State Stop early on $\mathcal{D}_{\text{test}}$ if accuracy plateaus for $P_{\text{acc}}$ rounds or loss rises for $P_{\text{loss}}$ rounds; record $(\text{acc}_a, \text{loss}_a)$.
+    \EndFor
+    \State Rank $\mathcal{A}$ by descending $\{\text{acc}_a\}$ to obtain $a^*$ and $\text{top3}$; append $(\mathbf{X}_0, \mathbf{Z}_0, \{\text{acc}_a, \text{loss}_a\}, a^*, \text{top3})$ to $\mathcal{K}$.
+\EndFor
+\State \Return $\mathcal{K}$
+\end{algorithmic}
+\end{algorithm*}
+
+\subsubsection*{Retriever Instantiations and OOD Calibration}
+Given an online summary $\mathbf{Z}_t$, an encoder $\phi(\cdot)$ maps both $\mathbf{Z}_t$ and every historical record in $\mathcal{K}$ into a shared metric space to retrieve the $k_{\text{ret}}$ nearest scenarios $\mathcal{E}_t$ ($k_{\text{ret}} = 10$). Because the optimal representation for tabular signal profiles is an empirical question, our framework implements two Standard RAG instantiations under a unified cosine-distance interface alongside a Euclidean baseline:
+\begin{itemize}[leftmargin=*]
+    \item \textbf{Numerical Cosine RAG (\texttt{rag\_cosine}):} applies clamped Z-score standardization (fitted strictly on $\mathcal{K}$, with floor $0.01$ and clip $\pm 5.0$) and $\ell_2$-normalization to the 64-D vector $\mathbf{Z}_t$, then ranks by cosine distance $1 - \cos(\mathbf{v}_t, \mathbf{v}_j)$ to emphasize regime direction over magnitude outliers.
+    \item \textbf{Text-Embedding RAG (\texttt{rag\_text}):} serializes $\mathbf{Z}_t$ into a compact structured text string (\texttt{signal: mean=..., std=..., min=..., max=...}) and encodes it with a dense sentence transformer (\texttt{all-MiniLM-L6-v2}) followed by $\ell_2$-normalization and cosine distance.
+    \item \textbf{Ordinary Euclidean Baseline (\texttt{euclidean}):} computes $\ell_2$ distance directly on the Z-score standardized 64-D vectors.
+\end{itemize}
+Both RAG variants calibrate an intra-regime out-of-distribution threshold $\tau_{p99}$ as the 99th percentile of pairwise distances among same-partitioner runs in $\mathcal{K}$. At query time, if the median distance of the $k_{\text{ret}}$ retrieved exemplars exceeds $1.15\,\tau_{p99}$, the retriever flags $\text{ood\_status} = \texttt{out\_of\_distribution}$; otherwise $\texttt{in\_distribution}$. The final default retriever between \texttt{rag\_cosine} and \texttt{rag\_text} is determined empirically in the RQ2 ablation study.
+
+\subsubsection*{Metadata-Blind (Zero-Leakage) Prompting}
+To prevent benchmark metadata leakage, the prompt builder strips all partitioner names, transform names, seeds, and test-set identifiers from both $\mathbf{Z}_t$ and $\mathcal{E}_t$. The structured JSON prompt contains only (i) neutral mathematical descriptions of the 16 signals, (ii) the current round's 64-D summary $\mathbf{Z}_t$, (iii) the $k_{\text{ret}}$ retrieved signal profiles paired with their empirical aggregator rankings, and (iv) $\text{ood\_status}$ with retrieval distances. The LLM selector $\pi_{\text{LLM}}$ runs at temperature $0$ with constrained tool-choice JSON output returning a valid $a_t \in \mathcal{A}$.
+
+\subsection{Shock Damping, State Reset, and Complete Online Algorithm}
+Whenever the selector chooses a new aggregator $a_t$, the server instantiates a fresh strategy object ($\text{Strat} \leftarrow \text{InstantiateStrategy}(a_t)$) so stale running moments or parameter histories from the previous regime do not corrupt the new strategy. In addition, on confirmed loss-shock rounds ($\text{shock}_t = 1$), the server applies a damped update to the aggregated model $w_t^{\text{agg}}$:
+\begin{equation}
+    w_t = w_{t-1} + \eta\,\bigl(w_t^{\text{agg}} - w_{t-1}\bigr) = (1 - \eta) w_{t-1} + \eta w_t^{\text{agg}},
+    \label{eq:shock_damping}
+\end{equation}
+with $\eta \in (0, 1]$ (default $\eta = 0.5$).
+
+Viewed as a damped server step rather than blending with an obsolete model, Eq.~\eqref{eq:shock_damping} serves two specific roles under Non-IID partition shifts. First, because the global classification task on $\mathcal{D}_{\text{test}}$ does not change when client partitions shift, $w_{t-1}$ retains valid global feature representations; when a sudden shift spikes \texttt{pre\_update\_loss}, local SGD gradients become high-variance and pull clients in opposing directions, so scaling the server displacement $\Delta w_t = w_t^{\text{agg}} - w_{t-1}$ by $\eta = 0.5$ absorbs client-drift overshoot and protects the worst-case accuracy floor. Second, damping cushions the first round of a newly instantiated stateful aggregator before its internal momentum or EMA statistics warm up. Under genuine concept drift where $P(y \mid x)$ itself changes, damping introduces a trade-off of roughly one round of adaptation lag; we isolate its exact contribution in the RQ2 ablation study. \textbf{Algorithm~\ref{alg:online_fl}} summarizes the complete online training loop.
+
+\begin{algorithm*}[t]
+\caption{Online Drift-Resilient Dynamic FL Aggregator Selection}
+\label{alg:online_fl}
+\begin{algorithmic}[1]
+\Require Knowledge base $\mathcal{K}$, retriever $\phi$, LLM selector $\pi_{\text{LLM}}$, thresholds $(\tau, \tau_L, \tau_{L,\text{std}}, \tau_{L,\text{max}})$, damping $\eta$, cooldown $C_{\text{cd}}$, rounds $T$.
+\Ensure Global model $w_T$.
+\State Fit retriever $\phi$ and OOD threshold $\tau_{p99}$ strictly on $\mathcal{K}$; initialize $w_0$, $\mathbf{v}_{\text{anchor}} \leftarrow \text{None}$, $\text{Strat} \leftarrow \text{None}$, $\text{cd} \leftarrow 0$.
+\For{$t = 1$ to $T$}
+    \State Broadcast $w_{t-1}$; extract 16 pre-aggregation signals $(\mathbf{X}_t, \mathbf{Z}_t)$ (incl.\ \texttt{pre\_update\_loss}) across $K$ clients.
+    \State Encode $\mathbf{v}_t \leftarrow \phi(\mathbf{Z}_t)$; compute drift $d_t \leftarrow \text{dist}(\mathbf{v}_{\text{anchor}}, \mathbf{v}_t)$ (with $d_1 = 0$) and loss deltas $(\Delta\bar{L}_t, \Delta\sigma_{L,t}, \Delta L_t^{\max})$.
+    \State Evaluate hybrid shock flag $\text{shock}_t \leftarrow (\Delta\bar{L}_t > \tau_L) \lor (\Delta\sigma_{L,t} > \tau_{L,\text{std}} \land \Delta L_t^{\max} > \tau_{L,\text{max}})$ and $\text{iid}_t$.
+    \If{$t = 1$ \textbf{or} ($\text{cd} \ge C_{\text{cd}} \land \text{shock}_t$)}
+        \State Retrieve $k_{\text{ret}}$ exemplars $\mathcal{E}_t$ and $\text{ood\_status}$ from $\mathcal{K}$ via $\phi(\mathbf{Z}_t)$.
+        \State Query $a_t \leftarrow \pi_{\text{LLM}}(\text{MetadataBlindPrompt}(\mathbf{Z}_t, \mathcal{E}_t, \text{ood\_status}))$.
+        \State $\text{Strat} \leftarrow \text{InstantiateStrategy}(a_t)$; $\mathbf{v}_{\text{anchor}} \leftarrow \mathbf{v}_t$; $\text{cd} \leftarrow 0$.
+    \ElsIf{$\text{cd} \ge C_{\text{cd}} \land d_t > \tau \land \text{iid}_t$}
+        \State $\text{Strat} \leftarrow \texttt{FedAvg}$; $\mathbf{v}_{\text{anchor}} \leftarrow \mathbf{v}_t$; $\text{cd} \leftarrow 0$. \Comment{Zero-cost IID fallback}
+    \ElsIf{$\text{cd} \ge C_{\text{cd}} \land d_t > \tau \land \Delta\bar{L}_t > 0$}
+        \State Retrieve $k_{\text{ret}}$ exemplars $\mathcal{E}_t$ and $\text{ood\_status}$ from $\mathcal{K}$ via $\phi(\mathbf{Z}_t)$.
+        \State Query $a_t \leftarrow \pi_{\text{LLM}}(\text{MetadataBlindPrompt}(\mathbf{Z}_t, \mathcal{E}_t, \text{ood\_status}))$.
+        \State $\text{Strat} \leftarrow \text{InstantiateStrategy}(a_t)$; $\mathbf{v}_{\text{anchor}} \leftarrow \mathbf{v}_t$; $\text{cd} \leftarrow 0$.
+    \Else
+        \State $\text{cd} \leftarrow \text{cd} + 1$. \Comment{Hold previous aggregator}
+    \EndIf
+    \State Run local SGD on $K$ clients from $w_{t-1}$ and aggregate $w_t^{\text{agg}} \leftarrow \text{Strat}.\text{Aggregate}(t, \{w_k^{(t)}, m_k^{(t)}\}_{k=1}^{K})$.
+    \State $w_t \leftarrow w_{t-1} + \eta (w_t^{\text{agg}} - w_{t-1})$ \textbf{if} $\text{shock}_t$ \textbf{else} $w_t^{\text{agg}}$. \Comment{Damped server update}
+\EndFor
+\State \Return $w_T$
+\end{algorithmic}
+\end{algorithm*}
+
+\subsection{Privacy and Complexity Analysis}
+\subsubsection*{Privacy-Preserving Design}
+All 16 per-client signals are constructed with analytically bounded single-sample sensitivity (typically $\Delta_1 \le O(1/n_k)$), making them compatible with local differential privacy noise injection without modifying the downstream server pipeline (our default experiments evaluate the noise-free signals to isolate selection dynamics). Specifically, label-shape metrics (Branch~1B) are invariant to class-index permutations; rare classes with $n_{k,c} < 5$ are censored from imbalance ratios to mitigate singleton presence inference; inter-client label sketches are masked by a client-shared Haar orthogonal rotation $Q$ that leaks zero mutual information about class names to the server; and feature geometry uses 32-D unit-norm DP-RFF embeddings with exact $\ell_2$ sensitivity $2/n_k$. No raw pixels, sample-level labels, or server proxy datasets are shared.
+
+\subsubsection*{Communication and Computation Overhead}
+Per communication round, each client uploads 16 scalar values plus compact sketches ($< 1\,\text{KB}$ in float32), which is negligible compared to broadcasting and uploading ResNet-18-GN weights ($\approx 44\,\text{MB}$, $< 0.003\%$ overhead). Locally, Signal~\#16 requires one inference-only forward pass over $D_k^{(t)}$ (roughly one-third the cost of one local SGD epoch), while Branches 1A--1D operate on lightweight pixel moments and 20-D descriptors. On the server, retrieval over 220 KB records takes $< 1\,\text{ms}$ for \texttt{rag\_cosine} and tens of milliseconds for \texttt{rag\_text}, while the asymmetric gate restricts LLM API latency to shock rounds only.
+
+\section{Experiments}
+\subsection{Experimental Setup}
+
+\subsubsection*{1) Datasets and Model Backbone}
+We evaluate all methods independently on two standard color image classification benchmarks of increasing difficulty (omitting MNIST because it saturates too easily to separate modern adaptive aggregators):
+\begin{itemize}[leftmargin=*]
+    \item \textbf{CIFAR-10:} 50{,}000 training images and 10{,}000 test images across 10 classes at $3\times 32\times 32$ resolution.
+    \item \textbf{Tiny-ImageNet:} 100{,}000 training images and 10{,}000 standard validation images across 200 classes at $3\times 64\times 64$ resolution, testing scalability under high class cardinality and richer visual features.
+\end{itemize}
+Both datasets use the same \textbf{ResNet-18-GN} backbone: a $3\times 3$ stride-1 stem without initial \texttt{MaxPool}, replacing every \texttt{BatchNorm2d} layer with 8-group \texttt{GroupNorm} to prevent running-statistics collapse under severe Non-IID splits, and \texttt{AdaptiveAvgPool2d(1,1)} so the same architecture handles both $32\times 32$ and $64\times 64$ inputs.
+
+\subsubsection*{2) Shared FL Protocol and Hyperparameter Fairness}
+To ensure a fair comparison, all shared FL training hyperparameters are held identical across every method from the same initialization $w_0$ and identical per-round client partitions: $K = 10$ clients with full participation (\texttt{fraction\_train} $= 1.0$), local SGD (\texttt{lr} $= 0.01$, \texttt{momentum} $= 0.9$, \texttt{weight\_decay} $= 5\times 10^{-4}$), \texttt{local\_epochs} $= 1$, \texttt{batch\_size} $= 64$, and $T = 20$ maximum rounds (for both offline KB construction and online evaluation). Early stopping during KB construction monitors global test evaluation and halts if \texttt{global\_test\_acc} improves by less than $\delta_{\text{acc}} = 0.002$ for $P_{\text{acc}} = 5$ rounds or \texttt{global\_test\_loss} increases by more than $\delta_{\text{loss}} = 0.02$ for $P_{\text{loss}} = 3$ consecutive rounds.
+
+System-level parameters and their RQ3 sensitivity ranges are listed in Table~\ref{tab:sys_hparams}. For intrinsic per-algorithm hyperparameters of the 12 candidates in $\mathcal{A}$ (Table~\ref{tab:algo_hparams}), we do not force a shared value across mathematically distinct parameters; instead, we adopt each method's published paper defaults on CIFAR-10 and keep them fixed on Tiny-ImageNet to prevent test-set tuning leakage.
+
+\begin{table*}[t]
+\centering
+\caption{System Hyperparameters for the Drift Gate, RAG Knowledge Base, and LLM Selector, with RQ3 Sensitivity Ranges.}
+\label{tab:sys_hparams}
+\footnotesize
+\begin{tabularx}{\textwidth}{@{}l l c >{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Component} & \textbf{Parameter / Symbol} & \textbf{Default} & \textbf{Sensitivity Range (RQ3) / Notes} \\
+\midrule
+LLM Selector & Model & \texttt{Claude Opus 5.5} & Temperature $0$, structured tool-choice JSON \\
+RAG KB & Knowledge base size & $11 \times 20 = 220$ & 11 partitioners $\times$ 20 random seeds per dataset \\
+RAG Retrieval & $k_{\text{ret}}$ / Retriever & $k_{\text{ret}}=10$, \texttt{rag\_cosine} / \texttt{rag\_text} & Evaluated against \texttt{euclidean} in RQ2 ablation \\
+Drift Gate & Data drift $\tau$ & $0.75$ & $\tau \in \{0.50, 0.75, 1.00\}$ \\
+Drift Gate & Mean loss shock $\tau_L$ & $0.12$ & $\tau_L \in \{0.08, 0.12, 0.18\}$ \\
+Drift Gate & Std loss shock $\tau_{L,\text{std}}$ & $0.15$ & $\tau_{L,\text{std}} \in \{0.10, 0.15, 0.20\}$ \\
+Drift Gate & Max loss shock $\tau_{L,\text{max}}$ & $0.25$ & $\tau_{L,\text{max}} \in \{0.20, 0.25, 0.35\}$ \\
+IID Fallback & Near-IID region & $\bar{S}_{\text{ent}} \ge 0.85,\; \overline{\text{HD}} \le 0.20$ & Direct switch to \texttt{FedAvg} (0 API calls) \\
+Stabilization & \texttt{cooldown} / Damping $\eta$ & $1$ round / $\eta = 0.5$ & Damped update $w_t = w_{t-1} + \eta(w_t^{\text{agg}} - w_{t-1})$ on shock \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\begin{table*}[t]
+\centering
+\caption{Published Default Intrinsic Hyperparameters of the 12 Candidate Aggregators $\mathcal{A}$ (G1--G6).}
+\label{tab:algo_hparams}
+\footnotesize
+\begin{tabularx}{\textwidth}{@{}c l l >{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{ID} & \textbf{Algorithm} & \textbf{Group} & \textbf{Published Default Hyperparameters} \\
+\midrule
+1 & FedDisco & G1 (Label Dist.) & $a = 0.5,\; b = 0.1,\; \text{temperature} = 0.5,\; \mu_{\text{moon}} = 0.0$ \\
+2 & FedImp & G1 (Label Dist.) & $\tau_{\text{imp}} = 0.7$ \\
+3 & FedLA & G1 (Label Dist.) & No tunable hyperparameters (\texttt{num\_classes} $= C$) \\
+4 & FedGBE & G2 (Loss-Based) & $\epsilon_{\text{gbe}} = 10^{-6},\; \epsilon_{\text{H}} = 0.2,\; M_{\delta} = 10,\; B = 1.0$ \\
+5 & FedA2W & G2 (Loss-Based) & \texttt{push\_factor} $= 1.0,\; \texttt{skew\_threshold} = 1.0$ \\
+6 & FedAAW & G3 (Pre-Update Grad.) & $\beta = 0.01,\; \gamma = 1.0,\; \epsilon = 10^{-8}$ \\
+7 & FedAWARE & G4 (Grad. Alignment) & $\alpha_{\text{mom}} = 0.5,\; \eta_{\text{srv}} = 1.0,\; \text{FW iters} = 20$ \\
+8 & FedAWA & G4 (Grad. Alignment) & $\eta_{\text{awa}} = 0.01,\; \text{steps} = 20,\; \gamma_{\text{reg}} = 1.0$ \\
+9 & FedMGDA+ & G4 (Grad. Alignment) & $\epsilon = 0.5,\; \eta_{\text{srv}} = 1.0$ \\
+10 & RegSimAgg & G5 (Param. Cloud) & \texttt{window\_size} $= 5,\; \texttt{reg\_start\_round} = 10,\; \epsilon = 10^{-5}$ \\
+11 & FedCW & G5 (Param. Cloud) & $\alpha_{\text{init}} = 1.0,\; \lambda_{\text{decay}} = 0.05,\; \text{min\_clients} = 2,\; \beta = 1.0$ \\
+12 & ShapFed-WA & G6 (Last-Layer Geom.) & $\mu_{\text{cssv}} = 0.2$ \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\subsubsection*{3) Four Dynamic Drift Scenarios (S1--S4)}
+At each round $t$, a \texttt{SeedPolicy} governs whether \texttt{data\_seed} stays fixed or changes, switching across the 11 partitioners in \texttt{PARTITIONERS} (\texttt{balanced\_iid}, \texttt{inner\_dirichlet}, \texttt{classwise\_dirichlet}, \texttt{pathological\_k2}, \texttt{majority\_skew}, \texttt{rare\_class\_isolated}, \texttt{log\_normal\_quantity}, \texttt{coupled\_qty\_label}, \texttt{fds\_embedding}, \texttt{dirichlet\_sinkhorn}, \texttt{left\_tail\_overfit}). Four scenarios escalate in shift frequency and severity:
+\begin{itemize}[leftmargin=*]
+    \item \textbf{S1 -- Periodic / Milestone (\texttt{period}, \texttt{milestone}, Mild):} Client distributions remain stationary for 5-round phases before switching to a new Non-IID partitioner, testing accurate drift detection at phase boundaries and zero-call holding during stationary phases.
+    \item \textbf{S2 -- Burst Shocks (\texttt{burst}, Moderate--Severe):} Alternates 4 stable rounds with 2 consecutive shift rounds, stress-testing \texttt{cooldown} and damped updates against back-to-back shocks.
+    \item \textbf{S3 -- Extreme Churn (\texttt{random}, \texttt{every\_round}, Severe):} Resamples the client distribution nearly every round, stress-testing the \textit{Worst-Case Floor} and API call containment under continuous churn.
+    \item \textbf{S4 -- Diagnostic Phase Transition:} Follows the structured sequence \texttt{approx-IID} $\rightarrow$ \texttt{Non-IID A} $\rightarrow$ \texttt{Non-IID B} $\rightarrow$ \texttt{approx-IID} to directly verify (i) zero missed shocks on inter-Non-IID transitions and (ii) zero-cost \texttt{FedAvg} fallback when returning to \texttt{approx-IID}.
+\end{itemize}
+
+\subsubsection*{4) Baselines, Metrics, and Statistical Testing}
+We compare against three tiers of baselines:
+\begin{enumerate}[leftmargin=*]
+    \item \textbf{Classical \& Client-Side Floor:} \texttt{FedAvg}, \texttt{RandomSelector}, \texttt{FedProx} ($\mu = 0.01$), \texttt{MOON} ($\mu = 1.0$), and \texttt{SCAFFOLD}.
+    \item \textbf{Static Adaptive Aggregators (G1--G6):} \texttt{FedImp}, \texttt{FedLA}, \texttt{FedA2W}, \texttt{FedAWA}, \texttt{FedCW}, and \texttt{ShapFed-WA}.
+    \item \textbf{Dynamic Selectors \& Oracle Reference:} \texttt{Euclidean k-NN + LLM}, \texttt{Always-LLM} (100\% API call upper bound), and \texttt{Static Best-in-Hindsight} (retrospective best single static aggregator).
+\end{enumerate}
+Performance is reported using seven metrics: \textbf{Mean Accuracy}, \textbf{Final Accuracy}, \textbf{Worst-Case Floor} ($\min_{t \in \mathcal{T}_{\text{drift}}} \text{Acc}(t)$), $\mathbf{WorstDrop_{20\%}}$, \textbf{LLM Call Rate}, \textbf{Switching Rate}, and \textbf{Latency / Round}. Every online experiment is repeated across 5 independent random seeds per scenario, reporting $\text{mean} \pm \text{std}$ with paired bootstrap 95\% confidence intervals and one-sided paired Wilcoxon signed-rank tests ($p < 0.05$) pooled across scenarios on \textit{Worst-Case Floor} and $\text{WorstDrop}_{20\%}$.
+
+\subsection{Main Results (RQ1)}
+\textit{[To be populated after online benchmark runs on CIFAR-10 and Tiny-ImageNet across S1--S4.]}
+
+\subsection{Ablation Study (RQ2)}
+\textit{[To be populated: (Table 2A) component ablation isolating Signal~\#16, Risk Gate, \texttt{FedAvg} fallback, RAG, and Shock Damping; (Table 2B) Spearman correlation and minimal non-redundant signal subset; (Table 2C) retriever comparison across \texttt{euclidean}, \texttt{rag\_cosine}, and \texttt{rag\_text}.]}
+
+\subsection{Sensitivity Analysis and Stress Tests (RQ3)}
+\textit{[To be populated: sensitivity sweeps over $\tau$, $\tau_L$, $\tau_{L,\text{std}}$, $\tau_{L,\text{max}}$, and stress tests under S3 and S4.]}
+
+\subsection{System Cost and Efficiency (RQ4)}
+\textit{[To be populated: API call savings vs.\ \texttt{Always-LLM}, per-round latency breakdown, and signal upload overhead.]}
+
+\section{Conclusion, Limitations, and Future Work}
+\textit{[To be finalized after experimental results: summarize core gains on CIFAR-10 and Tiny-ImageNet, and state current scope limits such as unmodeled domain/corrupt image transforms and large-scale cross-device dropout.]}
+
+\end{document}
