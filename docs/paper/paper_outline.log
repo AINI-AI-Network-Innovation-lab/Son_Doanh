@@ -1,4 +1,4 @@
-This is pdfTeX, Version 3.141592653-2.6-1.40.28 (TeX Live 2025/Debian) (preloaded format=pdflatex 2026.12.26)  27 DEC 2026 11:40
+This is pdfTeX, Version 3.141592653-2.6-1.40.28 (TeX Live 2025/Debian) (preloaded format=pdflatex 2026.12.26)  29 DEC 2026 23:26
 entering extended mode
  restricted \write18 enabled.
  %&-line parsing enabled.
@@ -557,47 +557,50 @@ File: umsb.fd 2013/01/14 v3.01 AMS symbols B
 ) [1
 
 {/var/lib/texmf/fonts/map/pdftex/updmap/pdftex.map}] [2]
-Overfull \hbox (21.2102pt too wide) in paragraph at lines 79--80
-[]\T5/cmr/m/n/10.95 ^^^°t ^^_ë töt t¤i váng $\OML/cmm/m/it/10.95 t$ \T5/cmr/m/n
-/10.95 so vîi thuªt to¡n t¾nh tèt nh§t ð váng ^^_â l  $\OT1/cmr/m/n/10.95 ^^A[]
-(\OML/cmm/m/it/10.95 ^^Y\OT1/cmr/m/n/10.95 ) = [](0\OML/cmm/m/it/10.95 ; [][] [
-]\OT1/cmr/m/n/10.95 (\OML/cmm/m/it/10.95 a; t\OT1/cmr/m/n/10.95 ) \OMS/cmsy/m/n
-/10.95 ^^@
+Overfull \hbox (20.22191pt too wide) in paragraph at lines 80--81
+[]\T5/cmr/m/n/10.95 Gåi ^^_ë töt t¤i váng $\OML/cmm/m/it/10.95 t$ \T5/cmr/m/n/1
+0.95 so vîi thuªt to¡n t¾nh tèt nh§t ð váng ^^_â l  $\OT1/cmr/m/n/10.95 ^^A[](\
+OML/cmm/m/it/10.95 ^^Y\OT1/cmr/m/n/10.95 ) = [](0\OML/cmm/m/it/10.95 ; [][] []\
+OT1/cmr/m/n/10.95 (\OML/cmm/m/it/10.95 a; t\OT1/cmr/m/n/10.95 ) \OMS/cmsy/m/n/1
+0.95 ^^@
  []
 
 [3]
-Overfull \hbox (16.63115pt too wide) in paragraph at lines 97--98
-[]\T5/cmr/m/n/10.95 Nh¡nh 1C -- ^^^°c tr÷ng £nh v  mi·n dú li»u (7 t½n hi»u khæ
-ng nh¢n): mu_luminance, sigma_contrast,
+Overfull \hbox (9.48618pt too wide) in paragraph at lines 94--95
+[]\T5/cmr/m/n/10.95 Nh¡nh 1C, ^^_°c tr÷ng £nh v  mi·n dú li»u (7 t½n hi»u khæng
+ nh¢n): mu_luminance, sigma_contrast,
  []
 
-[4] [5]
+[4]
 
 LaTeX Warning: `h' float specifier changed to `ht'.
 
-[6]
-Overfull \hbox (11.49503pt too wide) in paragraph at lines 244--245
-[]\T5/cmr/m/n/10.95 ^^^o 7 ch¿ sè: Mean Ac-cu-racy, Fi-nal Ac-cu-racy, Worst-Ca
-se Floor ($[][] []\OT1/cmr/m/n/10.95 (\OML/cmm/m/it/10.95 t\OT1/cmr/m/n/10.95 )
-$\T5/cmr/m/n/10.95 ), $[][]$,
+[5]
+
+LaTeX Warning: `h' float specifier changed to `ht'.
+
+
+Overfull \hbox (65.07187pt too wide) in paragraph at lines 227--228
+\T5/cmr/m/n/10.95 ner_dirichlet, class-wise_dirichlet, patho-log-i-cal_k2, ma-j
+or-ity_skew, rare_class_isolated, log_normal_quantity,
  []
 
-[7] [8] (./paper_outline.aux)
+[6] [7] [8] (./paper_outline.aux)
  ***********
 LaTeX2e <2025-11-01>
 L3 programming layer <2026-01-19>
  ***********
 Package rerunfilecheck Info: File `paper_outline.out' has not changed.
-(rerunfilecheck)             Checksum: 1BF8825A38BD0B1CDF7B871B2FF4BD6E;5216.
+(rerunfilecheck)             Checksum: B678EF21761B6E98E402C1565A794859;4972.
  ) 
 Here is how much of TeX's memory you used:
- 10585 strings out of 468921
- 157547 string characters out of 5457477
- 584879 words of memory out of 5000000
- 39217 multiletter control sequences out of 15000+600000
+ 10588 strings out of 468921
+ 157566 string characters out of 5457477
+ 584817 words of memory out of 5000000
+ 39216 multiletter control sequences out of 15000+600000
  650678 words of font info for 92 fonts, out of 8000000 for 9000
  309 hyphenation exceptions out of 8191
- 75i,15n,79p,913b,571s stack positions out of 10000i,1000n,20000p,200000b,200000s
+ 75i,15n,79p,1073b,575s stack positions out of 10000i,1000n,20000p,200000b,200000s
  </home/sonmhust/.texlive2025/texmf-var/fonts/pk/ljfour/jknappen/ec/tcrm1095.
 600pk></usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmbx10.pfb>
 </usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmex10.pfb></usr/
@@ -621,10 +624,10 @@ texlive/texmf-dist/fonts/type1/vntex/vnr/vnr17.pfb></usr/share/texlive/texmf-di
 st/fonts/type1/vntex/vnr/vnr6.pfb></usr/share/texlive/texmf-dist/fonts/type1/vn
 tex/vnr/vnr8.pfb></usr/share/texlive/texmf-dist/fonts/type1/vntex/vnr/vnr9.pfb>
 
-Output written on paper_outline.pdf (8 pages, 322224 bytes).
+Output written on paper_outline.pdf (8 pages, 322582 bytes).
 PDF statistics:
- 299 PDF objects out of 1000 (max. 8388607)
- 237 compressed objects within 3 object streams
- 59 named destinations out of 1000 (max. 500000)
- 169 words of extra memory for PDF output out of 10000 (max. 10000000)
+ 301 PDF objects out of 1000 (max. 8388607)
+ 239 compressed objects within 3 object streams
+ 63 named destinations out of 1000 (max. 500000)
+ 161 words of extra memory for PDF output out of 10000 (max. 10000000)
 

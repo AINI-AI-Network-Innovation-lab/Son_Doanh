@@ -3,42 +3,42 @@
 \providecommand\HyField@AuxAddToFields[1]{}
 \providecommand\HyField@AuxAddToCoFields[2]{}
 \@writefile{toc}{\contentsline {section}{\numberline {1}Introduction}{1}{section.1}\protected@file@percent }
-\@writefile{toc}{\contentsline {paragraph}{Đoạn 1: Dữ liệu FL thực tế luôn thay đổi theo thời gian.}{1}{section*.2}\protected@file@percent }
-\@writefile{toc}{\contentsline {paragraph}{Đoạn 2: Vì sao không có thuật toán tĩnh nào gánh được hết.}{2}{section*.3}\protected@file@percent }
-\@writefile{toc}{\contentsline {paragraph}{Đoạn 3: Hai cách chọn động đơn giản đều vướng lỗi.}{2}{section*.4}\protected@file@percent }
-\@writefile{toc}{\contentsline {paragraph}{Đoạn 4: Ý tưởng khung đề xuất.}{2}{section*.5}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Đoạn 1: FL, Non-IID và phân phối thay đổi theo thời gian.}{1}{section*.2}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Đoạn 2: Hạn chế của thuật toán tổng hợp tĩnh (G1--G6) và nhu cầu chọn động.}{2}{section*.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Đoạn 3: Hai lỗi khi đưa LLM vào chọn động trực tiếp.}{2}{section*.4}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Đoạn 4: Giải pháp đề xuất.}{2}{section*.5}\protected@file@percent }
 \@writefile{toc}{\contentsline {paragraph}{Đóng góp chính.}{2}{section*.6}\protected@file@percent }
-\@writefile{toc}{\contentsline {section}{\numberline {2}Related Work}{2}{section.2}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {2.1}Client-Side Non-IID Federated Learning}{2}{subsection.2.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Bố cục bài báo.}{2}{section*.7}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {2}Related Work}{3}{section.2}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.1}Non-IID Federated Learning}{3}{subsection.2.1}\protected@file@percent }
 \@writefile{toc}{\contentsline {subsection}{\numberline {2.2}Server-Side Adaptive Aggregation}{3}{subsection.2.2}\protected@file@percent }
 \@writefile{toc}{\contentsline {subsection}{\numberline {2.3}Dynamic FL under Distribution Shift and RAG-Assisted Selection}{3}{subsection.2.3}\protected@file@percent }
-\@writefile{toc}{\contentsline {section}{\numberline {3}Preliminaries and Problem Formulation}{3}{section.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {3}Problem Formulation and Proposed Methodology}{3}{section.3}\protected@file@percent }
 \@writefile{toc}{\contentsline {subsection}{\numberline {3.1}Dynamic Non-IID Federated Learning Formulation}{3}{subsection.3.1}\protected@file@percent }
 \@writefile{toc}{\contentsline {subsection}{\numberline {3.2}Empirical Motivation}{3}{subsection.3.2}\protected@file@percent }
-\@writefile{toc}{\contentsline {section}{\numberline {4}Proposed Methodology}{4}{section.4}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {4.1}Pre-Aggregation Diagnostic Signals}{4}{subsection.4.1}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {4.2}Risk-Aware Asymmetric Drift Gate}{4}{subsection.4.2}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {4.3}Offline Knowledge Base and Metadata-Blind RAG-LLM Selection}{4}{subsection.4.3}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {4.4}Shock Damping, State Reset, and Complete Online Algorithm}{5}{subsection.4.4}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {4.5}Privacy-Preserving Design and Complexity Analysis}{5}{subsection.4.5}\protected@file@percent }
-\@writefile{toc}{\contentsline {section}{\numberline {5}Experiments}{5}{section.5}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {5.1}Experimental Setup}{5}{subsection.5.1}\protected@file@percent }
-\@writefile{toc}{\contentsline {paragraph}{1. Dữ liệu và tiền xử lý.}{5}{section*.7}\protected@file@percent }
-\@writefile{toc}{\contentsline {paragraph}{2. Mô hình mạng (ResNet-18-GN).}{5}{section*.8}\protected@file@percent }
-\@writefile{toc}{\contentsline {paragraph}{3. Giao thức huấn luyện FL dùng chung.}{6}{section*.9}\protected@file@percent }
-\@writefile{lot}{\contentsline {table}{\numberline {1}{\ignorespaces Giao thức huấn luyện FL dùng chung cho mọi thuật toán ở cả hai pha (dựng KB offline và đánh giá online).}}{6}{table.1}\protected@file@percent }
-\newlabel{tab:fl_protocol}{{1}{6}{Giao thức huấn luyện FL dùng chung cho mọi thuật toán ở cả hai pha (dựng KB offline và đánh giá online)}{table.1}{}}
-\@writefile{toc}{\contentsline {paragraph}{4. Siêu tham số hệ thống và dải khảo sát RQ3.}{6}{section*.10}\protected@file@percent }
-\@writefile{lot}{\contentsline {table}{\numberline {2}{\ignorespaces Siêu tham số hệ thống đề xuất và dải khảo sát độ nhạy (RQ3).}}{6}{table.2}\protected@file@percent }
-\newlabel{tab:sys_hparams}{{2}{6}{Siêu tham số hệ thống đề xuất và dải khảo sát độ nhạy (RQ3)}{table.2}{}}
-\@writefile{toc}{\contentsline {paragraph}{5. Siêu tham số nội tại của 12 thuật toán ứng viên và các baseline.}{6}{section*.11}\protected@file@percent }
-\@writefile{toc}{\contentsline {paragraph}{6. 11 kiểu chia dữ liệu và 4 kịch bản biến động (S1--S4).}{6}{section*.12}\protected@file@percent }
-\@writefile{lot}{\contentsline {table}{\numberline {3}{\ignorespaces Siêu tham số mặc định của 12 thuật toán ứng viên $\mathcal  {A}$ (G1--G6) và 3 baseline phía client.}}{7}{table.3}\protected@file@percent }
-\newlabel{tab:algo_hparams}{{3}{7}{Siêu tham số mặc định của 12 thuật toán ứng viên $\mathcal {A}$ (G1--G6) và 3 baseline phía client}{table.3}{}}
-\@writefile{toc}{\contentsline {paragraph}{7. Baselines, chỉ số đánh giá, kiểm định thống kê và môi trường chạy.}{7}{section*.13}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {5.2}Main Results (RQ1 -- Bảng 4 và Hình 2)}{7}{subsection.5.2}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {5.3}Ablation Study (RQ2 -- Bảng 5A, 5B, 5C)}{7}{subsection.5.3}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {5.4}Sensitivity Analysis and Stress Tests (RQ3 -- Hình 3 và Bảng 6)}{8}{subsection.5.4}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {5.5}System Cost and Efficiency (RQ4 -- Bảng 7)}{8}{subsection.5.5}\protected@file@percent }
-\@writefile{toc}{\contentsline {section}{\numberline {6}Conclusion, Limitations, and Future Work}{8}{section.6}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {3.3}Pre-Aggregation Diagnostic Signals}{4}{subsection.3.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {3.4}Risk-Aware Asymmetric Drift Gate}{4}{subsection.3.4}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {3.5}Offline Knowledge Base and Metadata-Blind RAG-LLM Selection}{4}{subsection.3.5}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {3.6}Shock Damping, State Reset, and Complete Online Algorithm}{5}{subsection.3.6}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {3.7}Privacy-Preserving Design and Complexity Analysis}{5}{subsection.3.7}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {4}Experiments}{5}{section.4}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.1}Experimental Setup}{5}{subsection.4.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{1. Dữ liệu và cách đánh giá.}{5}{section*.8}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{2. Mô hình mạng riêng cho từng bộ dữ liệu.}{5}{section*.9}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{3. Giao thức huấn luyện FL dùng chung.}{5}{section*.10}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {1}{\ignorespaces Giao thức huấn luyện FL dùng chung theo chuẩn các bài báo FL (không dừng sớm).}}{6}{table.1}\protected@file@percent }
+\newlabel{tab:fl_protocol}{{1}{6}{Giao thức huấn luyện FL dùng chung theo chuẩn các bài báo FL (không dừng sớm)}{table.1}{}}
+\@writefile{toc}{\contentsline {paragraph}{4. Siêu tham số hệ thống và ablation đa họ LLM (closed-weight \& open-weight).}{6}{section*.11}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {2}{\ignorespaces Siêu tham số hệ thống đề xuất và dải khảo sát (RQ2, RQ3).}}{6}{table.2}\protected@file@percent }
+\newlabel{tab:sys_hparams}{{2}{6}{Siêu tham số hệ thống đề xuất và dải khảo sát (RQ2, RQ3)}{table.2}{}}
+\@writefile{toc}{\contentsline {paragraph}{5. Siêu tham số nội tại của 12 thuật toán ứng viên.}{6}{section*.12}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{6. 11 kiểu chia dữ liệu và 4 kịch bản biến động trên $T = 100$ vòng (S1--S4).}{6}{section*.13}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {3}{\ignorespaces Siêu tham số mặc định theo bài báo gốc của 12 thuật toán ứng viên $\mathcal  {A}$ (G1--G6).}}{7}{table.3}\protected@file@percent }
+\newlabel{tab:algo_hparams}{{3}{7}{Siêu tham số mặc định theo bài báo gốc của 12 thuật toán ứng viên $\mathcal {A}$ (G1--G6)}{table.3}{}}
+\@writefile{toc}{\contentsline {paragraph}{7. Baselines server-side, 7 chỉ số đánh giá và kiểm định thống kê.}{7}{section*.14}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.2}Main Results (RQ1, Bảng 4 và Hình 2)}{7}{subsection.4.2}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.3}Ablation Study (RQ2, Bảng 5A--5D)}{7}{subsection.4.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.4}Sensitivity Analysis and Stress Tests (RQ3, Hình 3 và Bảng 6)}{8}{subsection.4.4}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.5}System Cost and Efficiency (RQ4, Bảng 7)}{8}{subsection.4.5}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {5}Conclusion, Limitations, and Future Work}{8}{section.5}\protected@file@percent }
 \gdef \@abspage@last{8}
